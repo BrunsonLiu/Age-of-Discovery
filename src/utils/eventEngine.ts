@@ -182,6 +182,31 @@ const MIN_DAYS_BETWEEN_EVENTS = 5
 export const RECENT_EVENT_WINDOW = 25
 
 /**
+ * 护航委托：海盗会**冲着货来**，所以这类事件多给一次判定机会。
+ *
+ * 【为什么必须有这个】护送任务原来是一句空话：
+ * 文案写「商团担心海盗袭扰，请一位可靠的船长护送他们的商船前往圣胡安」，
+ * 而机制上它就是"开到圣胡安"——没有商船、没有额外的海盗、什么都不用护。
+ * 玩家接的是一份"护送"，做的是一次普通航行。
+ *
+ * 现在：身上有 escort 类型的在航委托时，**海盗类事件多掷一次**。
+ * 这就是"被盯上"的手感来源，而且它不需要新的界面 —— 玩家会在航程里
+ * 明显更常遇到黑旗（其余类型不加速，暴风雨不该因为你护送货就变多）。
+ *
+ * 与 `pirateEncounterSuppressed` 是一对：兄弟会声望让海盗**不来**，
+ * 护航委托让海盗**更常来**。两条都只改"抽多少次"，不改事件的概率本身。
+ */
+export function pirateDrawTries(type: string, escorting: boolean): number {
+  return escorting && type === 'pirate' ? 2 : 1
+}
+
+/** 身上是否有一份在航的护送委托 */
+export function hasActiveEscort(tasks: { type: string; status: string }[] | undefined): boolean {
+  return (tasks ?? []).some(t => t.type === 'escort' && t.status === 'active')
+}
+
+
+/**
  * 兄弟会的两条护航特权：60 档「海盗遭遇率 -20%」、90 档「海盗不再拦你的船」。
  *
  * 【为什么放在抽事件的循环里，而不是改事件概率】
@@ -242,9 +267,11 @@ export function getRandomEvents(
      * 重取随机数就没有对照了——那样得到的是"另一个平行世界的掷骰"，
      * 得出的"额外遭遇"标记会是随机噪声。
      */
-    let roll = 0
-    const recorded = () => { roll = Math.random(); return roll }
-    if (checkEventTrigger(event, gameState, recorded)) {
+    const tries = pirateDrawTries(event.type, hasActiveEscort(gameState.activeTasks))
+    for (let t = 0; t < tries; t++) {
+      let roll = 0
+      const recorded = () => { roll = Math.random(); return roll }
+      if (!checkEventTrigger(event, gameState, recorded)) continue
       const viaExplorer = markExplorerBonus(event, gameState, roll)
       return viaExplorer ? { ...event, viaExplorer: true } : event
     }

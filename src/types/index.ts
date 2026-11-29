@@ -328,7 +328,12 @@ export interface Task {
   id: number
   title: string
   description: string
-  type: 'main' | 'trade' | 'escort' | 'treasure' | 'rescue'
+  /*
+   * 只有这四种。原来还有 'rescue'（救援）—— 类型里声明了、日志面板给了「救援」标签，
+   * 但 23 条任务里**一条都没用过**（2026-11-30 全表核过）。这就是"半成品留在发布目录里"：
+   * 玩家永远不会看到它，读代码的人却以为有救援玩法。删掉，真要做再加。
+   */
+  type: 'main' | 'trade' | 'escort' | 'treasure'
   status: 'available' | 'active' | 'completed' | 'failed'
   reward: { gold: number; fame?: number }
   portId: number

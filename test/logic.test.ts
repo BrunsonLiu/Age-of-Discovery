@@ -17174,7 +17174,9 @@ console.log('== 帧率撑不住时，画质预设是最后一道闸 ==')
  *   cruel  3 个事件 / 4 分     mercy 10 / 12     greed 4 / 5
  *   bold   8 / 9              secret 11 / 12
  *
- * 蒙特卡洛（4000 局 × 150 天，约 30 次遭遇，每遇该轴就选）达 threshold 3 的比例：
+ * 蒙特卡洛（4000 局 × 150 天、每局实测 **18.9 次遭遇**，每遇该轴就选）达 threshold 3 的比例：
+ * （`18.9` 是数出来的：0.25 概率 × 5 天间隔 → 平均 9 天一次；原来我在注释里写"约 30 次"，
+ *   那是把"3 天一次"想当然了 —— 数字要量，不要估。）
  *   cruel 13.5%   greed 22.3%   bold 50%   secret 65%   mercy 72%
  * 也就是说：**铁腕者和贪婪者不是"难"，是几乎不可能** —— 87% / 78% 的刻意玩家
  * 一局下来也到不了 3。屏幕上一共五个称号，两个是摆设。
@@ -17239,6 +17241,82 @@ console.log('== 帧率撑不住时，画质预设是最后一道闸 ==')
   assert(order === 'cruel,mercy,bold,secret,greed', `表序就是并列规则本身（实测 ${order}）`)
   const src = readFileSync(join(process.cwd(), 'src', 'data', 'titles.ts'), 'utf8')
   assert(!/并列时取先达成者/.test(stripComments(src)), '不再声称"并列取先达成者"（存档里没有这个信息）')
+}
+
+/* ============ 任务类型：不许有"声明了但没人用"的，也不许许愿没实现的动作 ============ */
+/*
+ * 【2026-11-30 抓到两件】
+ * ① `Task.type` 里有一个 'rescue'（救援）：类型声明了、日志面板还配了「救援」标签，
+ *    23 条任务里**一条都没用过** —— 玩家永远看不到，读代码的人以为有救援玩法。
+ * ② `escort` 与 `treasure` 是"纯叙事外壳"：
+ *    · 「护送商船」原来只是"开到圣胡安"，没有商船也没有额外海盗 → 现在由
+ *      `eventEngine.pirateDrawTries` 让 escort 在航时海盗事件多掷一次（实测 ×1.93），
+ *      文案也把"黑旗会顺着旗找过来"说破；
+ *    · 「海盗的宝藏」原来只是"开到托尔图加"，一次没下水 → 改成卖坐标（到港即交货）。
+ *    所以这两类的文案里**不许再出现"打捞/潜水/挖"这种没实现的动手动作**。
+ *
+ * 判据落在"类型的集合"与"文案里的动词"上，不落"某条任务有没有被引用"
+ * （那会被间接引用误报）。
+ */
+{
+  const { tasks } = await import('../src/data/tasks')
+  const taskSrc = readFileSync(join(process.cwd(), 'src', 'data', 'tasks.ts'), 'utf8')
+  const typesSrc = readFileSync(join(process.cwd(), 'src', 'types', 'index.ts'), 'utf8')
+  const logbookSrc = readFileSync(join(process.cwd(), 'src', 'components', 'logbook', 'LogbookScreen.tsx'), 'utf8')
+
+  /* ① 类型联合 = 数据里真用到的类型（不多不少） */
+  //    必须从 `interface Task` 里取 —— 直接全文搜 `type: '...'` 会先命中 Ship.type
+  //    （caravel|galleon|sloop|frigate），那是另一个联合（第一次就这么错了）。
+  const taskIface = /export interface Task \{[\s\S]*?\n\}/.exec(typesSrc)
+  assert(taskIface, '读得到 Task 接口（守卫本身没写错）')
+  const typeLineText = taskIface[0].split('\n').map(x => x.trim()).find(x => x.startsWith('type:'))
+  assert(typeLineText, '读得到 Task.type 那一行')
+  const declared = [...typeLineText!.matchAll(/'([a-z]+)'/g)].map(m => m[1])
+  const used = [...new Set(tasks.map(t => t.type))]
+  const dead = declared.filter(t => !used.includes(t as never))
+  assert(dead.length === 0, `没有"声明了但没有任何任务"的类型${dead.length ? '：' + dead.join('、') : ''}`)
+  const undeclared = used.filter(t => !declared.includes(t))
+  assert(undeclared.length === 0, `数据里没有联合之外的类型${undeclared.length ? '：' + undeclared.join('、') : ''}`)
+
+  /* ② 面板的类型标签表必须覆盖同集合（漏一个就会显示英文 key） */
+  const labelBlock = /const TYPE_LABEL: Record<string, string> = \{([\s\S]*?)\}/.exec(logbookSrc)
+  assert(labelBlock, '读得到 TYPE_LABEL')
+  for (const t of used) {
+    assert(new RegExp(`\\b${t}:`).test(labelBlock[1]), `TYPE_LABEL 里有「${t}」的中文名（否则面板显示英文 key）`)
+  }
+
+  /* ③ 纯叙事外壳的两类：文案不许承诺没有实现的动手动作 */
+  const FORBIDDEN = ['打捞', '潜水', '潜入水下', '挖出', '捞起']
+  for (const t of tasks.filter(x => x.type === 'escort' || x.type === 'treasure')) {
+    const text = `${t.title}${t.description}`
+    const hit = FORBIDDEN.filter(w => text.includes(w))
+    assert(hit.length === 0,
+      `#${t.id}「${t.title}」没承诺没实现的动作（${hit.join('/')}）——这两类只是叙事外壳，机制是航行与风险`)
+  }
+
+  /* ④ 护航的风险必须真的接在抽事件循环上（否则又是一句空话） */
+  const engineSrc = readFileSync(join(process.cwd(), 'src', 'utils', 'eventEngine.ts'), 'utf8')
+  assert(/pirateDrawTries\(event\.type, hasActiveEscort\(gameState\.activeTasks\)\)/.test(engineSrc),
+    'getRandomEvents 用 pirateDrawTries + hasActiveEscort 决定掷几次（唯一入口，别在别处再写一遍）')
+  assert(/t < tries/.test(engineSrc), '循环真的按 tries 走（不是算出来就丢）')
+
+  const { pirateDrawTries, hasActiveEscort } = await import('../src/utils/eventEngine')
+  assert(pirateDrawTries('pirate', true) === 2, '护航时海盗事件掷两次')
+  assert(pirateDrawTries('pirate', false) === 1, '不护航时海盗事件只掷一次')
+  assert(pirateDrawTries('storm', true) === 1, '护航不会让暴风雨变多（只招海盗）')
+  assert(pirateDrawTries('treasure', true) === 1, '护航不影响其他类型')
+  assert(hasActiveEscort([{ type: 'escort', status: 'active' }]), '在航的护送委托算数')
+  assert(!hasActiveEscort([{ type: 'escort', status: 'available' }]), '没接的护送委托不算数')
+  assert(!hasActiveEscort([{ type: 'trade', status: 'active' }]), '送货委托不招海盗')
+  assert(!hasActiveEscort(undefined), '空表不算数')
+
+  /* ⑤ 那两条任务的赏金/文案要与机制一致（改了机制就得改钱） */
+  const escort = tasks.find(t => t.type === 'escort')!
+  assert(escort.reward.gold >= 300, `护送赏金覆盖了多出来的遭遇（实测 ${escort.reward.gold}）`)
+  assert(/黑旗/.test(escort.description), '护送文案说破了"会把海盗招来"（风险要被看见）')
+  const treasure = tasks.find(t => t.type === 'treasure')!
+  assert(/坐标/.test(treasure.title), '寻宝那条改成"送坐标"（机制是到港交货）')
+  assert(taskSrc.length > 0, '读得到 tasks.ts')
 }
 
 console.log(`\n最终结果：${passed} 通过 / ${failed} 失败`)

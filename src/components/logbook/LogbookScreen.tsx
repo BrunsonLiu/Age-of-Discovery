@@ -229,7 +229,7 @@ const STYLE_BADGE: Record<Rival['style'], { label: string; cls: string }> = {
 }
 
 const TYPE_LABEL: Record<string, string> = {
-  main: '主线', trade: '送货', escort: '护送', treasure: '寻宝', rescue: '救援',
+  main: '主线', trade: '送货', escort: '护送', treasure: '寻宝',
 }
 
 function TaskPage() {
