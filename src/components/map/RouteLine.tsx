@@ -146,6 +146,7 @@ export function RouteLine() {
                   position={pos}
                   icon={createArrowIcon(angle - 90, isSelected ? '#f0d88a' : color)}
                   interactive={false}
+                keyboard={false}
                 />
               )
             })}
@@ -209,6 +210,7 @@ export function RouteLine() {
               position={[waypoint.latitude, waypoint.longitude]}
               icon={destIcon}
               interactive={false}
+            keyboard={false}
             />
           </Fragment>
         )

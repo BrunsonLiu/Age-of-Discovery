@@ -79,6 +79,7 @@ export default function OceanLabels() {
           position={[label.lat, label.lng]}
           icon={createLabelIcon(label.name, true)}
           interactive={false}
+        keyboard={false}
         />
       ))}
       {REGION_LABELS.map((label) => (
@@ -87,6 +88,7 @@ export default function OceanLabels() {
           position={[label.lat, label.lng]}
           icon={createLabelIcon(label.name, false)}
           interactive={false}
+        keyboard={false}
         />
       ))}
       <style>{`

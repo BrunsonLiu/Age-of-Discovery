@@ -115,6 +115,7 @@ export default function OldChartMarks() {
            */
           interactive={false}
           zIndexOffset={-160}
+        keyboard={false}
         />
       ))}
     </>

@@ -107,7 +107,7 @@ export default function RhumbLines() {
         )),
       )}
       {RHUMB_CENTERS.map((c, i) => (
-        <Marker key={`rose-${i}`} position={c} icon={icon} interactive={false} />
+        <Marker key={`rose-${i}`} position={c} icon={icon} interactive={false} keyboard={false} />
       ))}
       <style>{`
         .rhumb-rose-icon { background: none !important; border: none !important; }

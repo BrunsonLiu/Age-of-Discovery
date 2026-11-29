@@ -155,6 +155,7 @@ export default function NpcShips2D() {
           zIndexOffset={600}
           interactive={false}
           ref={(m) => { markerRefs.current[i] = m }}
+        keyboard={false}
         />
       ))}
       <style>{`.npc-ship-icon { background: none !important; border: none !important; }`}</style>

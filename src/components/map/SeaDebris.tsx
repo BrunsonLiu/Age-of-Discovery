@@ -58,6 +58,7 @@ export default function SeaDebris() {
           eventHandlers={{ click: () => collect(d.id) }}
           title={`打捞：${DEBRIS_INFO[d.kind].label}`}
           zIndexOffset={-100}
+        keyboard={false}
         />
       ))}
     </>

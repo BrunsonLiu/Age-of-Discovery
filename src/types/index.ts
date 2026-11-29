@@ -138,10 +138,18 @@ export interface PortGood {
 export type NotificationKind = 'discovery' | 'history' | 'achievement' | 'market' | 'warning'
 
 /** 玩家视角的港口行情速报：某港正高价收购某商品 */
+/**
+ * 酒馆里的行情传闻：某港高价收某种货。
+ *
+ * 【2026-11-29 修】这里原来还有一个 `multiplier: number` —— **数据里从来没有过这个字段，
+ * 代码里也没有任何地方读它**（`data/ports` 的 `marketTips` 只有 portId/goodId）。
+ * 一个永远为 undefined 的必填字段比没有更糟：读 types 的人会以为传闻自带倍率，
+ * 而去改它的代码又什么都拿不到。倍率本身在显示时由 `portGoods.priceModifier` 现算
+ * （库存会浮动），所以"存一份快照"从一开始就是错的方向。
+ */
 export interface MarketTip {
   portId: number
   goodId: number
-  multiplier: number
 }
 
 export interface Route {

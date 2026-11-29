@@ -1,4 +1,4 @@
-import { Port, PortGood } from '@/types'
+import { Port, PortGood, type MarketTip } from '@/types'
 
 /**
  * 价格表设计原则（第一性：首笔贸易必须有利可图）：
@@ -296,7 +296,7 @@ export const portGoods: PortGood[] = [
  * 行情速报池：每个 portId 列出"该港渴求的商品"，
  * 用于酒馆传闻/抵达通知，让玩家能发现有利航线而非瞎撞。
  */
-export const marketTips: { portId: number; goodId: number }[] = portGoods
+export const marketTips: MarketTip[] = portGoods
   .filter(pg => pg.priceModifier >= 1.3)
   .map(pg => ({ portId: pg.portId, goodId: pg.goodId }))
 

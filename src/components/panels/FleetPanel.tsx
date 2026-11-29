@@ -270,10 +270,21 @@ export default function FleetPanel() {
                         <def.icon size={11} className="inline -mt-0.5 mr-1" aria-hidden="true" />
                         {def.name} <span className="text-gold-400">· {def.title}</span>
                       </span>
-                      <span className={`text-xs ${
-                        m.loyalty <= 25 ? 'text-danger-400' : m.loyalty < 50 ? 'text-gold-400' : 'text-safe-400'
-                      }`}>
-                        忠诚 {m.loyalty}
+                      <span className="flex items-center gap-2">
+                        {/*
+                          上船那天（`CrewMember.hiredDay`）：这个字段从第 29 轮就在存档里，
+                          但**从来没被读过** —— 写进去等于死数据。这里把它显示出来：
+                          一行小字交代"这个人跟了你多久"，也是忠诚之外的另一条时间线
+                          （忠诚会因为事件掉，资历只会变长）。
+                        */}
+                        <span className="text-[12px] text-gold-500 font-mono tabular-nums" data-hired-day={m.hiredDay}>
+                          第 {m.hiredDay} 天上船
+                        </span>
+                        <span className={`text-xs ${
+                          m.loyalty <= 25 ? 'text-danger-400' : m.loyalty < 50 ? 'text-gold-400' : 'text-safe-400'
+                        }`}>
+                          忠诚 {m.loyalty}
+                        </span>
                       </span>
                     </div>
                     <div className="h-1 bg-black/30 rounded-full mt-0.5 overflow-hidden">

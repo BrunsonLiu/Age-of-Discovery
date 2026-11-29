@@ -164,7 +164,7 @@ export function ShipAnimation() {
   return (
     <>
       <ShipCameraFollow position={position} />
-      <Marker position={position} icon={createShipIcon(fleet.isSailing, bearing, shipType)} zIndexOffset={1000} />
+      <Marker position={position} icon={createShipIcon(fleet.isSailing, bearing, shipType)} zIndexOffset={1000} keyboard={false} />
       <style>{`
         .ship-marker-icon { background: none !important; border: none !important; }
         @keyframes shipPulse { 0%, 100% { transform: scale(1); opacity: 0.6; } 50% { transform: scale(1.3); opacity: 0.1; } }

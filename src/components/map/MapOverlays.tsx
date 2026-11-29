@@ -58,6 +58,7 @@ function WindLayer() {
           icon={createWindArrowIcon(bearing)}
           interactive={false}
           zIndexOffset={-50}
+        keyboard={false}
         />
       ))}
       <WindBands />

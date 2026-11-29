@@ -95,6 +95,7 @@ export function VoyageRings() {
           icon={ringIcon(`约 ${r.days} 天`)}
           interactive={false}
           zIndexOffset={-100}
+        keyboard={false}
         />
       ))}
       <style>{`.voyage-ring-icon { background: none !important; border: none !important; }`}</style>
