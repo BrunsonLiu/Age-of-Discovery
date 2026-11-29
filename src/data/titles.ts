@@ -79,7 +79,17 @@ export const TITLES: CaptainTitle[] = [
 
 export const TITLE_MAP = new Map(TITLES.map(t => [t.id, t]))
 
-/** 当前称号：取累积值最高且过阈值的轴；并列时取先达成者 */
+/**
+ * 当前称号：取累积值**最高**且过阈值的轴。
+ *
+ * 并列（例如 cruel=3、mercy=3）时取 `TITLES` 表里靠前的那个 ——
+ * 也就是 铁腕 > 慈悲 > 赌徒 > 守秘 > 贪婪。
+ *
+ * ⚠️ 这里原来写的是「并列时取**先达成者**」—— 那是**做不到的**：
+ * 存档只存五个轴的当前值，不存"谁先到 3"的时间顺序。
+ * 实际行为一直是"按表序取第一个"，注释描述了一种不存在的实现
+ * （2026-11-30 逐条核对时发现；单测已把真实行为钉住）。
+ */
 export function currentTitle(notoriety: Record<NotorietyAxis, number>): CaptainTitle | null {
   let best: CaptainTitle | null = null
   let bestVal = 0

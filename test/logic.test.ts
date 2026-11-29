@@ -216,6 +216,7 @@ import {
 import type { OfficerId } from '../src/types'
 import { emitUiCommand, onUiCommand } from '../src/utils/uiBus'
 import { localDemands, localSpecialties, marketTips, ports, portGoods } from '../src/data/ports'
+import { routes } from '../src/data/routes'
 import { goods } from '../src/data/goods'
 import {
   TUTORIAL_STEPS,
@@ -9400,6 +9401,79 @@ console.log('\n== 天数口径守卫 ==')
   }
 }
 
+// ---------------- 遗物必须落在「玩家真的会走的主航线」的拾取半径内 ----------------
+//
+// `data/relics.ts` 的注释一直写着「三条都由单测拿真掩码 + 真 A* 守着」，
+// 但 2026-11-30 逐条对过：① 在海上 ✔、② A* 开得到 ✔、**③ 会路过 ✘ —— 没有这条**。
+// ③ 是三条里最关键的一条（注释自己也这么说）：② 只保证"不是死物件"，
+// 不保证玩家会遇到它。
+//
+// 量法必须是 **A\* 真路径**，不能量港口间的直线：开普敦→果阿、阿姆斯特丹→巴达维亚
+// 这些长航线的大圆直接横穿大陆，直线距离会把 42nm 的遗物量成 232nm（假红），
+// 也会把真正的死物件量成"很近"（假绿）。这正是「量尺必须量发出去的那一套」。
+//
+// 实测（2026-11-30，A* 真路径）：9 件离最近主航线 4~127 海里，全部在 150nm 半径内。
+// 其中马尼拉大帆船的罗盘 127nm —— 只剩 23nm 余量，改航线时要先跑这条。
+{
+  const maskBuf = readFileSync(join(process.cwd(), 'public', 'data', 'sea-mask.bin'))
+  const origFetch = globalThis.fetch
+  globalThis.fetch = (async (input: any) => {
+    const url = String(input)
+    if (url.includes('sea-mask.bin')) {
+      const b = maskBuf.buffer.slice(maskBuf.byteOffset, maskBuf.byteOffset + maskBuf.byteLength)
+      return { ok: true, status: 200, arrayBuffer: async () => b } as any
+    }
+    return origFetch(input)
+  }) as any
+  await loadSeaMask('')
+
+  const segNm = (lat: number, lng: number, a: [number, number], b: [number, number]): number => {
+    const toR = (d: number) => (d * Math.PI) / 180
+    const R = 3440.065
+    const p1 = toR(a[0]), l1 = toR(a[1]), p2 = toR(b[0]), l2 = toR(b[1])
+    const p3 = toR(lat), l3 = toR(lng)
+    const ang = (p: number, q: number, lp: number, lq: number) =>
+      2 * Math.asin(Math.sqrt(Math.sin((q - p) / 2) ** 2 + Math.cos(p) * Math.cos(q) * Math.sin((lq - lp) / 2) ** 2))
+    const d13 = ang(p1, p3, l1, l3)
+    const d12 = ang(p1, p2, l1, l2)
+    if (d12 < 1e-12) return d13 * R
+    const brg = (la1: number, lo1: number, la2: number, lo2: number) =>
+      Math.atan2(Math.sin(lo2 - lo1) * Math.cos(la2), Math.cos(la1) * Math.sin(la2) - Math.sin(la1) * Math.cos(la2) * Math.cos(lo2 - lo1))
+    const dxt = Math.asin(Math.sin(d13) * Math.sin(brg(p1, l1, p3, l3) - brg(p1, l1, p2, l2)))
+    const along = Math.atan2(Math.sin(d13) * Math.cos(brg(p1, l1, p3, l3) - brg(p1, l1, p2, l2)), Math.cos(d13))
+    if (along < 0) return d13 * R
+    if (along > d12) return ang(p2, p3, l2, l3) * R
+    return Math.abs(dxt) * R
+  }
+
+  /* 主航线的真实海路（每条只算一次） */
+  const lanes: { name: string; pts: [number, number][] }[] = []
+  for (const r of routes) {
+    const a = ports.find(p => p.id === r.fromPortId)!
+    const b = ports.find(p => p.id === r.toPortId)!
+    const geom = buildRouteGeometry([a.latitude, a.longitude], [b.latitude, b.longitude])
+    if (geom.points.length > 1) {
+      lanes.push({ name: `${a.nameCn}→${b.nameCn}`, pts: geom.points.map(p => [p.lat, p.lng] as [number, number]) })
+    }
+  }
+  assert(lanes.length >= 30, `主航线的海路都算出来了（实测 ${lanes.length} 条）`)
+
+  const tooFar: string[] = []
+  for (const r of RELICS) {
+    let best = Infinity
+    let who = ''
+    for (const lane of lanes) {
+      for (let i = 0; i + 1 < lane.pts.length; i++) {
+        const d = segNm(r.lat, r.lng, lane.pts[i], lane.pts[i + 1])
+        if (d < best) { best = d; who = lane.name }
+      }
+    }
+    if (best > RELIC_PICKUP_NM) tooFar.push(`「${r.name}」离最近主航线 ${best.toFixed(0)}nm（${who}）`)
+  }
+  assert(tooFar.length === 0,
+    `每件遗物都在主航线的拾取半径内（否则"路过才遇得到"是空话）${tooFar.length ? '：' + tooFar.join('；') : ''}`)
+}
+
 // ---------------- 主要港口之间的航线不许穿陆 ----------------
 //
 // 2026-11-07 实测事故（比 greatCircleAt 那个 bug 更靠后的症状）：
@@ -17089,6 +17163,82 @@ console.log('== 帧率撑不住时，画质预设是最后一道闸 ==')
   const saveSrc = readFileSync(join(process.cwd(), 'src', 'utils', 'saveFile.ts'), 'utf8')
   assert(/SAVE_VERSION = 23/.test(saveSrc), '存档版本已升到 23')
   useGameStore.setState(base)
+}
+
+/* ============ 五轴取向的「供给」：称号必须真的走得到 ============ */
+/*
+ * 【2026-11-30 实测：五个称号里有两个基本拿不到】
+ * 册子的「你会被记成哪种船长」把五条路并排画出来，每条走到头就是那个称号。
+ * 但把 63 个事件的取向加点全数一遍：
+ *
+ *   cruel  3 个事件 / 4 分     mercy 10 / 12     greed 4 / 5
+ *   bold   8 / 9              secret 11 / 12
+ *
+ * 蒙特卡洛（4000 局 × 150 天，约 30 次遭遇，每遇该轴就选）达 threshold 3 的比例：
+ *   cruel 13.5%   greed 22.3%   bold 50%   secret 65%   mercy 72%
+ * 也就是说：**铁腕者和贪婪者不是"难"，是几乎不可能** —— 87% / 78% 的刻意玩家
+ * 一局下来也到不了 3。屏幕上一共五个称号，两个是摆设。
+ *
+ * 修法不是降门槛（一格 = 一次选择，降了就变成"随手点点也能当铁腕"），
+ * 而是**给本来就该属于它的选项补上后果**：鞭刑逼供、把人丢给债主、
+ * 拿木匠的肋骨赌航程、发战争财、两头收仲裁费…… 13 个选项 × 29 条结局。
+ * 补完 cruel 8/9、greed 12/13，刻意玩家达 3 的比例升到 51% / 77%。
+ *
+ * 这条判据守的是**供给**（结构），不是那一串百分比（那需要随机模拟，会 flaky）：
+ * 每个轴至少 7 条事件、至少 8 分可在手。掉下去就说明又回到"画了五条路、两条走不通"。
+ */
+{
+  const AXES = ['cruel', 'mercy', 'greed', 'bold', 'secret'] as const
+  const events = (await import('../src/data/events')).events
+  const rows = AXES.map(axis => {
+    let evCount = 0
+    let pts = 0
+    for (const e of events) {
+      let best = 0
+      for (const c of e.choices ?? []) {
+        for (const o of c.outcomes ?? []) {
+          const v = (o.notoriety as Record<string, number> | undefined)?.[axis] ?? 0
+          if (v > best) best = v
+        }
+      }
+      if (best > 0) { evCount++; pts += best }
+    }
+    return { axis, evCount, pts }
+  })
+  /*
+   * 下限分档，不是一刀切：
+   *   · cruel / bold 恰好卡在**当前值**（8 条事件）—— 它们是"曾经饿死"的那两个，
+   *     供给只能增不能减，减一条就回到"刻意玩家一半局拿不到"的状态；
+   *   · 另外三个宽裕的（mercy 10 / greed 12 / secret 11）留一格余量，
+   *     正常的文案改写不该被这条拦住。
+   */
+  const MIN_EVENTS: Record<string, number> = { cruel: 8, bold: 8, mercy: 9, greed: 11, secret: 10 }
+  const thin = rows.filter(r => r.evCount < (MIN_EVENTS[r.axis] ?? 7) || r.pts < 8)
+  assert(thin.length === 0,
+    `五轴各有足够的事件供给${thin.length ? '：' + thin.map(r => `${r.axis} ${r.evCount}事件/${r.pts}分（下限 ${MIN_EVENTS[r.axis]}）`).join('；') : ''}`)
+}
+
+/* ============ 称号判定：高者胜；并列按表序（不是"先达成者"） ============ */
+/*
+ * `titles.ts` 的注释原来写「并列时取先达成者」，但存档只存五个轴的当前值，
+ * 不存时间顺序 —— 那句话做不到。实际行为一直是"按 TITLES 表序取第一个"。
+ * 这里把真实行为钉住，并显式验一次"做不到的那半句"没有被写回去。
+ */
+{
+  const { TITLES, currentTitle } = await import('../src/data/titles')
+  const zero = { cruel: 0, mercy: 0, greed: 0, bold: 0, secret: 0 }
+  assert(currentTitle(zero) === null, '一格都没走时没有称号（不编造默认性格）')
+  assert(currentTitle({ ...zero, cruel: 3 })?.id === 'ironhand', 'cruel 到 3 给铁腕者')
+  assert(currentTitle({ ...zero, greed: 3 })?.id === 'hoarder', 'greed 到 3 给贪婪者')
+  assert(currentTitle({ ...zero, greed: 2 }) === null, '差一格不给（门槛是硬的）')
+  /* 高者胜 */
+  assert(currentTitle({ ...zero, cruel: 3, mercy: 5 })?.id === 'mercyful', '两轴都过线时取更高的那条')
+  /* 并列按表序：cruel 在 mercy 之前 */
+  assert(currentTitle({ ...zero, cruel: 3, mercy: 3 })?.id === 'ironhand', '并列时按 TITLES 表序（cruel 在前）')
+  const order = TITLES.map(t => t.axis).join(',')
+  assert(order === 'cruel,mercy,bold,secret,greed', `表序就是并列规则本身（实测 ${order}）`)
+  const src = readFileSync(join(process.cwd(), 'src', 'data', 'titles.ts'), 'utf8')
+  assert(!/并列时取先达成者/.test(stripComments(src)), '不再声称"并列取先达成者"（存档里没有这个信息）')
 }
 
 console.log(`\n最终结果：${passed} 通过 / ${failed} 失败`)

@@ -702,9 +702,9 @@ export const events: GameEvent[] = [
       {
         text: '成交——便宜货没有不做的道理',
         outcomes: [
-          { probability: 0.5, goldChange: 120, foodChange: 0, waterChange: 0, moraleChange: 5, durabilityChange: 0, crewChange: 0, fameChange: -8, setsFlag: 'smuggler_contact', description: '一箱没交税的肉桂和小豆蔻搬上船——转手一卖三倍利润。他还教了你一句切口。' },
-          { probability: 0.3, goldChange: 200, foodChange: 0, waterChange: 0, moraleChange: 8, durabilityChange: 0, crewChange: 0, fameChange: -12, setsFlag: 'smuggler_contact', description: '这次是一整匹禁运的广州绸缎——在黑市上是硬通货。' },
-          { probability: 0.2, goldChange: 60, foodChange: 0, waterChange: 0, moraleChange: 0, durabilityChange: 0, crewChange: 0, fameChange: -4, setsFlag: 'smuggler_contact', description: '货便宜但数量有限——走私者记下了你的船名和航线。' }
+          { probability: 0.5, notoriety: { greed: 1 }, goldChange: 120, foodChange: 0, waterChange: 0, moraleChange: 5, durabilityChange: 0, crewChange: 0, fameChange: -8, setsFlag: 'smuggler_contact', description: '一箱没交税的肉桂和小豆蔻搬上船——转手一卖三倍利润。他还教了你一句切口。' },
+          { probability: 0.3, notoriety: { greed: 1 }, goldChange: 200, foodChange: 0, waterChange: 0, moraleChange: 8, durabilityChange: 0, crewChange: 0, fameChange: -12, setsFlag: 'smuggler_contact', description: '这次是一整匹禁运的广州绸缎——在黑市上是硬通货。' },
+          { probability: 0.2, notoriety: { greed: 1 }, goldChange: 60, foodChange: 0, waterChange: 0, moraleChange: 0, durabilityChange: 0, crewChange: 0, fameChange: -4, setsFlag: 'smuggler_contact', description: '货便宜但数量有限——走私者记下了你的船名和航线。' }
         ]
       },
       {
@@ -734,9 +734,9 @@ export const events: GameEvent[] = [
       {
         text: '接货——富贵险中求',
         outcomes: [
-          { probability: 0.45, goldChange: 300, foodChange: 0, waterChange: 0, moraleChange: 5, durabilityChange: 0, crewChange: 0, fameChange: -15, description: '瓷器在阿姆斯特丹黑市被疯抢——只是官员看你的眼神多了些意味深长。' },
-          { probability: 0.35, goldChange: 400, foodChange: 0, waterChange: 0, moraleChange: 8, durabilityChange: 0, crewChange: 0, fameChange: -25, description: '箱里还有几件官窑珍品——够你下半生衣食无忧，但"与走私贩过从甚密"开始流传。' },
-          { probability: 0.2, goldChange: 150, foodChange: 0, waterChange: 0, moraleChange: -5, durabilityChange: 0, crewChange: 0, fameChange: -5, description: '平安无事，利润照拿——有些线，踩一次是运气，踩两次是命。' }
+          { probability: 0.45, notoriety: { greed: 1 }, goldChange: 300, foodChange: 0, waterChange: 0, moraleChange: 5, durabilityChange: 0, crewChange: 0, fameChange: -15, description: '瓷器在阿姆斯特丹黑市被疯抢——只是官员看你的眼神多了些意味深长。' },
+          { probability: 0.35, notoriety: { greed: 1 }, goldChange: 400, foodChange: 0, waterChange: 0, moraleChange: 8, durabilityChange: 0, crewChange: 0, fameChange: -25, description: '箱里还有几件官窑珍品——够你下半生衣食无忧，但"与走私贩过从甚密"开始流传。' },
+          { probability: 0.2, notoriety: { greed: 1 }, goldChange: 150, foodChange: 0, waterChange: 0, moraleChange: -5, durabilityChange: 0, crewChange: 0, fameChange: -5, description: '平安无事，利润照拿——有些线，踩一次是运气，踩两次是命。' }
         ]
       },
       {
@@ -804,16 +804,16 @@ export const events: GameEvent[] = [
       {
         text: '追究首领，以正纲纪',
         outcomes: [
-          { probability: 0.45, goldChange: 0, foodChange: 0, waterChange: 0, moraleChange: -5, durabilityChange: 0, crewChange: -3, description: '首领被当场拿下，按海律打了二十鞭、关进货舱——甲板上只剩服从，没有了笑声。' },
-          { probability: 0.3, goldChange: 0, foodChange: 0, waterChange: 0, moraleChange: -10, durabilityChange: 0, crewChange: -5, description: '几名死党连夜带着补给逃走了——你只捞回半袋咸肉。船稳了，人心散了。' },
-          { probability: 0.25, goldChange: 20, foodChange: 0, waterChange: 0, moraleChange: 0, durabilityChange: 0, crewChange: -1, description: '首领供出一小袋私藏金币——他早给自己留了后路。' }
+          { probability: 0.45, notoriety: { cruel: 1 }, goldChange: 0, foodChange: 0, waterChange: 0, moraleChange: -5, durabilityChange: 0, crewChange: -3, description: '首领被当场拿下，按海律打了二十鞭、关进货舱——甲板上只剩服从，没有了笑声。' },
+          { probability: 0.3, notoriety: { cruel: 1 }, goldChange: 0, foodChange: 0, waterChange: 0, moraleChange: -10, durabilityChange: 0, crewChange: -5, description: '几名死党连夜带着补给逃走了——你只捞回半袋咸肉。船稳了，人心散了。' },
+          { probability: 0.25, notoriety: { cruel: 1 }, goldChange: 20, foodChange: 0, waterChange: 0, moraleChange: 0, durabilityChange: 0, crewChange: -1, description: '首领供出一小袋私藏金币——他早给自己留了后路。' }
         ]
       },
       {
         text: '分赃安抚，用财富买忠诚',
         outcomes: [
-          { probability: 0.55, goldChange: -100, foodChange: -5, waterChange: -5, moraleChange: 10, durabilityChange: 0, crewChange: 0, description: '金币和朗姆酒堆在甲板上，人群的眼睛亮了——忠诚有时候确实标着价码。' },
-          { probability: 0.45, goldChange: -150, foodChange: -5, waterChange: -5, moraleChange: 15, durabilityChange: 0, crewChange: 0, description: '你几乎掏空了钱箱，换来一夜太平和一张按满手印的"效忠书"。' }
+          { probability: 0.55, notoriety: { greed: 1 }, goldChange: -100, foodChange: -5, waterChange: -5, moraleChange: 10, durabilityChange: 0, crewChange: 0, description: '金币和朗姆酒堆在甲板上，人群的眼睛亮了——忠诚有时候确实标着价码。' },
+          { probability: 0.45, notoriety: { greed: 1 }, goldChange: -150, foodChange: -5, waterChange: -5, moraleChange: 15, durabilityChange: 0, crewChange: 0, description: '你几乎掏空了钱箱，换来一夜太平和一张按满手印的"效忠书"。' }
         ]
       }
     ]
@@ -839,9 +839,9 @@ export const events: GameEvent[] = [
       {
         text: '冒险靠近，采集珍贵的硫磺',
         outcomes: [
-          { probability: 0.4, goldChange: 80, foodChange: 0, waterChange: 0, moraleChange: 5, durabilityChange: -15, crewChange: -2, description: '顶着落石抢收了两筐硫磺——军火商那里是硬通货。', historicalNote: '硫磺是火药三大原料之一。16世纪的火山岛（如伊斯基亚）是欧洲最重要的硫磺来源。' },
-          { probability: 0.3, goldChange: 40, foodChange: 0, waterChange: 0, moraleChange: 0, durabilityChange: -10, crewChange: -1, description: '硫磺成色一般，勉强卖出个价钱——人人一身焦臭。' },
-          { probability: 0.3, goldChange: 0, foodChange: -5, waterChange: -5, moraleChange: -10, durabilityChange: -25, crewChange: -3, description: '火山二次喷发——采硫的筐和三个动作慢的水手留在了焦土上。' }
+          { probability: 0.4, notoriety: { greed: 1 }, goldChange: 80, foodChange: 0, waterChange: 0, moraleChange: 5, durabilityChange: -15, crewChange: -2, description: '顶着落石抢收了两筐硫磺——军火商那里是硬通货。', historicalNote: '硫磺是火药三大原料之一。16世纪的火山岛（如伊斯基亚）是欧洲最重要的硫磺来源。' },
+          { probability: 0.3, notoriety: { greed: 1 }, goldChange: 40, foodChange: 0, waterChange: 0, moraleChange: 0, durabilityChange: -10, crewChange: -1, description: '硫磺成色一般，勉强卖出个价钱——人人一身焦臭。' },
+          { probability: 0.3, notoriety: { greed: 1 }, goldChange: 0, foodChange: -5, waterChange: -5, moraleChange: -10, durabilityChange: -25, crewChange: -3, description: '火山二次喷发——采硫的筐和三个动作慢的水手留在了焦土上。' }
         ]
       }
     ]
@@ -857,8 +857,8 @@ export const events: GameEvent[] = [
       {
         text: '堵耳齐航，硬闯过去',
         outcomes: [
-          { probability: 0.65, goldChange: 0, foodChange: -5, waterChange: -5, moraleChange: -5, durabilityChange: 0, crewChange: 0, description: '全船用蜡封耳、蒙眼，凭罗盘一寸寸挪出礁石区——歌声在身后追了很久。' },
-          { probability: 0.35, goldChange: 0, foodChange: -5, waterChange: -5, moraleChange: 10, durabilityChange: 0, crewChange: 0, description: '你的意志比歌声更硬——扯下耳塞那一刻，海风简直像天籁。' }
+          { probability: 0.65, notoriety: { cruel: 1 }, goldChange: 0, foodChange: -5, waterChange: -5, moraleChange: -5, durabilityChange: 0, crewChange: 0, description: '全船用蜡封耳、蒙眼，凭罗盘一寸寸挪出礁石区——歌声在身后追了很久。' },
+          { probability: 0.35, notoriety: { cruel: 1 }, goldChange: 0, foodChange: -5, waterChange: -5, moraleChange: 10, durabilityChange: 0, crewChange: 0, description: '你的意志比歌声更硬——扯下耳塞那一刻，海风简直像天籁。' }
         ]
       },
       {
@@ -1078,9 +1078,9 @@ export const events: GameEvent[] = [
       {
         text: '打捞漂流物，发一笔"战争财"',
         outcomes: [
-          { probability: 0.5, goldChange: 120, foodChange: 5, waterChange: 3, moraleChange: -5, durabilityChange: 0, crewChange: 0, description: '酒桶、铜钉、还能用的帆布——捞了个盆满钵满。只是没人说话了。', historicalNote: '1588年，西班牙无敌舰队在英吉利海峡惨败于英格兰，130艘战舰只有一半返回西班牙。此战标志着西班牙海上霸权开始衰落。' },
-          { probability: 0.3, goldChange: 60, foodChange: 3, waterChange: 3, moraleChange: -5, durabilityChange: -5, crewChange: 0, description: '捞到的东西有限，海雾里还撞见一艘半沉的船影——水手们画着十字加快动作。' },
-          { probability: 0.2, goldChange: 0, foodChange: 0, waterChange: 0, moraleChange: -5, durabilityChange: 0, crewChange: 0, fameChange: 10, description: '你们什么也没捞，只在海面放下了一只花圈——老水手说大海认得敬畏它的人。' }        ]
+          { probability: 0.5, notoriety: { greed: 1 }, goldChange: 120, foodChange: 5, waterChange: 3, moraleChange: -5, durabilityChange: 0, crewChange: 0, description: '酒桶、铜钉、还能用的帆布——捞了个盆满钵满。只是没人说话了。', historicalNote: '1588年，西班牙无敌舰队在英吉利海峡惨败于英格兰，130艘战舰只有一半返回西班牙。此战标志着西班牙海上霸权开始衰落。' },
+          { probability: 0.3, notoriety: { greed: 1 }, goldChange: 60, foodChange: 3, waterChange: 3, moraleChange: -5, durabilityChange: -5, crewChange: 0, description: '捞到的东西有限，海雾里还撞见一艘半沉的船影——水手们画着十字加快动作。' },
+          { probability: 0.2, notoriety: { greed: 1 }, goldChange: 0, foodChange: 0, waterChange: 0, moraleChange: -5, durabilityChange: 0, crewChange: 0, fameChange: 10, description: '你们什么也没捞，只在海面放下了一只花圈——老水手说大海认得敬畏它的人。' }        ]
       },
       {
         text: '记录战场位置与洋流，情报比黄金贵',
@@ -1161,7 +1161,7 @@ export const events: GameEvent[] = [
         text: '只收定金，把星图卖给出价更高的人',
         outcomes: [
           { probability: 0.6, goldChange: 250, foodChange: 0, waterChange: 0, moraleChange: 0, durabilityChange: 0, crewChange: 0, notoriety: { secret: 1 }, factionChange: { scholars: -10, brethren: 5 }, description: '买家数金币时压低声音问："还有没有？"——那半张星图从此有了两个主人。' },
-          { probability: 0.4, goldChange: 120, foodChange: 0, waterChange: 0, moraleChange: 0, durabilityChange: 0, crewChange: 0, factionChange: { scholars: -5 }, description: '此后三年再没人向你托付檀木盒——知识的世界，记性比商界好。' },
+          { probability: 0.4, notoriety: { greed: 1 }, goldChange: 120, foodChange: 0, waterChange: 0, moraleChange: 0, durabilityChange: 0, crewChange: 0, factionChange: { scholars: -5 }, description: '此后三年再没人向你托付檀木盒——知识的世界，记性比商界好。' },
         ],
       },
       {
@@ -1261,7 +1261,7 @@ export const events: GameEvent[] = [
         text: '两头收仲裁费，再两头卖好',
         outcomes: [
           { probability: 0.6, goldChange: 200, foodChange: 0, waterChange: 0, moraleChange: 0, durabilityChange: 0, crewChange: 0, notoriety: { secret: 1 }, factionChange: { guild: -2 }, description: '两份"公正"的裁定书，墨迹未干，两袋金币已进铜箱——只是行商酒桌上开始有人打听它的来历。' },
-          { probability: 0.4, goldChange: 80, foodChange: 0, waterChange: 0, moraleChange: 0, durabilityChange: 0, crewChange: 0, factionChange: { guild: -10 }, description: '行规第三十七条：仲裁舞弊者，除名。三地行会同时把你的名字从宾客册上划了去。' },
+          { probability: 0.4, notoriety: { greed: 1 }, goldChange: 80, foodChange: 0, waterChange: 0, moraleChange: 0, durabilityChange: 0, crewChange: 0, factionChange: { guild: -10 }, description: '行规第三十七条：仲裁舞弊者，除名。三地行会同时把你的名字从宾客册上划了去。' },
         ],
       },
     ],
@@ -1288,8 +1288,8 @@ export const events: GameEvent[] = [
       {
         text: '让汤姆自己面对',
         outcomes: [
-          { probability: 0.5, goldChange: 0, foodChange: 0, waterChange: 0, moraleChange: 0, durabilityChange: 0, crewChange: 0, crewEvent: { member: 'boatswain', loyaltyChange: 10 }, description: '他们在后舱谈了一夜。清晨汤姆红着眼说："船长，账还在，人没跑。"' },
-          { probability: 0.5, goldChange: 0, foodChange: 0, waterChange: 0, moraleChange: 0, durabilityChange: 0, crewChange: 0, crewEvent: { member: 'boatswain', loyaltyChange: -20 }, description: '汤姆三天没有说话。有些信任，你选择不伸手，他就当你在袖手。' },
+          { probability: 0.5, notoriety: { cruel: 1 }, goldChange: 0, foodChange: 0, waterChange: 0, moraleChange: 0, durabilityChange: 0, crewChange: 0, crewEvent: { member: 'boatswain', loyaltyChange: 10 }, description: '他们在后舱谈了一夜。清晨汤姆红着眼说："船长，账还在，人没跑。"' },
+          { probability: 0.5, notoriety: { cruel: 1 }, goldChange: 0, foodChange: 0, waterChange: 0, moraleChange: 0, durabilityChange: 0, crewChange: 0, crewEvent: { member: 'boatswain', loyaltyChange: -20 }, description: '汤姆三天没有说话。有些信任，你选择不伸手，他就当你在袖手。' },
         ],
       },
       {
@@ -1422,8 +1422,8 @@ export const events: GameEvent[] = [
       {
         text: '拒绝：舰上不养嘴馋的人',
         outcomes: [
-          { probability: 0.5, goldChange: 0, foodChange: 0, waterChange: 0, moraleChange: -3, durabilityChange: 0, crewChange: 0, crewEvent: { member: 'cook', loyaltyChange: -15 }, description: '班耸耸肩回了厨房。第二天的咸肉照旧，只是餐桌上没人说笑了。' },
-          { probability: 0.5, goldChange: 0, foodChange: 0, waterChange: 0, moraleChange: 2, durabilityChange: 0, crewChange: 0, crewEvent: { member: 'cook', loyaltyChange: 5 }, description: '他把罐头里最后一点糖留给了发烧的学徒——"配方可以等，人不能。"' },
+          { probability: 0.5, notoriety: { cruel: 1 }, goldChange: 0, foodChange: 0, waterChange: 0, moraleChange: -3, durabilityChange: 0, crewChange: 0, crewEvent: { member: 'cook', loyaltyChange: -15 }, description: '班耸耸肩回了厨房。第二天的咸肉照旧，只是餐桌上没人说笑了。' },
+          { probability: 0.5, notoriety: { cruel: 1 }, goldChange: 0, foodChange: 0, waterChange: 0, moraleChange: 2, durabilityChange: 0, crewChange: 0, crewEvent: { member: 'cook', loyaltyChange: 5 }, description: '他把罐头里最后一点糖留给了发烧的学徒——"配方可以等，人不能。"' },
         ],
       },
     ],
@@ -1742,8 +1742,8 @@ export const events: GameEvent[] = [
       {
         text: '塞上木楔，先走',
         outcomes: [
-          { probability: 0.5, goldChange: 0, foodChange: 0, waterChange: 0, moraleChange: 0, durabilityChange: -22, crewChange: 0, crewEvent: { member: 'carpenter', loyaltyChange: 12 }, description: '木楔在巨浪里弹飞了，海水从缝里灌进来——他带两个人吊在船外堵了四个时辰。' },
-          { probability: 0.5, goldChange: 0, foodChange: 0, waterChange: 0, moraleChange: 0, durabilityChange: 0, crewChange: 0, crewEvent: { member: 'carpenter', loyaltyChange: -12 }, description: '一路平安。他还是坚持那根该换——只是不再提了。' },
+          { probability: 0.5, notoriety: { cruel: 1 }, goldChange: 0, foodChange: 0, waterChange: 0, moraleChange: 0, durabilityChange: -22, crewChange: 0, crewEvent: { member: 'carpenter', loyaltyChange: 12 }, description: '木楔在巨浪里弹飞了，海水从缝里灌进来——他带两个人吊在船外堵了四个时辰。' },
+          { probability: 0.5, notoriety: { cruel: 1 }, goldChange: 0, foodChange: 0, waterChange: 0, moraleChange: 0, durabilityChange: 0, crewChange: 0, crewEvent: { member: 'carpenter', loyaltyChange: -12 }, description: '一路平安。他还是坚持那根该换——只是不再提了。' },
         ],
       },
       {
@@ -1766,8 +1766,8 @@ export const events: GameEvent[] = [
       {
         text: '让他替你还价',
         outcomes: [
-          { probability: 0.6, goldChange: 120, foodChange: 0, waterChange: 0, moraleChange: 0, durabilityChange: 0, crewChange: 0, crewEvent: { member: 'interpreter', loyaltyChange: 20 }, description: '他只说了两句，价钱砍掉三成。走出市集他才说：那三成是给中间人的。' },
-          { probability: 0.4, goldChange: -60, foodChange: 0, waterChange: 0, moraleChange: -3, durabilityChange: 0, crewChange: 0, crewEvent: { member: 'interpreter', loyaltyChange: 5 }, description: '他把人得罪了，货也没拿到。他说这地方的人记仇比记账久。' },
+          { probability: 0.6, notoriety: { greed: 1 }, goldChange: 120, foodChange: 0, waterChange: 0, moraleChange: 0, durabilityChange: 0, crewChange: 0, crewEvent: { member: 'interpreter', loyaltyChange: 20 }, description: '他只说了两句，价钱砍掉三成。走出市集他才说：那三成是给中间人的。' },
+          { probability: 0.4, notoriety: { greed: 1 }, goldChange: -60, foodChange: 0, waterChange: 0, moraleChange: -3, durabilityChange: 0, crewChange: 0, crewEvent: { member: 'interpreter', loyaltyChange: 5 }, description: '他把人得罪了，货也没拿到。他说这地方的人记仇比记账久。' },
         ],
       },
       {
