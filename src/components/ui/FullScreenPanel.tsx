@@ -138,7 +138,7 @@ export default function FullScreenPanel({
                     onClick={() => onTab?.(t.key)}
                     aria-current={on ? 'page' : undefined}
                     data-testid={`dock-tab-${t.key}`}
-                    className={`relative px-2 md:px-3 pb-2 pt-1 font-serif text-[13px] leading-none transition-colors ${
+                    className={`relative px-2 md:px-3 pb-2 pt-3 font-serif text-[13px] leading-none transition-colors ${
                       on ? 'text-gold-200' : 'text-gold-600 hover:text-gold-300'
                     }`}
                   >
@@ -159,7 +159,7 @@ export default function FullScreenPanel({
         <button
           onClick={onClose}
             data-testid={`${testId}-close`}
-            className="shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-sm plate-btn
+            className="shrink-0 flex items-center gap-1.5 px-3 py-2.5 rounded-sm plate-btn
               text-gold-300 hover:text-gold-100 font-serif text-sm press transition-colors"
             title={`${backLabel}（Esc）`}
           >

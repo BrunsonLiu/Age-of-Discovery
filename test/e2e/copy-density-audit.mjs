@@ -164,9 +164,12 @@ check(emptySections === 0, `每节点开都有正文（空白节 ${emptySections
  * 2026-11-17 更正了四条过期描述（侧栏构成 / 册子五页 / 操舵挑战 / 上岸入口），
  * 正文从 2593 → 2770：那四条是新手照着玩会走错路的错话，加字是对的。
  * 上界放到 2900，再高就得问是不是又把说明摊开了。
+ * 2026-11-30：船医那条从「坏血病脚步放慢、每日士气衰减 -2」（假话）改成
+ * 「断粮断水时少掉 2 点士气、疾病类事件率减半」（真话），加了几十字 ——
+ * 这类"把假话改成真话"的增量不算摊开。上界提到 2950，留 47 字余量。
  */
-check(readBack >= 2400 && readBack <= 2900,
-  `逐节点开共读回 ${readBack} 字（下界 2400 守"没删信息"，上界 2900 守"没堆回长文"）`)
+check(readBack >= 2400 && readBack <= 2950,
+  `逐节点开共读回 ${readBack} 字（下界 2400 守"没删信息"，上界 2950 守"没堆回长文"）`)
 const openBodies = await page.$$eval('[data-testid="help-section-body"]', els => els.length)
 check(openBodies === 1, `一次只展开一节（当前 ${openBodies} 节）`)
 check((await bodyText()).includes('把这本日志带走'), '存档区仍在面板固定位置，折叠没把它挤掉')

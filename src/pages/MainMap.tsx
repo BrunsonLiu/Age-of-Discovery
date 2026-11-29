@@ -558,7 +558,7 @@ export default function MainMap() {
            * 它也不与顶栏(48, top-0)重叠（本按钮在 top-56）。
            */
           className="absolute right-[7.4rem] top-14 flex items-center gap-1.5 rounded border
-                     border-[#8b6f3e]/70 bg-[#1b1408]/95 px-3 py-1.5 text-xs font-serif text-[#e8d4a8]
+                     border-[#8b6f3e]/70 bg-[#1b1408]/95 px-3 py-2.5 text-xs font-serif text-[#e8d4a8]
                      shadow-[0_2px_8px_rgba(0,0,0,0.55)] transition-colors
                      hover:bg-[#2a1f0c] active:scale-95"
           style={{ zIndex: Z.SIDE_BUTTONS }}

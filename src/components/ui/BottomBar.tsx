@@ -170,7 +170,7 @@ export default function BottomBar() {
           <button
             type="button"
             onClick={() => setShowShipCard(v => !v)}
-            className={`shrink-0 flex items-center gap-1 rounded px-0.5 press transition-colors ${
+            className={`shrink-0 flex items-center gap-1 rounded px-0.5 py-1.5 press transition-colors ${
               showShipCard ? 'bg-gold-700/35' : 'hover:bg-gold-700/20'
             }`}
             title={`${flagship.name} · 点击查看船只详情`}
@@ -297,7 +297,7 @@ export default function BottomBar() {
             <button
               key={opt.value}
               onClick={() => setSimSpeed(opt.value)}
-              className={`px-2 py-1.5 text-[13px] font-serif tabular-nums press transition-all ${
+              className={`min-w-[34px] px-2 py-2.5 text-[13px] font-serif tabular-nums press transition-all ${
                 simSpeed === opt.value
                   ? 'bg-gold-700/50 text-gold-200'
                   : 'text-gold-500 hover:text-gold-300 hover:bg-gold-700/25'
@@ -313,7 +313,7 @@ export default function BottomBar() {
         <button
           onClick={advanceDay}
           /* 与左边的速度组同一件衣服：控件是"沉进木头里的槽"，不是一块蓝牌 */
-          className="px-2 py-1.5 text-[13px] font-serif text-gold-500 hover:text-gold-300
+          className="px-2 py-2.5 text-[13px] font-serif text-gold-500 hover:text-gold-300
             rounded-sm border border-gold-700/25 press transition-all"
           style={{
             background: 'rgba(0,0,0,0.26)',
@@ -390,7 +390,7 @@ export default function BottomBar() {
       >
           <button
             onClick={toggleWindOverlay}
-            className={`p-1.5 rounded press transition-all ${
+            className={`p-2 min-w-[32px] min-h-[32px] flex items-center justify-center rounded press transition-all ${
               showWindOverlay ? 'bg-gold-700/40 text-gold-200' : 'text-gold-400 hover:text-gold-200'
             }`}
             title="风向"
@@ -401,7 +401,7 @@ export default function BottomBar() {
           </button>
           <button
             onClick={toggleCurrentOverlay}
-            className={`p-1.5 rounded press transition-all ${
+            className={`p-2 min-w-[32px] min-h-[32px] flex items-center justify-center rounded press transition-all ${
               showCurrentOverlay ? 'bg-gold-700/40 text-gold-200' : 'text-gold-400 hover:text-gold-200'
             }`}
             title="洋流"
@@ -412,7 +412,7 @@ export default function BottomBar() {
           </button>
           <button
             onClick={togglePirateZones}
-            className={`p-1.5 rounded press transition-all ${
+            className={`p-2 min-w-[32px] min-h-[32px] flex items-center justify-center rounded press transition-all ${
               showPirateZones ? 'bg-danger-700/40 text-danger-200' : 'text-gold-400 hover:text-gold-200'
             }`}
             title="海盗区域"
@@ -429,7 +429,7 @@ export default function BottomBar() {
           </button>
           <button
             onClick={toggleVoyageRings}
-            className={`p-1.5 rounded press transition-all ${
+            className={`p-2 min-w-[32px] min-h-[32px] flex items-center justify-center rounded press transition-all ${
               showVoyageRings ? 'bg-gold-700/40 text-gold-200' : 'text-gold-400 hover:text-gold-200'
             }`}
             /*
@@ -459,7 +459,7 @@ export default function BottomBar() {
           <QualityToggle />
           <button
             onClick={resetGame}
-            className="p-1.5 rounded text-gold-400 hover:text-gold-200 hover:bg-gold-700/30 press transition-all"
+            className="p-2 min-w-8 min-h-8 inline-flex items-center justify-center rounded text-gold-400 hover:text-gold-200 hover:bg-gold-700/30 press transition-all"
             title="重新开始"
             aria-label="重新开始"
           >

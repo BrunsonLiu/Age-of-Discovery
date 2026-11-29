@@ -106,7 +106,7 @@ export default function LogbookScreen() {
           <button
             onClick={close}
             data-testid="logbook-close"
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-sm border border-gold-700/40 text-gold-300 hover:bg-gold-700/15 transition-colors font-serif text-sm"
+            className="flex items-center gap-1.5 px-3 py-2.5 rounded-sm border border-gold-700/40 text-gold-300 hover:bg-gold-700/15 transition-colors font-serif text-sm"
             title={`${backLabel}（Esc）`}
           >
             <X size={14} /> <span className="hidden sm:inline">{backLabel}</span>

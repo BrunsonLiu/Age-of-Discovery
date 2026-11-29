@@ -108,7 +108,7 @@ function BuyRow({ portId, pg, fleet, usedCapacity, totalCapacity, onBuy, recomme
         {/*
          * 三个数量按钮必须等宽：ActionButton 是 px-4 + 自适应宽度，
          * "+1" 比 "+10" 窄 8px，三个并排时右边缘参差，整排读起来是"没对齐的三个东西"。
-         * 固定 44px（触摸最小尺寸）+ !px-0 把内边距让给宽度。
+         * 宽度固定（w-9/w-11）、高度 h-8（32px，触屏硬底线）+ !px-0 把内边距让给宽度。
          */}
         {/*
           【行内操作要比行内数据轻】
@@ -124,7 +124,7 @@ function BuyRow({ portId, pg, fleet, usedCapacity, totalCapacity, onBuy, recomme
             type="button"
             onClick={() => onBuy(pg.goodId, qty)}
             disabled={fleet.gold < buyPrice * qty || usedCapacity + qty > totalCapacity || stock < qty}
-            className="w-9 sm:w-11 h-7 rounded-sm border border-gold-700/35 bg-black/20
+            className="w-9 sm:w-11 h-8 rounded-sm border border-gold-700/35 bg-black/20
               text-[12px] font-serif text-gold-400 tabular-nums
               hover:border-gold-500/65 hover:text-gold-100 hover:bg-gold-700/25
               disabled:opacity-30 disabled:cursor-not-allowed

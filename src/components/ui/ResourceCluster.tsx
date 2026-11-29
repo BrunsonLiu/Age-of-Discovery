@@ -146,7 +146,7 @@ function ResourceChip({
       onClick={onClick}
       title={tip}
       aria-label={`${label} ${Math.round(value)}${daysText ? `，${daysText}` : ''}`}
-      className="flex items-center gap-1 md:gap-1.5 rounded px-1 md:px-1.5 py-0.5 transition-colors hover:bg-gold-700/25 focus:outline-none focus-visible:ring-1 focus-visible:ring-gold-500/60 md:min-w-[112px]"
+      className="flex items-center gap-1 md:gap-1.5 rounded px-1 md:px-1.5 py-2 min-h-[32px] transition-colors hover:bg-gold-700/25 focus:outline-none focus-visible:ring-1 focus-visible:ring-gold-500/60 md:min-w-[112px]"
     >
       {/* 图标：危急时脉冲——不需要玩家去读数字就知道出事了 */}
       <span

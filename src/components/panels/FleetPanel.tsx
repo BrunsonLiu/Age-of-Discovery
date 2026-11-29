@@ -381,7 +381,7 @@ export default function FleetPanel() {
                   <button
                     onClick={() => setPreviewId(previewId === ship.id ? null : ship.id)}
                     className="text-gold-500 hover:text-gold-300 text-[13px] font-serif transition-colors
-                      underline decoration-dotted decoration-gold-700/70 underline-offset-4"
+                      px-1 py-1.5 underline decoration-dotted decoration-gold-700/70 underline-offset-4"
                     aria-expanded={previewId === ship.id}
                   >
                     {previewId === ship.id ? '收起 3D' : '查看 3D'}

@@ -246,7 +246,7 @@ export default function BrokerTip({ placement = 'float' }: { placement?: 'float'
               type="button"
               aria-label="展开这一单的细节"
               onClick={() => setOpen(true)}
-              className="press pointer-events-auto p-1.5 text-gold-500 hover:text-gold-300 shrink-0"
+              className="press pointer-events-auto p-2.5 text-gold-500 hover:text-gold-300 shrink-0"
             >
               <ChevronDown size={15} aria-hidden="true" />
             </button>
@@ -254,7 +254,7 @@ export default function BrokerTip({ placement = 'float' }: { placement?: 'float'
               type="button"
               aria-label="不必了"
               onClick={() => setDismissed(key)}
-              className="press pointer-events-auto p-1.5 text-gold-600 hover:text-gold-300 shrink-0"
+              className="press pointer-events-auto p-2.5 text-gold-600 hover:text-gold-300 shrink-0"
             >
               <X size={15} aria-hidden="true" />
             </button>
