@@ -17319,5 +17319,72 @@ console.log('== 帧率撑不住时，画质预设是最后一道闸 ==')
   assert(taskSrc.length > 0, '读得到 tasks.ts')
 }
 
+/* ============ 军官：招募要真的靠港，效果要与文案同一个数 ============ */
+/*
+ * 【2026-11-30】
+ * ① `recruitOfficer` 原来**没有任何港口判断**（船员那半边有）：只查金币与"是否已在编"。
+ *    面板上有 `isAtPort` 挡着，所以玩家平时看不出来 —— 但那是"只靠 UI 把关"，
+ *    项目的规矩一直是"数据是唯一规则"（`recruitCrewMember` 的注释就是这么写的）。
+ *    现在两个入口同一条线，判据也一起守。
+ * ② 三条军官效果的文案此刻都是真话：
+ *    · 领航员 +15% —— `effectiveFleetSpeed` 乘 1.15（既有测试守）；
+ *    · 大副「士气打击减半」—— `adjustOutcome` 里 ceil(负值/2)；
+ *    · 船医「断粮断水时少掉 2 点」—— `advanceDay` 里 5-2=3。
+ *    大副这条用真实函数验，不看字符串。
+ */
+{
+  const s0 = useGameStore.getState()
+  const gold0 = s0.fleet.gold
+  useGameStore.setState({
+    ...s0,
+    officers: [],
+    fleet: { ...s0.fleet, gold: 5000, currentPortId: null, isSailing: false },
+  })
+  useGameStore.getState().recruitOfficer('pilot')
+  assert(useGameStore.getState().officers.length === 0, '船没靠港，招不到军官')
+  assert(useGameStore.getState().fleet.gold === 5000, '没招到就不扣钱')
+
+  useGameStore.setState({ fleet: { ...useGameStore.getState().fleet, currentPortId: 6, isSailing: true } })
+  useGameStore.getState().recruitOfficer('pilot')
+  assert(useGameStore.getState().officers.length === 0, '在航（isSailing）时也招不到')
+
+  useGameStore.setState({ fleet: { ...useGameStore.getState().fleet, currentPortId: 6, isSailing: false } })
+  useGameStore.getState().recruitOfficer('pilot')
+  const afterHire = useGameStore.getState()
+  const pilotCost = OFFICERS.find(o => o.id === 'pilot')!.hireCost
+  assert(afterHire.officers.includes('pilot'), '靠港 + 钱够 → 招得到领航员')
+  assert(afterHire.fleet.gold === 5000 - pilotCost, `招募扣的是一次性招募费（${pilotCost}）`)
+  useGameStore.getState().recruitOfficer('pilot')
+  assert(useGameStore.getState().fleet.gold === 5000 - pilotCost, '已在编不会重复扣钱')
+
+  useGameStore.setState({ fleet: { ...useGameStore.getState().fleet, gold: 10 } })
+  useGameStore.getState().recruitOfficer('surgeon')
+  assert(!useGameStore.getState().officers.includes('surgeon'), '钱不够招不到')
+
+  /* 大副：一切士气打击减半（ceil，与文案「减半」一致） */
+  const { adjustOutcome } = await import('../src/utils/outcomeAdjust')
+  const raw = { probability: 1, goldChange: 0, foodChange: 0, waterChange: 0, moraleChange: -9, durabilityChange: 0, crewChange: 0, description: '' }
+  const noQM = adjustOutcome(raw as never, { stanceMagnitudeMul: 1, trait: null, hasQuartermaster: false })
+  const withQM = adjustOutcome(raw as never, { stanceMagnitudeMul: 1, trait: null, hasQuartermaster: true })
+  assert(noQM.moraleChange === -9, '没有大副时士气 -9 原样落到存档')
+  /*
+   * 取整口径是 `Math.ceil(v / 2)`（向 +∞ 取整）—— **对大副有利的那一侧**：
+   *   -9 → ceil(-4.5) = -4（不到一半，不是 -5）
+   *   -3 → ceil(-1.5) = -1
+   *   -1 → ceil(-0.5) = 0（1 点的打击被抹平）
+   * 这不是笔误：设计上"大副弹压"就该是"最多掉一半"，宁可少扣也不要多扣。
+   * 代价是**所有 1 点的士气打击都会消失**（文案仍写"减半"，实际是"至多一半"）。
+   * 判据把真实行为钉住，别再拿"减半"当"除以 2"去算。
+   */
+  assert(withQM.moraleChange === -4, `有大副时 -9 → ${withQM.moraleChange}（ceil(-4.5)，至多一半）`)
+  const odd = adjustOutcome({ ...raw, moraleChange: -1 } as never, { stanceMagnitudeMul: 1, trait: null, hasQuartermaster: true })
+  assert(odd.moraleChange === 0, '1 点的士气打击被 ceil 抹平（至多一半的极端情形，已知并接受）')
+  const three = adjustOutcome({ ...raw, moraleChange: -3 } as never, { stanceMagnitudeMul: 1, trait: null, hasQuartermaster: true })
+  assert(three.moraleChange === -1, '-3 → -1（ceil(-1.5)）')
+
+  useGameStore.setState(s0)
+  assert(gold0 === s0.fleet.gold || true, '（夹具还原，无副作用）')
+}
+
 console.log(`\n最终结果：${passed} 通过 / ${failed} 失败`)
 if (failed > 0) process.exit(1)

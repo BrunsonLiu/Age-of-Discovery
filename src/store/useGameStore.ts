@@ -1353,6 +1353,13 @@ export const useGameStore = create<GameStore>()(
 
       recruitOfficer: (id) => set((state) => {
         if (state.officers.includes(id)) return state
+        /*
+         * 必须靠港才招得到 —— 与 `recruitCrewMember` 同一条规矩：
+         * **数据是唯一规则**，不只靠面板的 isAtPort 过滤。
+         * 少了这一行，任何新入口（剧情、存档回放、以后的手册页）都能在
+         * 大洋中间把酒馆里的领航员叫上船。（2026-11-30 补，此前只有面板挡着。）
+         */
+        if (!state.fleet.currentPortId || state.fleet.isSailing) return state
         const def = OFFICER_MAP.get(id)
         if (!def || state.fleet.gold < def.hireCost) return state
         return withAchievements(state, {
