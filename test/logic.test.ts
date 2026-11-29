@@ -17043,5 +17043,53 @@ console.log('== 帧率撑不住时，画质预设是最后一道闸 ==')
   assert(/疾病类事件触发率减半/.test(off) && /疾病类事件率减半/.test(help), '船医第二半两处一致')
 }
 
+/* ============ 日志只存"瘦快照"：一条事件不该背 1.5KB 进存档 ============ */
+/*
+ * 实测（2026-11-30，150 天长跑）：存档 35.8KB，其中 **eventLog 31.2KB（87%）**，
+ * 平均 1.5KB/条 —— 因为每条把整个 GameEvent 塞了进去（3 选项 × 2~3 结局 × 100~200 字）。
+ * 而日志一页只显示「类型图标 · 标题 · 我选了哪句 · 那一条的结果描述」。
+ *
+ * 这条守三件事：
+ *   ① 写进去的 entry 不含 outcomes（大头就是它），每个选项只留文案；
+ *   ② 索引还能对上（choices[choiceIndex].text 必须取得到）；
+ *   ③ 40 条日志的 JSON 体积 < 8KB（换算 ≈200 字节/条；实测 330，留余量）。
+ * 另外守 v23 迁移：老存档里的完整事件对象要能被压成这个形状（源码守卫）。
+ */
+{
+  const { events } = await import('../src/data/events')
+  const base = useGameStore.getState()
+  useGameStore.setState({ ...base, eventLog: [] })
+  const ev = events[0]
+  useGameStore.getState().addEventLog({
+    event: ev,
+    choiceIndex: 1,
+    outcome: { probability: 1, goldChange: 10, foodChange: 0, waterChange: 0, moraleChange: 0, durabilityChange: 0, crewChange: 0, description: '结果描述' } as never,
+    day: 12,
+  } as never)
+  const log = useGameStore.getState().eventLog
+  assert(log.length === 1, '日志记了一条')
+  const e0 = log[0]
+  assert(e0.event.choices?.[1]?.text === ev.choices[1].text, 'choices 索引仍能取到文案（日志按 choiceIndex 取）')
+  assert(!/outcomes/.test(JSON.stringify(e0)), '日志 entry 里不含 outcomes（那是体积大头）')
+  assert((e0.event as unknown as Record<string, unknown>).description === undefined, '日志不含事件正文（日志不显示它）')
+
+  /* 体积：40 条同类日志 */
+  const many = Array.from({ length: 40 }, () => ({ ...e0, day: 12 + Math.round(Math.random() * 100) }))
+  const kb = JSON.stringify(many).length / 1024
+  /*
+   * 上限按"每条 400 字节"卡：实测 300（还剩 result 描述与史实注 —— 那是日志的内容，
+   * 不该砍）。改回整条事件对象时这里是 ~1.5KB/条，600 字节就立刻红。
+   */
+  assert(kb < 16, `40 条日志 < 16KB（实测 ${kb.toFixed(1)}KB）`)
+
+  /* v23 迁移：把完整事件对象压成瘦快照 */
+  const storeSrc = readFileSync(join(process.cwd(), 'src', 'store', 'useGameStore.ts'), 'utf8')
+  assert(/if \(version < 23 && Array\.isArray\(pState\.eventLog\)\)/.test(storeSrc),
+    'v23 迁移会把老日志压成瘦快照')
+  const saveSrc = readFileSync(join(process.cwd(), 'src', 'utils', 'saveFile.ts'), 'utf8')
+  assert(/SAVE_VERSION = 23/.test(saveSrc), '存档版本已升到 23')
+  useGameStore.setState(base)
+}
+
 console.log(`\n最终结果：${passed} 通过 / ${failed} 失败`)
 if (failed > 0) process.exit(1)

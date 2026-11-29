@@ -338,8 +338,30 @@ export interface Task {
   minDay?: number
 }
 
+/**
+ * 日志里的事件**快照**：只留"读日志时要显示的四项"。
+ *
+ * 【为什么不是整个 GameEvent】日志每接一条事件就把**整个事件对象**（含 3 个选项、
+ * 每项 2~3 条结局、每条 100~200 字的描述与史实注）塞进 `eventLog`，而 `eventLog`
+ * 是要进存档的。实测 150 天：存档 35.8KB，其中 **eventLog 31.2KB（87%）**，
+ * 平均 1.5KB/条 —— 一条事件在日志里其实只显示「类型图标 · 标题 · 我选了哪句 · 结果描述」。
+ * 保留 `choices` 的**文案**是因为日志按 `choiceIndex` 取，索引必须还能对上。
+ *
+ * 旧存档里是完整事件对象（是这个形状的超集），所以读旧档不用转换也能渲染；
+ * v23 的 migrate 会把它压成这个形状。
+ */
+export interface LoggedEvent {
+  id: number
+  type: GameEvent['type']
+  /** 场景插图用；原字段就是可选的 */
+  sceneKey?: string
+  title: string
+  /** 只留文案：日志按 choiceIndex 取其中一条 */
+  choices: { text: string }[]
+}
+
 export interface EventLogEntry {
-  event: GameEvent
+  event: LoggedEvent
   choiceIndex: number
   outcome: EventOutcome
   day: number

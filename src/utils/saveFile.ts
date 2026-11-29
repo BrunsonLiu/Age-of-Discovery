@@ -20,7 +20,7 @@
 
 export const SAVE_KEY = 'age-of-discovery-save'
 /** 与 useGameStore.ts 的 persist version 保持一致；升版本时两处一起改 */
-export const SAVE_VERSION = 22
+export const SAVE_VERSION = 23
 
 /**
  * 导入白名单 = persist 的 partialize 字段表。

@@ -432,7 +432,12 @@ interface GameStore extends GameState {
   acceptTask: (taskId: number) => void
   completeTask: (taskId: number) => void
   applyEventOutcome: (outcome: EventOutcome) => void
-  addEventLog: (entry: EventLogEntry) => void
+  /**
+   * 记一条日志。**收完整事件、存瘦快照**（见 types 的 `LoggedEvent`）：
+   * 调用方（事件卡）手里就是完整事件，不该为了写日志先自己裁剪一遍；
+   * 裁剪只在这个入口做一次，才不会出现"某个调用方忘了裁"。
+   */
+  addEventLog: (entry: { event: GameEvent; choiceIndex: number; outcome: EventOutcome; day: number }) => void
   discoverPort: (portId: number) => void
   /** 港口休整：耗时一日回士气（消耗少量补给） */
   restAtPort: () => void
@@ -2434,8 +2439,25 @@ export const useGameStore = create<GameStore>()(
       }),
 
       addEventLog: (entry) => set((state) => {
+        /*
+         * 瘦身：只留日志要显示的四项 + 每个选项的**文案**（索引要能对上）。
+         * 完整事件里最占地方的是 `choices[].outcomes[]`（3 选项 × 2~3 结局 × 100~200 字），
+         * 而日志一条只显示"我选了哪句 + 那一条的结果描述"。实测 150 天存档 87% 是这块。
+         */
+        const slim: EventLogEntry = {
+          event: {
+            id: entry.event.id,
+            type: entry.event.type,
+            sceneKey: entry.event.sceneKey,
+            title: entry.event.title,
+            choices: (entry.event.choices ?? []).map(c => ({ text: c.text })),
+          },
+          choiceIndex: entry.choiceIndex,
+          outcome: entry.outcome,
+          day: entry.day,
+        }
         // 海盗战胜判定：缴获了财物（goldChange > 0）
-        const pirateWin = entry.event.type === 'pirate' && entry.outcome.goldChange > 0
+        const pirateWin = slim.event.type === 'pirate' && slim.outcome.goldChange > 0
         // 第二条线：击退海盗赢得王室赏识、在兄弟会结下梁子（同一行为，两副面孔）
         const factionPatch = pirateWin
           ? {
@@ -2448,7 +2470,7 @@ export const useGameStore = create<GameStore>()(
           : {}
         return withAchievements(state, {
           ...factionPatch,
-          eventLog: [...state.eventLog, entry],
+          eventLog: [...state.eventLog, slim],
           stats: pirateWin
             ? { ...state.stats, pirateWins: state.stats.pirateWins + 1 }
             : state.stats,
@@ -3316,6 +3338,27 @@ export const useGameStore = create<GameStore>()(
          */
         if (version < 22) {
           if (!Array.isArray(pState.donatedRelics)) pState.donatedRelics = []
+        }
+        /*
+         * v23：把老存档里"整条事件对象"的日志压成瘦快照。
+         * 不压也能跑（完整对象是 `LoggedEvent` 的超集，渲染照常），
+         * 但老档会一直背着 1.5KB/条的日志 —— 而这份数据每次 setState 都要重新序列化。
+         */
+        if (version < 23 && Array.isArray(pState.eventLog)) {
+          pState.eventLog = (pState.eventLog as EventLogEntry[]).map((e) => {
+            const ev = e.event as unknown as GameEvent
+            if (ev == null || !ev.choices) return e
+            return {
+              ...e,
+              event: {
+                id: ev.id,
+                type: ev.type,
+                sceneKey: ev.sceneKey,
+                title: ev.title,
+                choices: (ev.choices ?? []).map(c => ({ text: c.text })),
+              },
+            }
+          })
         }
         return persistedState
       },
