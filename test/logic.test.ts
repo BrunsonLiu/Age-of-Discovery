@@ -1181,6 +1181,19 @@ const helpSrc = readFileSync(join(process.cwd(), 'src', 'components', 'intro', '
     `帮助里不许把未实现的势力特权当成真的写：${badLines[0]?.trim().slice(0, 40) ?? ''}`)
 
   /*
+   * 【开发进度口吻，两个方向都禁】
+   * 「尚未实装」是把没做的写进玩家界面；「现在都有实现」是把做完了也写进去 ——
+   * 同一类错：玩家打开帮助是想知道怎么玩，不是想看 changelog。
+   * 2026-12-01 真的抓到一句「（十二档势力特权现在都有实现；面板上出现的就是能用的）」，
+   * 而且数是错的：四个派系的 perks 加起来是 3+3+3+4 = **13** 档。
+   * 一句面向开发者的话，还带错数字，两头都占。
+   */
+  const devTalk = stripComments(helpSrc).split('\n')
+    .filter(l => /实装|都有实现|待实现|暂未|TODO|FIXME/.test(l))
+  assert(devTalk.length === 0,
+    `帮助里不许出现开发进度口吻：${devTalk[0]?.trim().slice(0, 40) ?? ''}`)
+
+  /*
    * 【文案里的入口名必须是真入口】2026-11-16 实测发现帮助写着
    * 「左侧：舰队 / 任务 / 日志 / 成就 / 见闻」—— 第五个按钮早就叫「船长」，
    * "见闻"只是册子里的一栏；而右侧三个入口（港口/贸易/造船）一个字没提。
@@ -1229,15 +1242,17 @@ const helpSrc = readFileSync(join(process.cwd(), 'src', 'components', 'intro', '
 assert(!/花 80 金币买/.test(helpSrc), '帮助里的情报价不许写死 80')
 assert(/\$\{achievements\.length\} 项成就/.test(helpSrc), '帮助里的成就数来自 achievements.length')
 /*
- * 【2026-11-15：12 条势力特权全部落地之后，这条判据要反过来】
- * 原来守的是"帮助里必须写清哪些特权还没实装"。现在没有未实现的了，
- * 继续要求那句话就等于要求帮助去撒谎。改成：帮助里**不许**再出现"尚未实装"，
- * 并且要明说"面板上出现的就是能用的"。
+ * 【2026-12-01 再反转一次】2026-11-15 那条"要明说面板上出现的就是能用的"
+ * 是在**要求帮助去写开发状态** —— 玩家打开帮助是来学怎么玩，不是看 changelog。
+ * 而且那句里的"十二档"本身就错：四个派系是 3+3+3+4 = **13** 档。
+ * 现在：① 帮助里不许出现这类口吻（见上面 devTalk 那条，两个方向都禁）；
+ * ② 档数这件事只留一个真数，数据变了这里红，文案要提就必须照它写。
  */
-assert(!/尚未实装/.test(stripComments(helpSrc)),
-  '帮助里不再声明"尚未实装"（12 条特权已全部落地）')
-assert(/十二档势力特权现在都有实现/.test(helpSrc),
-  '帮助里说清"面板上出现的就是能用的"')
+assert(!/尚未实装/.test(stripComments(helpSrc)), '帮助里不再声明"尚未实装"')
+{
+  const perkTotal = FACTIONS.reduce((n, f) => n + f.perks.length, 0)
+  assert(perkTotal === 13, `四个派系共 ${perkTotal} 档特权（文案若提到档数必须等于这个数）`)
+}
 
 /*
  * 【触屏虚拟键：按住语义不能靠 onPointerLeave 收尾】

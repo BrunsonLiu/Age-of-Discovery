@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { TrendingUp, TrendingDown, Sprout, HandCoins } from 'lucide-react'
+import { TrendingUp, TrendingDown, Sprout, HandCoins, Package } from 'lucide-react'
 import { useGameStore, selectBuyPrice, selectSellPrice, selectPriceTone, selectBestDeal } from '@/store/useGameStore'
 import { useMapStore } from '@/store/useMapStore'
 import { ports, portGoods, localSpecialties, localDemands, localDemandDetail, demandBarPct } from '@/data/ports'
@@ -370,8 +370,19 @@ export default function TradePanel() {
           {/* 第三格是"建议"，不是"我的状态" —— 给一层极淡的金底把它分出来，
               否则三格同格式，玩家会以为 445 金也是自己身上的某个数 */}
           <div className={`px-3 md:px-4 py-2.5 min-w-0 ${tab === 'buy' && deal ? 'bg-gold-700/10' : ''}`}>
-            <div className="text-[12px] tracking-[0.1em] text-gold-600 font-serif truncate">
-              {tab === 'buy' ? '掮客这一单' : '船舱货值'}
+            {/*
+              【标签要跟着**数值**走，不是跟着页签走】
+              原来写 `tab === 'buy' ? '掮客这一单' : '船舱货值'`，可下面是
+              `tab === 'buy' && deal ? 利润 : 件数` —— 买了东西却没有掮客单时
+              （开局金币不够、或这条建议已经兑现），标签写着「掮客这一单」、
+              数值却是船舱件数（"0 件"）。两件不相干的事拼在一个格子里。
+              判据改成和数值同一个：有单才是"掮客这一单"。
+            */}
+            <div
+              className="text-[12px] tracking-[0.1em] text-gold-600 font-serif truncate"
+              data-testid="trade-third-label"
+            >
+              {tab === 'buy' && deal ? '掮客这一单' : '船舱货值'}
             </div>
             <div className="mt-0.5 truncate">
               {tab === 'buy' && deal ? (
@@ -534,6 +545,22 @@ export default function TradePanel() {
             <span className="text-right">{tab === 'buy' ? '买入' : '卖出'}</span>
           </div>
 
+          {tab === 'buy' && usedCapacity >= totalCapacity && (
+            /*
+             * 【满舱时三个按钮全是灰的，界面却不说为什么】
+             * `BuyRow` 的判据里有三条（钱不够 / 舱满 / 库存不足），都折成 disabled；
+             * 而"点了才弹无法买入"的 toast 在 disabled 之后**永远触发不到**。
+             * 玩家对着五个灰按钮只能猜。满舱是航行中最常见的一种，单独说一句。
+             */
+            <div
+              data-testid="trade-hold-full"
+              className="flex items-center gap-1.5 px-3 py-2 text-[12px] font-serif text-gold-300
+                bg-gold-700/10 border-b border-gold-700/25"
+            >
+              <Package size={11} aria-hidden="true" className="shrink-0" />
+              货舱已满（{usedCapacity}/{totalCapacity}）——切到「出售」把手上的货出手，或换港卸货
+            </div>
+          )}
           {tab === 'buy' && (
             /* 不再套一层内滚动：FullScreenPanel 的正文区已经是滚动容器，
                在它里面再放一条更矮的滚动区就是两层滚动条。

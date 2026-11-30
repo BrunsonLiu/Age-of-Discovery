@@ -237,6 +237,52 @@ check(layout.lastInside,
   `最后一行整行在面板内（行底 ${layout.lastBottom} ≤ 面板底 ${layout.panelBottom}）`)
 check(layout.scrollers <= 1, `最多一层滚动容器（实际 ${layout.scrollers} 层 —— 两层会让滚轮失灵）`)
 
+/*
+ * ---- 边界状态：满舱要说"为什么不能买"，标签要跟着数值走 ----
+ *
+ * ① 三个买入按钮的 disabled 判据有**三条**（钱不够 / 舱满 / 库存不足），
+ *    全折成一个灰按钮；而"点了才弹无法买入"的 toast 在 disabled 之后永远触发不到。
+ *    满舱是航行里最常见的一种，界面上必须有一句话。
+ * ② 第三格的标签原来跟着**页签**走（买=掮客这一单），数值却跟着**有没有单**走
+ *    —— 没有掮客单时标签写"掮客这一单"、数字是船舱件数。
+ */
+const edge = await page.evaluate(() => {
+  const s = window.__gameStore.getState()
+  const cap = s.fleet.ships.reduce((n, sh) => n + sh.capacity, 0)
+  window.__gameStore.setState({
+    fleet: { ...s.fleet, gold: 500, cargo: [{ goodId: 3, quantity: cap, buyPrice: 80, fromPortId: 6 }] },
+  })
+  return cap
+})
+await sleep(500)
+const full = await page.evaluate(() => {
+  const hint = document.querySelector('[data-testid="trade-hold-full"]')
+  const rows = [...document.querySelectorAll('[data-testid="trade-buy-row"]')]
+  const btnDisabled = rows.map(r => [...r.querySelectorAll('button')].every(b => b.disabled))
+  return {
+    hint: hint?.textContent?.replace(/\s+/g, ' ').trim() ?? null,
+    rows: rows.length,
+    allDisabled: btnDisabled.length > 0 && btnDisabled.every(Boolean),
+    label: document.querySelector('[data-testid="trade-third-label"]')?.textContent?.trim() ?? null,
+  }
+})
+check(!!full.hint && /货舱已满/.test(full.hint) && full.hint.includes(`${edge}/`),
+  `满舱时界面说明原因（${full.hint ?? '没有提示'}）`)
+check(full.allDisabled, `满舱时 ${full.rows} 行的买入按钮全部禁用（不是点了没反应）`)
+check(full.label === '掮客这一单', `有掮客单时第三格叫「掮客这一单」（实际 ${full.label}）`)
+
+await page.evaluate(() => {
+  const s = window.__gameStore.getState()
+  window.__gameStore.setState({ fleet: { ...s.fleet, gold: 0, cargo: [] } })
+})
+await sleep(500)
+const noDeal = await page.evaluate(() => ({
+  label: document.querySelector('[data-testid="trade-third-label"]')?.textContent?.trim() ?? null,
+  hint: !!document.querySelector('[data-testid="trade-hold-full"]'),
+}))
+check(noDeal.label === '船舱货值', `没有掮客单时第三格改叫「船舱货值」（实际 ${noDeal.label}）`)
+check(noDeal.hint === false, '不满舱时不显示"货舱已满"')
+
 await page.screenshot({ path: `${SHOTS}/trade-quote-final.png` })
 
 console.log(`\n结果：${pass} 通过 / ${fail} 失败`)
