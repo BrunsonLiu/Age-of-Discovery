@@ -126,7 +126,7 @@ import {
 } from '../src/utils/segment'
 import { generateRouteIntel, settleOfficerWages, advanceRivals, selectBuyPrice, selectSellPrice, selectPriceTone, OFFER_PRICE_RATIO, dynamicSellPrice, selectBestDeal, selectCargoSale, selectDealTalentBonus, selectReturnLeg, tickCrewLoyalty } from '../src/store/useGameStore'
 import { repairCost, taskGold, supplyCost, supplyAmounts, intelCost, CARPENTER_COST_MUL, MERCHANT_REWARD_MUL, INTERPRETER_FACTION_MUL, PATHFINDER_DISCOVERY_MUL } from '../src/utils/crewPerks'
-import { FACTIONS, factionAttitude, portFaction } from '../src/data/factions'
+import { FACTIONS, factionAttitude, portFaction, nextPerks, ownedPerks } from '../src/data/factions'
 import { CREW_CHARS, CREW_CHAR_MAP } from '../src/data/crewChars'
 import { TITLES, currentTitle, dominantAxis } from '../src/data/titles'
 import {
@@ -932,7 +932,38 @@ assert(FACTION_LIST.every(f => f.perks > 0),
   `四方势力都要有至少一条真特权（现在：${FACTION_LIST.map(f => `${f.id}:${f.perks}`).join(' ')}）`)
 // 面板必须真的把 perks 渲染出来（否则又是"数据有、界面没有"）
 const fleetSrc = readFileSync(join(process.cwd(), 'src', 'components', 'panels', 'FleetPanel.tsx'), 'utf8')
-assert(/nextPerk\(/.test(fleetSrc), '舰队面板调用 nextPerk 显示下一档特权')
+/*
+ * 【这条判据原先只写 /nextPerk\(/ ——被自己的注释蒙过】
+ * 2026-12-01 把 helper 换成 nextPerks/ownedPerks 之后，这一行仍然绿：
+ * 它命中的是**注释里**的 "nextPerk() 这个 helper 写完就一直没人调用"。
+ * 现在剥掉注释再匹配，并且直接钉调用形状（带参数），裸词不再算数。
+ */
+const fleetCode = stripComments(fleetSrc)
+assert(/nextPerks\(f, rep\)/.test(fleetCode), '舰队面板调用 nextPerks(f, rep) 显示下一档特权')
+assert(/ownedPerks\(f, rep\)/.test(fleetCode), '舰队面板调用 ownedPerks(f, rep) 显示已生效特权')
+
+/*
+ * 【同一档可以有多条特权】兄弟会 30 档是"自家港口 4% + 黑市 15%"。
+ * 旧实现 nextPerk 只 find 第一条、owned 只取 reverse 后的第一条 —— 于是
+ * 黑市那条从来进不了界面，而它在 selectSellPrice 里是真的加成的。
+ * "生效了但界面不说"与"界面说了没生效"是同一种病，这里两头都钉住。
+ */
+const bret = FACTIONS.find(f => f.id === 'brethren')!
+const bretAt30 = bret.perks.filter(p => p.at === 30)
+assert(bretAt30.length === 2, `兄弟会 30 档有两条特权（实际 ${bretAt30.length}）—— 少于 2 条这条判据要跟着改`)
+{
+  const n0 = nextPerks(bret, 0)
+  assert(!!n0 && n0.at === 30 && n0.perks.length === 2,
+    `声望 0 时，下一档要一次列全 30 档的两条（实际 ${n0 ? `${n0.at} 档 ${n0.perks.length} 条` : '无'}）`)
+  assert(ownedPerks(bret, 35).length === 2, `声望 35：30 档的两条都算已生效（实际 ${ownedPerks(bret, 35).length}）`)
+  assert(nextPerks(bret, 35)?.at === 60, '声望 35：下一档是 60')
+}
+{
+  const crownF = FACTIONS.find(f => f.id === 'crown')!
+  assert(ownedPerks(crownF, 95).length === 3, `王室 95：三档已生效都要留痕（实际 ${ownedPerks(crownF, 95).length}）`)
+  assert(nextPerks(crownF, 95) === null, '王室 95：没有下一档')
+  assert(nextPerks(crownF, 0)?.perks.length === 1, '王室 30 档只有一条')
+}
 /*
  * ---- 打开「舰队」第一眼要看见**船** ----
  *
@@ -1061,6 +1092,51 @@ console.log('== 17d. 说明书写的东西必须真的在代码里 ==')
  *   · 航线情报"80 金币"（随船学者/学者公会半价）
  */
 const helpSrc = readFileSync(join(process.cwd(), 'src', 'components', 'intro', 'HelpPanel.tsx'), 'utf8')
+
+/*
+ * ==== 操作说明必须按**输入方式**换，而不是按屏幕宽度 ====
+ *
+ * 【为什么单独钉】这件事在项目里已经做过一次对的：操舵挑战（HelmModal）用
+ * `isTouch ? '按住 ◀ ▶ 转舵' : 'A/D 转向'`，注释里写得明明白白"手机玩家会低头
+ * 在屏幕上找 A/D 键"。但同一个病在另外两处一直没治：
+ *   · 甲板底部那行提示写着「WASD 走动 ｜ 拖拽转头 ｜ F 回看船」——
+ *     而手机上有右下角的方向盘、没有键盘；
+ *   · 帮助里整节「键盘操作」在手机上是六个按键名，触屏怎么玩一个字没有。
+ * 判据落在**源码里真的分支了**，并且触屏那一支必须提到屏幕上真实存在的控件。
+ */
+{
+  const deckSrc = readFileSync(join(process.cwd(), 'src', 'components', 'deck', 'DeckView.tsx'), 'utf8')
+  const deckCode = stripComments(deckSrc)
+  assert(/useIsTouchPrimary\(\)/.test(deckCode), '甲板页按 pointer:coarse 判定输入方式')
+  assert(/isTouch[\s\S]{0,120}右下方向盘/.test(deckCode), '甲板走动提示里，触屏那一支写"右下方向盘"')
+  assert(/isTouch[\s\S]{0,120}上甲板/.test(deckCode), '甲板非走动提示里，触屏那一支指右上「上甲板」')
+  // 桌面那两句必须原样留着 —— 别为了照顾手机把键盘玩家的话删了
+  assert(/WASD 走动/.test(deckCode), '桌面仍写 WASD 走动')
+  assert(/V \/ Esc 回海图/.test(deckCode), '桌面仍写 V / Esc 回海图')
+
+  const helpCode = stripComments(helpSrc)
+  assert(/title: '触摸操作'/.test(helpCode), '帮助里有一节「触摸操作」')
+  assert(/sec\.title === '键盘操作' \? TOUCH_SECTION/.test(helpCode),
+    '触屏时用「触摸操作」换掉「键盘操作」（同一位置，节数不变）')
+  /*
+   * 内容必须指向屏幕上**真实存在**的东西：双指缩放、右下方向盘、收舵按钮。
+   * 这三条各自对应一个实现（Leaflet 的 touchZoom / DeckView 的 md:hidden 键盘 / HelmModal 的收舵）。
+   */
+  /*
+   * 【目录与正文必须查同一份列表】
+   * 第一版只把**目录**换成了 shownSections，正文还在 `sections.find(...)` ——
+   * 触屏点开「触摸操作」，正文那栏写「0 条」、一片空白。tsc/lint/单测全绿，
+   * 只有真的在手机上点开才看得见。这条钉死：正文里不许再出现 `sections.find(`。
+   */
+  assert(!/sections\.find\(/.test(helpCode),
+    '正文取节内容必须走 shownSections（写回 sections.find 会让触屏那节变成 0 条）')
+  assert((helpCode.match(/shownSections\.find\(/g) ?? []).length >= 2,
+    '正文的标题/条数/条目都要从 shownSections 取')
+  assert(/双指捏合缩放/.test(helpCode), '触摸操作写清双指缩放')
+  assert(/方向盘走动/.test(helpCode), '触摸操作写清甲板方向盘')
+  assert(/收舵/.test(helpCode), '触摸操作写清收舵按钮')
+}
+
 /*
  * 剥注释再看。允许出现的一种情形：明确标了"尚未实装"的披露行 ——
  * 那是诚实说明，不是承诺。

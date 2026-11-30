@@ -209,9 +209,34 @@ export function factionAttitude(rep: number): FactionAttitude {
   return { label: '敌对', tone: 'bad', level: 0 }
 }
 
-/** 已解锁到第几档（用于显示"再 X 点解锁下一档"） */
-export function nextPerk(faction: Faction, rep: number): FactionPerk | null {
-  return faction.perks.find(p => rep < p.at) ?? null
+/**
+ * 下一档的**全部**特权（同一阈值可以有多条）。
+ *
+ * 【为什么返回数组】兄弟会 30 档写着两条：自家港口买卖价 4% + 黑市溢价 15%。
+ * 上一版这里是 `perks.find(p => rep < p.at)` —— 只取第一条，于是黑市那条
+ * **从来没有进过界面**（它在 `store.selectSellPrice` 里是真的生效的）。
+ * 玩家升到 30 之后看到的是"✓ 自家港口 4%"，黑市那 15% 只能自己撞见，
+ * 而"生效了但界面不说"和"界面说了但没生效"是同一种病。
+ *
+ * 返回 `{ at, perks }` 而不是扁平数组：界面要写"再 +N 点 →"，N 需要阈值。
+ */
+export function nextPerks(faction: Faction, rep: number): { at: number; perks: FactionPerk[] } | null {
+  let at = Infinity
+  for (const p of faction.perks) if (rep < p.at && p.at < at) at = p.at
+  if (!Number.isFinite(at)) return null
+  return { at, perks: faction.perks.filter(p => p.at === at) }
+}
+
+/**
+ * 已经生效的**全部**特权。
+ *
+ * 【为什么不是"最高那一档"】上一版在面板里用 `[...perks].reverse().find(pk => rep >= pk.at)`
+ * 取最后一条：王室 60 时只显示"九折"，30 档那条"护送赏金 +25%"（仍在生效）消失；
+ * 兄弟会 30 档更糟 —— 两条里只能显示落表靠后的那一条，另一条永远不出现。
+ * 已生效的每一档都要写出来，玩家才知道自己攒的声望都换到了什么。
+ */
+export function ownedPerks(faction: Faction, rep: number): FactionPerk[] {
+  return faction.perks.filter(p => rep >= p.at)
 }
 
 /* 这里原本有个 `factionOfPort(port)`：`portFaction(port.id)` + 查表的包装。

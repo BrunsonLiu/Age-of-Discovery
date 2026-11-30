@@ -6,6 +6,7 @@ import { useMapStore } from '@/store/useMapStore'
 import { STANCES, type StanceId } from '@/utils/segment'
 import { cloudDriftRadPerSec, createCloudLayer } from './cloudBillboards'
 import { skyAt } from '@/utils/skyClock'
+import { useIsTouchPrimary } from '@/hooks/useIsMobile'
 import { getPreset, getQuality, onQualityChange, setQuality } from '@/utils/quality'
 import { decideQualityDowngrade } from '@/utils/adaptiveResolution'
 import { createDeckShip, type DeckShip } from './shipModel'
@@ -326,6 +327,16 @@ vec3 srgbEncode(vec3 c) {
 
 export default function DeckView() {
   const hudRef = useRef<HTMLDivElement>(null)
+  /*
+   * 提示文案要按**输入方式**换，不是按屏幕宽度。
+   *
+   * 【为什么】这一屏在手机上给了右下角一个方向键盘（`md:hidden`），
+   * 而底部那行提示一直写着「WASD 走动 ｜ 拖拽转头 ｜ F 回看船」——
+   * 手机玩家会在屏幕上找 WASD 和 F。上一轮只修了这行字的**对比度**（2.85:1），
+   * 没发现它指的是一套不存在的键。操舵挑战那边早就是这套写法（见 HelmModal），
+   * 这里漏了。判定用 `pointer: coarse`，与操舵同一把尺子。
+   */
+  const isTouch = useIsTouchPrimary()
   const flashRef = useRef<HTMLDivElement>(null)
   /*
    * 甲板行走开关。
@@ -2487,7 +2498,9 @@ export default function DeckView() {
             className="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 rounded-full border border-gold-600/25 bg-black/60 px-3 py-1 text-xs tracking-wider text-parchment-200 backdrop-blur-sm"
             data-testid="deck-walk-hint"
           >
-            {inCabin ? 'WASD 走动 ｜ 拖拽转头 ｜ 点桌上的海图摊开航路' : 'WASD 走动 ｜ 拖拽转头 ｜ F 回看船'}
+            {isTouch
+              ? (inCabin ? '右下方向盘走动 ｜ 拖动画面上看 ｜ 点桌上的海图摊开航路' : '右下方向盘走动 ｜ 拖动画面上看 ｜ 右上「回看船」')
+              : (inCabin ? 'WASD 走动 ｜ 拖拽转头 ｜ 点桌上的海图摊开航路' : 'WASD 走动 ｜ 拖拽转头 ｜ F 回看船')}
           </div>
           {/*
             移动端方向键：与键盘共用 keysRef（不是 state —— 按住要连续生效，
@@ -2527,7 +2540,7 @@ export default function DeckView() {
          * 这条规矩在 2D 那边一直在守，3D 这边漏了这一处。
          */
         <div className="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 rounded-full border border-gold-600/25 bg-black/60 px-3 py-1 text-xs tracking-wider text-parchment-200 backdrop-blur-sm">
-          V / Esc 回海图 ｜ F 上甲板
+          {isTouch ? '右上「上甲板」走一走 ｜ 拖动画面上看 ｜ 「回海图」回地图' : 'V / Esc 回海图 ｜ F 上甲板'}
         </div>
       )}
     </div>

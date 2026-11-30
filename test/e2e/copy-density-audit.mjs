@@ -372,6 +372,45 @@ check(mmScrolled.export.inView && mmScrolled.export.hit,
 check(mmScrolled.import.inView && mmScrolled.import.hit,
   `滚到底后「导入」在视口内且真能命中（y=${mmScrolled.import.y}）`)
 check(mm.bodyScrollW <= 390, `移动端无横向溢出（scrollWidth ${mm.bodyScrollW} ≤ 390）`)
+
+/*
+ * ---- 手机上的主从式：点开一节，正文必须**立刻在视口里** ----
+ *
+ * 【2026-12-01】原来 390 宽是单列：目录 19 项先占满一屏（约 600px），
+ * 点开的那一节排在目录**下面**，玩家点完屏幕一点变化都没有。桌面是两栏，
+ * 所以上面那条"点开一节正文出现在视口里"的断言一直绿 —— 它只量了 1440。
+ * 现在的做法是：打开一节就收起目录，正文顶上给一个「目录」返回。
+ */
+await mob.evaluate(() => {
+  const first = document.querySelector('[data-testid="help-section-触摸操作"]')
+    || document.querySelector('[data-testid^="help-section-"]')
+  first?.click()
+})
+await sleep(500)
+const mobReveal = await mob.evaluate(() => {
+  const body = document.querySelector('[data-testid="help-section-body"]')
+  const nav = document.querySelector('[aria-label="目录"]')
+  const back = document.querySelector('[data-testid="help-back-to-index"]')
+  if (!body) return { none: true }
+  const br = body.getBoundingClientRect()
+  const navVisible = !!nav && nav.getBoundingClientRect().width > 0 && nav.offsetParent !== null
+  const backBox = back?.getBoundingClientRect()
+  return {
+    top: Math.round(br.top),
+    inView: br.top >= 0 && br.top < innerHeight * 0.8,
+    lines: body.querySelectorAll('li').length,
+    navVisible,
+    backOnScreen: !!backBox && backBox.top >= 0 && backBox.bottom <= innerHeight,
+    backW: backBox ? Math.round(backBox.width) : 0,
+    backH: backBox ? Math.round(backBox.height) : 0,
+  }
+})
+check(!mobReveal.none && mobReveal.inView,
+  `手机上点开一节，正文立刻出现在视口里（top=${mobReveal.top}）`)
+check(mobReveal.lines >= 4, `那一节真的有内容（${mobReveal.lines} 条）`)
+check(mobReveal.navVisible === false, '打开一节后目录收起（否则正文永远在 19 项之后）')
+check(mobReveal.backOnScreen && mobReveal.backH >= 32,
+  `「目录」返回键在屏上且 ≥32px（${mobReveal.backW}×${mobReveal.backH}）`)
 await mob.close()
 
 check(errors.length === 0, `全程运行时错误 0 条${errors.length ? ' → ' + errors.slice(0, 2).join(' | ') : ''}`)

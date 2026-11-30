@@ -9,7 +9,7 @@ import { OFFICER_MAP } from '@/data/officers'
 import { CREW_CHAR_MAP } from '@/data/crewChars'
 import ScrollFade from '@/components/ui/ScrollFade'
 import { crewPortrait } from '@/data/portraits'
-import { FACTIONS, factionAttitude, nextPerk } from '@/data/factions'
+import { FACTIONS, factionAttitude, nextPerks, ownedPerks } from '@/data/factions'
 import { currentTitle } from '@/data/titles'
 import { shipSprite } from '@/data/shipSprites'
 import { dailyDistanceNm, daysForDistance, effectiveFleetSpeed } from '@/utils/navigation'
@@ -129,7 +129,7 @@ export default function FleetPanel() {
        * 这一屏真正能做的是：选中一条推荐航线、再点一次出航。
        * 自己挑目的地要合上这屏 —— 那就把"合上这屏"写出来。
        */
-      footer="点推荐航线两下就出航；自己挑目的地，合上这屏再点地图"
+      footer="点一下选中、再点一下出航；或合上这屏去地图挑目的地"
       onClose={() => setActivePanel(null)}
     >
         <div className="space-y-3">
@@ -199,9 +199,15 @@ export default function FleetPanel() {
               <Star size={11} aria-hidden="true" />船长
             </h4>
             <div className="flex items-center justify-between text-[13px] font-serif">
-              <span className="text-gold-500 flex items-center gap-1"><Star size={11} /> 声望</span>
+              {/* 段落标题已经有一枚星了，这一行再挂一枚纯属重复 */}
+              <span className="text-gold-500">声望</span>
               <span className="text-gold-300">
-                {fleet.fame}
+                {/*
+                  【"0" 后面必须有单位】原来是 `0（≥40 起享交易优惠）`，
+                  读起来像"0 个什么"或"0 档"。四格条里写的是「500 金」「1 艘」「8.0 节」，
+                  这一行也补上「点」——声望是点数，不是等级。
+                */}
+                {fleet.fame} 点
                 {fleet.fame >= 100 ? '（交易优惠 10%）' : fleet.fame >= 40 ? '（交易优惠 5%）' : '（≥40 起享交易优惠）'}
               </span>
             </div>
@@ -430,9 +436,13 @@ export default function FleetPanel() {
                * 只显示**真的实现了的**那几条（perks 里只剩实装的，设计稿在注释里）。
                * 已达成 → 打勾；还没到 → 写清还差几点。这条信息对玩家永远有用，
                * 也不需要点击展开：声望是长期线，玩家不会天天点开看。
+               *
+               * 【2026-12-01：同一档可以有多条】兄弟会 30 档是"自家港口 4% + 黑市 15%"。
+               * 旧写法 `find` / `reverse().find` 各只取一条 —— 黑市那条从没进过界面，
+               * 而它在卖价里是真的加成的。改成"已生效的全部列出来、下一档的全部合并成一行"。
                */
-              const next = nextPerk(f, rep)
-              const owned = [...f.perks].reverse().find(pk => rep >= pk.at)
+              const next = nextPerks(f, rep)
+              const owned = ownedPerks(f, rep)
               return (
                 <div key={f.id} className="text-[13px] font-serif pt-1 first:pt-0">
                   <div className="flex items-center justify-between">
@@ -448,15 +458,15 @@ export default function FleetPanel() {
                     </span>
                   </div>
                   {/* 已生效的档位与下一档**都要显示**：只写"再 +5 点 → 3%"会让已是 30 档的玩家
-                      以为现在没有任何优惠。两行都是短的，320px 面板放得下。 */}
-                  {owned && (
+                      以为现在没有任何优惠。容器只挂一个 testid，里面每条一行（e2e 读 textContent）。 */}
+                  {owned.length > 0 && (
                     <div className="text-safe-400/85 text-xs leading-snug pl-[21px] mt-0.5" data-testid={`faction-owned-${f.id}`}>
-                      ✓ {owned.text}
+                      {owned.map(pk => <div key={pk.text}>✓ {pk.text}</div>)}
                     </div>
                   )}
                   {next && (
                     <div className="text-gold-600 text-xs leading-snug pl-[21px] mt-0.5" data-testid={`faction-next-${f.id}`}>
-                      再 +{Math.ceil(next.at - rep)} 点 → {next.text}
+                      再 +{Math.ceil(next.at - rep)} 点 → {next.perks.map(pk => pk.text).join('；')}
                     </div>
                   )}
                   {/*

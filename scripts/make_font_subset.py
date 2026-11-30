@@ -64,6 +64,12 @@ LIT = re.compile(r"""'([^'\\\n]*)'|"([^"\\\n]*)"|`([^`\\]*)`|>([^<>{}]*)<""", re
 #: JSX 文本被表达式打断（`这一单多赚 {n} 金`）时，上面的 `>...<` 匹配不到前半截。
 #: 2026-11-30 实测「赚」就因此漏在地图片外，地图一出现仍去下 246KB 的 rest 片。
 JSX_TEXT = re.compile(r">([^<>{}]+)(?=[<{])", re.S)
+#: 与 LIT 分支同一组码位：汉字 + 中文标点 + 全角符号。
+#: 【2026-12-01 修】这一段加进来时引用了两个不存在的名字（`CJK`、`out`），
+#: 于是 `npm run font:subset` **一跑就 NameError**。当时没被发现，是因为
+#: 真正在用的一直是 `split_font_subset.py`（它从**已有子集**按码位切，不重取字）——
+#: 直到这一轮加了新文案、测试提示"跑 make_font_subset.py 重切"，才撞上。
+CJK = re.compile(r'[\u3400-\u9FFF\u3000-\u303F\uFF00-\uFFEF]')
 
 
 def collect_chars() -> set[str]:
@@ -80,7 +86,7 @@ def collect_chars() -> set[str]:
                     continue
                 for ch in g:
                     if CJK.match(ch):
-                        out.add(ch)
+                        chars.add(ch)
         for m in LIT.finditer(s):
             for g in m.groups():
                 if not g:

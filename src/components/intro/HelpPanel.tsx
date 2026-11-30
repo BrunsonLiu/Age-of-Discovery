@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react'
 import { useGameStore } from '@/store/useGameStore'
 import FullScreenPanel from '@/components/ui/FullScreenPanel'
-import { Anchor, Coins, RotateCcw, Compass, Download, Droplets, Flame, Globe, Heart, HelpCircle, Keyboard, Moon, Newspaper, Package, Shield, Ship, Sparkles, Tag, Trophy, Upload, Users, Utensils, Wind } from 'lucide-react'
+import { Anchor, ChevronLeft, Coins, RotateCcw, Compass, Download, Droplets, Flame, Globe, Hand, Heart, HelpCircle, Keyboard, Moon, Newspaper, Package, Shield, Ship, Sparkles, Tag, Trophy, Upload, Users, Utensils, Wind } from 'lucide-react'
+import { useIsTouchPrimary } from '@/hooks/useIsMobile'
 import { applySaveText, downloadSave, parseSaveText } from '@/utils/saveFile'
 import { achievements } from '@/data/achievements'
 
@@ -241,8 +242,9 @@ const sections = [
       '让船首向尽量对准风向，待在仪表盘绿色风区里；风向会摆，阵风不定期来袭',
       '帆收得紧（W）舵响应更快；评级越高，本段少走的航程越多（至多省 15%）',
       '传奇舵手还提振士气、小幅涨声望；操作太莽会在浪里颠掉旗舰耐久',
-      '按 Enter 可提前收舵（至少掌舵 3 秒）——手起风落，各安其位',
-      '不想玩就点「交给水手」（或按 Esc）跳过：唯一的代价是**本段拿不到操舵奖励**，不扣士气、不磨损船',
+      // 键位与触屏各写一半：这一节桌面和手机都会看到，只写 Enter 会让手机玩家找不到那个键
+      '至少掌舵 3 秒后可以提前收舵（键盘 Enter / 触屏下方的「收舵」）——手起风落，各安其位',
+      '不想玩就点「交给水手」跳过（键盘 Esc 同效）：唯一的代价是**本段拿不到操舵奖励**，不扣士气、不磨损船',
     ],
   },
   {
@@ -313,7 +315,40 @@ const sections = [
   },
 ]
 
+/*
+ * 「怎么操作」这一节按**输入方式**换内容，占同一个位置。
+ *
+ * 【为什么要换而不是加一节】手机上没有键盘，整节「键盘操作」是六个按键名；
+ * 而触屏玩家真正需要的是"单指拖动 / 双指缩放 / 方向键盘在右下 / 收舵按钮在下面"。
+ * 加一节会让 19 节变 20 节（副标题写着十九节），换一节则两边的目录长度一致。
+ * 判定用 `pointer: coarse`（与操舵挑战、甲板提示同一把尺子）：
+ * 装了触摸屏的笔记本仍然算桌面 —— 那里有真键盘，WASD 是能按的。
+ */
+const TOUCH_SECTION = {
+  title: '触摸操作',
+  icon: <Hand size={14} />,
+  items: [
+    '海图：单指拖动平移，双指捏合缩放；点一下海面定好航向，再在「出航计划」里点「出航」才真的走',
+    '底栏两排十格：左上「上岸」、右下「帮助」，中间是舰队 / 任务 / 日志 / 成就 / 船长 / 港口 / 贸易 / 造船；还在海上时「上岸」是灰的',
+    '底栏上方那一条是航行中能做的事：「方针」换快慢与风险、「亲手掌舵」随时挑战、「加餐」每天一次补士气',
+    '海图右上「船上」进甲板近景：右下方向盘走动，拖动画面上看，右上「上甲板 / 回看船」与「回海图」切景',
+    '操舵挑战：下方 ◀ ▲ ▶ ▼ 转舵与收放帆，点「收舵」结束（至少 3 秒）；不想玩就点「交给水手」',
+    '对白与事件：轻点一下先显出整句，再点继续；选项直接点',
+  ],
+}
+
 export default function HelpPanel() {
+  const isTouch = useIsTouchPrimary()
+  /*
+   * 键盘一节在触屏上换成「触摸操作」，位置与顺序不变（见 TOUCH_SECTION 注释）。
+   *
+   * 【目录与正文必须查**同一份**】第一版只把目录换成 shownSections，
+   * 正文还在 `sections.find(...)` —— 触屏上点开「触摸操作」，右边显示
+   * 「触摸操作 · 0 条」，一片空白。tsc/lint/单测全绿，只有真的点开才看得见。
+   */
+  const shownSections = isTouch
+    ? sections.map(sec => (sec.title === '键盘操作' ? TOUCH_SECTION : sec))
+    : sections
   const setShowHelp = useGameStore(s => s.setShowHelp)
   const resetGame = useGameStore(s => s.resetGame)
   const gameMode = useGameStore(s => s.gameMode)
@@ -385,9 +420,16 @@ export default function HelpPanel() {
     >
       <div className="grid gap-5 md:gap-8 md:grid-cols-[15rem_minmax(0,1fr)] items-start">
         {/* 左栏：目录 */}
-        <nav aria-label="目录" className="min-w-0 md:sticky md:top-0">
+        {/*
+          手机上的主从式：**点开一节就收起目录**。
+          【为什么】原来 390 宽下单列排布，目录 19 项占满一屏（约 600px），
+          点开一节后正文排在目录**下面** —— 玩家点完看不到任何变化，得往下滚
+          一整屏才知道打开了。桌面是两栏（目录 240 + 正文），所以一直没暴露。
+          判定用 md 断点而不是 isTouch：横屏平板宽 844 时两栏也放得下。
+        */}
+        <nav aria-label="目录" className={`min-w-0 md:sticky md:top-0 ${openSection ? 'hidden md:block' : ''}`}>
           <div className="grid grid-cols-2 md:grid-cols-1 gap-x-2 gap-y-0.5">
-            {sections.map((section) => {
+            {shownSections.map((section) => {
               const open = openSection === section.title
               return (
                 <button
@@ -419,6 +461,16 @@ export default function HelpPanel() {
 
         {/* 右栏：展开的那一节 + 存档 + 换模式 */}
         <div className="min-w-0">
+          {openSection && (
+            <button
+              type="button"
+              data-testid="help-back-to-index"
+              onClick={() => setOpenSection(null)}
+              className="md:hidden mb-3 inline-flex items-center gap-1 min-h-[32px] -ml-1 px-1 text-[13px] font-serif text-gold-500 press"
+            >
+              <ChevronLeft size={15} aria-hidden="true" /> 目录
+            </button>
+          )}
           {openSection ? (
             <div data-testid="help-section-body">
               {/*
@@ -428,15 +480,15 @@ export default function HelpPanel() {
                 节名与第一条几乎连成一段（截图里"基本操作"像个粗一点的行首）。
               */}
               <h3 className="flex items-baseline gap-2 pb-2.5 mb-3.5 border-b border-gold-700/30">
-                <span aria-hidden="true" className="text-gold-500 shrink-0">{sections.find(s => s.title === openSection)?.icon}</span>
+                <span aria-hidden="true" className="text-gold-500 shrink-0">{shownSections.find(s => s.title === openSection)?.icon}</span>
                 <span className="text-gold-200 font-serif text-[17px] tracking-[0.02em]">{openSection}</span>
                 <span className="ml-auto shrink-0 text-[12px] font-serif text-gold-600 tabular-nums">
-                  {(sections.find(s => s.title === openSection)?.items ?? []).length} 条
+                  {(shownSections.find(s => s.title === openSection)?.items ?? []).length} 条
                 </span>
               </h3>
               {/* 条目间距 10px：行高提到 1.85 之后，8px 会让两条的末行与首行黏成一段 */}
               <ul className="space-y-2.5">
-                {(sections.find(s => s.title === openSection)?.items ?? []).map((item, i) => {
+                {(shownSections.find(s => s.title === openSection)?.items ?? []).map((item, i) => {
                   if (typeof item === 'string') {
                     return <Row key={i} marker={DOT}>{inline(item)}</Row>
                   }
