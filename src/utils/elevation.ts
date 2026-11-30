@@ -3,7 +3,7 @@ import { mercNorm } from './mapProjection'
 /**
  * 高程采样器：给一个经纬度，返回归一到 0~1 的相对高度。
  *
- * 数据来自 `public/data/elev-map.png`（2048×1024，Web Mercator）。
+ * 数据来自 `public/data/elev-map.webp`（2048×1024，Web Mercator）。
  * 这张图之前一直躺在 public/data 里没人引用——它本来是给 3D 用的备用素材。
  *
  * 【为什么是 Mercator 而不是等经纬度】

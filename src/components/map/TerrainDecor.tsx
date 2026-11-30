@@ -192,7 +192,7 @@ export default function TerrainDecor({ geojson }: { geojson: GeoJSON.GeoJsonObje
   const [elev, setElev] = useState<{ ready: boolean; fn: ElevationSampler | null }>({ ready: false, fn: null })
   useEffect(() => {
     let alive = true
-    loadElevationSampler(`${import.meta.env.BASE_URL}data/elev-map.png`).then((fn) => {
+    loadElevationSampler(`${import.meta.env.BASE_URL}data/elev-map.webp`).then((fn) => {
       if (alive) setElev({ ready: true, fn })
     })
     return () => { alive = false }

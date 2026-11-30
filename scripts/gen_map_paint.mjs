@@ -5,8 +5,11 @@
  *
  * 输入（都在仓库里，可复现）：
  *   public/data/land.geojson   海岸线多边形（ne_50m_land）
- *   public/data/elev-map.png   8bit 高程图（Web Mercator，0..255 → -200..9000m）
+ *   assets-src/elev-map.png    8bit 高程图（Web Mercator，0..255 → -200..9000m）
  *                               由 AWS terrarium 瓦片生成，见 README 备注
+ *                               【为什么在 assets-src】它是**源**，不是产物：
+ *                               页面引用的是 `public/data/elev-map.webp`（q98，126KB），
+ *                               那张由 `scripts/elev_to_webp.py` 从这张源图转出。
  *
  * 输出：
  *   public/data/painted-land.webp  陆地贴图（羊皮纸底 + 森林簇 + 高地 + 雪线 + 海岸沙带）
@@ -336,7 +339,7 @@ for (let i = 0; i < mask.length; i++) if (mask[i]) landPx++
 console.log(`  ${CW}×${CH} 陆地占比 ${(landPx / mask.length * 100).toFixed(1)}%`)
 
 console.log('读取高程图 …')
-const elev = readPNG(path.join(DATA, 'elev-map.png'))
+const elev = readPNG(path.join(ROOT, 'assets-src', 'elev-map.png'))
 if (elev.w !== CW || elev.h !== CH) throw new Error(`elev-map.png 尺寸应为 ${CW}×${CH}，实际 ${elev.w}×${elev.h}`)
 
 console.log('计算海岸距离场 …')

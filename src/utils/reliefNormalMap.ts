@@ -23,7 +23,7 @@ import * as THREE from 'three'
  * painted-land 的明暗里混着植被、纸色、海岸晕染，不是纯粹的高度；
  * 拿它当高度会把"撒哈拉深处的深色"读成山。elev-map 是单一含义的数据。
  *
- * 【投影】elev-map.png 是 2048×1024 的 Web Mercator，而陆地顶面的 uv0
+ * 【投影】elev-map.webp 是 2048×1024 的 Web Mercator，而陆地顶面的 uv0
  * 恰好就是 `((lon+180)/360, mercNorm(lat))`（见 landGeometry 的 pushTri）
  * —— 同一套坐标，直接贴上就对齐，不需要重算 UV。
  */

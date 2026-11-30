@@ -52,9 +52,10 @@ let started = false
  * 转 WebP 后只剩 95KB，但它们仍然是首帧前**唯一的网络等待**（约 1.0 秒）。
  * 悬停就先取，等于把这一秒挪到玩家决定之前。
  *
- * 【为什么不同时取 elev-map（385KB）】它已经不阻塞首帧了（见 Map3DView 的
- * `reliefSeq`：地图先出来、山脊后贴上）。悬停只是"可能要进"，多下 385KB
- * 不值得；彩绘底图没有它就画不出来，所以只取这两张。
+ * 【为什么不同时取 elev-map】它已经不阻塞首帧了（见 Map3DView 的
+ * `reliefSeq`：地图先出来、山脊后贴上），而且它压缩后 126KB（原 385KB）也仍是
+ * 两张彩绘底图的三倍多。悬停只是"可能要进"，不值得为它多下这么多；
+ * 彩绘底图没有就画不出来，所以只取这两张。
  */
 const HOVER_TEXTURES = ['data/painted-land.webp', 'data/painted-sea.webp'] as const
 

@@ -17585,5 +17585,42 @@ console.log('== 帧率撑不住时，画质预设是最后一道闸 ==')
   }
 }
 
+/* ============ 静态数据：代码里点名的 data/* 文件必须真的存在 ============ */
+/*
+ * 【为什么要有这一条】改名（PNG → WebP）或换目录之后，**引用不会自己跟着变**。
+ * 2026-11-30 这次把两张彩绘底图与高程图都换成了 WebP：只要有一处漏改，
+ * 表现就是"图没了"或"3D 黑屏"，而单测、tsc、lint 全绿 —— 因为引用只是字符串。
+ * 判据落在**文件系统**上：src 里出现的每个 `data/xxx.ext` 都要能在 public/data 里找到。
+ *
+ * 另一半：源文件不许躺在 public 里。`elev-map.png` 既是 `gen_map_paint.mjs` 的输入、
+ * 也是页面数据的来源，但它不该被 dist 一起发出去（385KB，没人请求）。它现在在
+ * `assets-src/`，产物是 `public/data/elev-map.webp`。这条把"源"与"产物"钉开。
+ */
+{
+  const srcFiles: string[] = []
+  const walk = (dir: string) => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const p = join(dir, e.name)
+      if (e.isDirectory()) walk(p)
+      else if (/\.(ts|tsx)$/.test(e.name)) srcFiles.push(p)
+    }
+  }
+  walk(join(process.cwd(), 'src'))
+
+  const refs = new Set<string>()
+  for (const f of srcFiles) {
+    const src = readFileSync(f, 'utf8')
+    // 只认带路径前缀的引用（模板串 `data/x.webp`、字符串 'data/x.json'、注释里的 public/data/x.bin）
+    for (const m of src.matchAll(/data\/([A-Za-z0-9_.\-]+\.(?:webp|png|json|bin|geojson))/g)) refs.add(m[1])
+  }
+  assert(refs.size >= 6, `代码里点名的 data 文件不少于 6 个（实际 ${refs.size}）`)
+  for (const r of refs) {
+    assert(existsSync(join(process.cwd(), 'public', 'data', r)), `src 引用了 data/${r}，但 public/data 里没有这个文件`)
+  }
+  assert(!existsSync(join(process.cwd(), 'public', 'data', 'elev-map.png')),
+    '高程源图 elev-map.png 不该放在 public/（会跟着 dist 发出去，页面用的是 .webp）')
+  assert(existsSync(join(process.cwd(), 'assets-src', 'elev-map.png')), '高程源图应在 assets-src/elev-map.png')
+}
+
 console.log(`\n最终结果：${passed} 通过 / ${failed} 失败`)
 if (failed > 0) process.exit(1)

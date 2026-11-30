@@ -400,7 +400,7 @@ export default function Map3DView() {  const mountRef = useRef<HTMLDivElement>(n
        * 代价是慢网下先看到一两秒"平版"陆地、再出现山脊。
        * 这里选的交换是：**宁肯先给一张不完整的图，也不要一张完整的图晚两秒**。
        */
-      const reliefSeq = loadReliefNormalMap(`${base}data/elev-map.png`, { strength: 6 })
+      const reliefSeq = loadReliefNormalMap(`${base}data/elev-map.webp`, { strength: 6 })
 
       const [geojson, landTex, seaTex] = await Promise.all([
         fetchLandGeojsonForRender(),
@@ -1197,7 +1197,7 @@ export default function Map3DView() {  const mountRef = useRef<HTMLDivElement>(n
       /** 已经建好的山材质（帧循环里要乘昼夜倍率；异步补建后才有内容） */
       const peakMats: THREE.MeshBasicMaterial[] = []
       let peaks: ReturnType<typeof buildMap3DPeaks> | null = null
-      loadElevationSampler(`${import.meta.env.BASE_URL}data/elev-map.png`).then((elev) => {
+      loadElevationSampler(`${import.meta.env.BASE_URL}data/elev-map.webp`).then((elev) => {
         if (disposed) return
         /*
          * ---- 撒点要**分片**跑，别再一口气冻 0.87 秒 ----
