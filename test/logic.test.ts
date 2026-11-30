@@ -7989,17 +7989,19 @@ console.log('\n== 天数口径守卫 ==')
   {
     const fontDir = join(process.cwd(), 'src', 'assets', 'fonts')
     const bootPath = join(fontDir, 'noto-serif-sc-boot.woff2')
+    const mapPath = join(fontDir, 'noto-serif-sc-map.woff2')
     const restPath = join(fontDir, 'noto-serif-sc-rest.woff2')
     const manifestPath = join(fontDir, 'noto-serif-sc-coverage.json')
     const rangesPath = join(fontDir, 'split-ranges.json')
     assert(existsSync(bootPath), '首屏片字体存在（noto-serif-sc-boot.woff2）')
+    assert(existsSync(mapPath), '地图片字体存在（noto-serif-sc-map.woff2）')
     assert(existsSync(restPath), '其余片字体存在（noto-serif-sc-rest.woff2）')
     assert(existsSync(manifestPath), '中文字体覆盖清单存在（跑 scripts/split_font_subset.py 生成）')
     assert(existsSync(rangesPath), 'unicode-range 清单存在（同一脚本生成）')
     const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as
-      { fontSha1: { boot: string; rest: string }; chars: string; fontKB: number }
+      { fontSha1: { boot: string; map: string; rest: string }; chars: string; fontKB: number; mapKB: number; restKB: number; bootChars: string; mapChars: string }
     /* 两片各自的指纹：改了任一片都要重跑脚本，否则 css 里的 range 会与实际字形脱节 */
-    for (const [key, p] of [['boot', bootPath], ['rest', restPath]] as const) {
+    for (const [key, p] of [['boot', bootPath], ['map', mapPath], ['rest', restPath]] as const) {
       const sha1 = createHash('sha1').update(readFileSync(p)).digest('hex')
       assert(sha1 === manifest.fontSha1[key],
         `${key} 片与覆盖清单是同一份（清单 ${manifest.fontSha1[key].slice(0, 8)}… / 实际 ${sha1.slice(0, 8)}…）`
@@ -8013,13 +8015,33 @@ console.log('\n== 天数口径守卫 ==')
      */
     {
       const css = readFileSync(join(process.cwd(), 'src', 'index.css'), 'utf8')
-      const ranges = JSON.parse(readFileSync(rangesPath, 'utf8')) as { boot: string; rest: string }
+      const ranges = JSON.parse(readFileSync(rangesPath, 'utf8')) as { boot: string; map: string; rest: string }
       const grab = (file: string) => {
         const m = css.match(new RegExp(`noto-serif-sc-${file}\\.woff2'\\)\\s*format\\('woff2'\\);\\s*unicode-range: ([^;]+);`))
         return m ? m[1].trim() : ''
       }
       assert(grab('boot') === ranges.boot, 'index.css 的 boot 段 unicode-range 与 split-ranges.json 一致')
+      assert(grab('map') === ranges.map, 'index.css 的 map 段 unicode-range 与 split-ranges.json 一致')
       assert(grab('rest') === ranges.rest, 'index.css 的 rest 段 unicode-range 与 split-ranges.json 一致')
+      /*
+       * 地图片的意义：地图一出现只下 33KB，而不是整片 246KB。
+       * 这条判据守的是"它必须真的小"——哪天有人往 MAP_FILES 里塞了大文件、
+       * 地图片涨到和 rest 差不多，拆分就白拆了。
+       */
+      assert(manifest.mapKB < manifest.restKB / 2,
+        `地图片必须明显小于其余片（实测 ${manifest.mapKB}KB vs ${manifest.restKB}KB）`)
+      /*
+       * 地图片存在的唯一理由：地图一出现就不要去下 244KB 的 rest。
+       * 判据落在**字**上：地图屏上必然出现的那些词（洋名/海名/大洲/港口/现象），
+       * 必须全部落在 boot ∪ map 里。2026-11-30 实测就是这么发现缺口的
+       * （掮客卡那句「缺火枪：…」的 赚/缺/火/枪 当时全在 rest）。
+       * 这里只挑一小撮最不可能变的词，真正的覆盖靠脚本按文件白名单算。
+       */
+      const layered = new Set([...manifest.bootChars, ...manifest.mapChars])
+      const mustCover = ['大西洋', '加勒比海', '太平洋', '印度洋', '地中海', '墨西哥湾', '莫桑比克海峡', '格陵兰', '塞维利亚']
+      const lack = mustCover.flatMap(w => [...w]).filter(ch => !layered.has(ch))
+      assert(lack.length === 0,
+        `地图屏的常用地名都在 boot∪map 里（缺：${[...new Set(lack)].join('') || '无'}）`)
       /* 两段不许重叠：同一个码位被两片同时认领时，用哪一片由声明顺序决定，等于靠运气 */
       const parse = (r: string) => r.split(',').map((x) => {
         const t = x.trim().replace(/^U\+/i, '')
@@ -8027,17 +8049,25 @@ console.log('\n== 天数口径守卫 ==')
         return [parseInt(a, 16), parseInt(b ?? a, 16)]
       })
       const bootR = parse(ranges.boot)
+      const mapR = parse(ranges.map)
       const restR = parse(ranges.rest)
       const inR = (cps: number[][], cp: number) => cps.some(([a, b]) => cp >= a && cp <= b)
       /*
        * 允许重叠的唯一情形：两片**都没有**该字形的码位（区间为了连段把它们吸收进来了，
        * 见 split_font_subset.py 里的 absorbable）。所以只对 chars 里的码位查重叠。
        */
-      const overlap = [...manifest.chars]
-        .map((c) => c.codePointAt(0)!)
-        .filter((cp) => inR(bootR, cp) && inR(restR, cp))
-      assert(overlap.length === 0,
-        `两片 unicode-range 不许认领同一个已有的字（重叠 ${overlap.length} 个：${overlap.slice(0, 8).map((c) => String.fromCodePoint(c)).join('')}）`)
+      const cpsAll = [...manifest.chars].map((c) => c.codePointAt(0)!)
+      const pairs: [string, number[][], number[][]][] = [
+        ['boot×map', bootR, mapR],
+        ['boot×rest', bootR, restR],
+        ['map×rest', mapR, restR],
+      ]
+      for (const [label, x, y] of pairs) {
+        const overlap = cpsAll.filter((cp) => inR(x, cp) && inR(y, cp))
+        assert(overlap.length === 0,
+          `${label} 两片 unicode-range 不许认领同一个已有的字（重叠 ${overlap.length} 个：`
+          + `${overlap.slice(0, 8).map((c) => String.fromCodePoint(c)).join('')}）`)
+      }
     }
 
     const covered = new Set(manifest.chars)

@@ -47,6 +47,7 @@ FONT_DIR = ROOT / 'src' / 'assets' / 'fonts'
 SRC = FONT_DIR / 'noto-serif-sc-subset.woff2'
 OUT_A = FONT_DIR / 'noto-serif-sc-boot.woff2'
 OUT_B = FONT_DIR / 'noto-serif-sc-rest.woff2'
+OUT_M = FONT_DIR / 'noto-serif-sc-map.woff2'
 MANIFEST = FONT_DIR / 'noto-serif-sc-coverage.json'
 CSS_HINT = FONT_DIR / 'split-ranges.json'
 
@@ -84,6 +85,9 @@ FIRST_SCREEN_FILES = [
 
 #: 与 make_font_subset.py / 单测同一套判据
 LIT = re.compile(r"'([^'\\\n]*)'|\"([^\"\\\n]*)\"|`([^`\\]*)`|>([^<>{}]*)<", re.S)
+#: JSX 文本被表达式打断（`这一单多赚 {n} 金`）时，`>...<` 匹配不到前半截。
+#: 2026-11-30 实测「赚」就因此漏在地图片外，地图一出现仍去下 246KB 的 rest 片。
+JSX_TEXT = re.compile(r">([^<>{}]+)(?=[<{])", re.S)
 CJK = re.compile(r'[\u3000-\u9fff]')
 
 
@@ -95,6 +99,10 @@ def strip_comments(text: str) -> str:
 def chars_of(path: pathlib.Path) -> set:
     src = strip_comments(path.read_text(encoding='utf-8'))
     out = set()
+    for m in JSX_TEXT.finditer(src):
+        for ch in m.group(1) or '':
+            if CJK.match(ch):
+                out.add(ch)
     for m in LIT.finditer(src):
         for g in m.groups():
             if not g:
@@ -140,6 +148,71 @@ def first_screen_chars() -> set:
     else:
         print(f'  ! 没有 {BOOT_CHARS.name}，只用文件白名单（首屏可能多下一片字体）',
               file=sys.stderr)
+    return out
+
+
+#: **地图片**：地图挂上之后、玩家打开任何面板之前就在屏幕上的那些字。
+#:
+#: 【为什么要有第三片】原来只有 boot / rest 两片：boot 覆盖开场，其余 292KB 一片。
+#: 但地图一出现就要画「大西洋 / 好望角海域 / 马尔马拉？」这类地名与遗物名，
+#: 其中 161 个字不在 boot 里 → 浏览器当场去下整片 rest（实测慢 4G 在 7.0s 发起 273KB），
+#: 而它真正需要的只有 33KB。
+#:
+#: 判据与 boot 一样是"这些文件在**面板打开之前**就已经渲染"：
+#: 地图层组件、海洋名/现象名、港口中文名（只要 nameCn，不要 description）、遗物名。
+MAP_FILES = [
+    'src/components/map/MapView.tsx',
+    'src/components/map/OceanLabels.tsx',
+    'src/components/map/VoyageRings.tsx',
+    'src/components/map/MapOverlays.tsx',
+    'src/components/map/CursorCoords.tsx',
+    'src/components/map/RouteLine.tsx',
+    'src/components/map/SeaRelics.tsx',
+    'src/components/map/SeaDebris.tsx',
+    'src/components/map/OldChartMarks.tsx',
+    'src/components/map/TerrainDecor.tsx',
+    'src/components/map/RhumbLines.tsx',
+    'src/components/map/ClimateLines.tsx',
+    'src/data/seaPhenomena.ts',
+    'src/data/relics.ts',
+    'src/utils/cursorReadout.ts',
+    # 掮客卡（BrokerTip）与海图现象条：文案是**运行时拼**的（「缺火枪：掮客递丝绸赚…」）。
+    # 2026-11-30 实测这些字不在前两片里，于是地图一出现仍会去下 246KB 的 rest 片 —— 地图片白拆。
+    # 判据永远是"实测屏上出现的字"，不是"我以为会出现的字"。
+    'src/components/map/BrokerTip.tsx',
+    'src/components/map/SeaPhenomena.tsx',
+    'src/components/map/Graticule.tsx',
+    # 海名/洋流名（墨西哥湾、莫桑比克海峡…）与货物中文名（火枪、丝绸…）：
+    # 掮客卡那句「某港正缺某货」是运行时用这两张表拼出来的。
+    'src/data/mapLayers.ts',
+    'src/data/goods.ts',
+    # 到港回执（「带回了什么」）的模板在 logbook.ts —— 它就挂在海图上。
+    'src/data/logbook.ts',
+    # 出航/掌舵两个弹层是海图上的第一层交互；文案不多，一起放进来免得一开就拉 244KB。
+    'src/components/map/HelmModal.tsx',
+    'src/components/map/VoyagePlanModal.tsx',
+    # 新手引导浮层：进游戏第一秒就压在海图上（实测 11s 时它一出现就把 rest 拉下来）
+    'src/components/intro/TutorialOverlay.tsx',
+    # 「下一站」「带回了什么」两张海图卡片
+    'src/hooks/useVoyageNext.ts',
+    'src/hooks/useArrivalReceipt.ts',
+]
+
+
+def map_screen_chars() -> set:
+    out = set()
+    for rel in MAP_FILES:
+        p = ROOT / rel
+        if p.exists():
+            out |= chars_of(p)
+        else:
+            print(f'  ! 地图片白名单里的路径不存在：{rel}', file=sys.stderr)
+    # 港口只取中文名：ports.ts 里 60% 是描述文本，那些字只在面板里出现
+    ports = ROOT / 'src' / 'data' / 'ports.ts'
+    if ports.exists():
+        src = strip_comments(ports.read_text(encoding='utf-8'))
+        for m in re.finditer(r"nameCn: '([^']+)'", src):
+            out |= {ch for ch in m.group(1) if CJK.match(ch)}
     return out
 
 
@@ -225,17 +298,23 @@ def main() -> None:
     want = first_screen_chars()
     cps_want = {ord(c) for c in want}
     a = {cp for cp in all_cps if cp in cps_want}
-    b = all_cps - a
     missing = cps_want - all_cps
     print(f'首屏白名单用字 {len(want)} 个，其中在字体里 {len(a)} 个'
           + (f'（**缺 {len(missing)} 个**，先跑 make_font_subset.py）' if missing else ''))
-    print(f'A（首屏片）{len(a)} 码位   B（其余片）{len(b)} 码位')
+
+    want_map = map_screen_chars()
+    # ASCII、CJK 标点（U+3000–303F）、全角符号（U+FF00–FFEF）始终留在首屏片：
+    # 这几段一共二十几个字形、几 KB，却每一屏都在用（，：（）——《》）。
+    # 2026-11-30 实测：掮客卡那句里的「，」「：」原本落在 rest 片，地图一出现就把它拉下来。
+    a = a | {cp for cp in all_cps
+             if cp < 0x2E80 or 0x3000 <= cp <= 0x303F or 0xFF00 <= cp <= 0xFFEF}
+    m = {cp for cp in all_cps if cp in {ord(c) for c in want_map}} - a
+    b = all_cps - a - m
+    print(f'A（首屏片）{len(a)} 码位    B（地图片）{len(m)} 码位    C（其余片）{len(b)} 码位')
     if dry:
         print('\nA 的字：' + ''.join(chr(cp) for cp in sorted(a)))
+        print('B 的字：' + ''.join(chr(cp) for cp in sorted(m)))
         return
-
-    a = a | {cp for cp in all_cps if cp < 0x2E80}   # ASCII/标点始终留在首屏片
-    b = all_cps - a
     # 两片都没有的码位：并进区间只为连段，不影响渲染
     absorbable = {cp for cp in range(0x20, 0x10000) if cp not in all_cps}
 
@@ -243,41 +322,52 @@ def main() -> None:
         tmp_a = pathlib.Path(td) / 'a.woff2'
         subset(SRC, a, tmp_a)
         size_a = tmp_a.stat().st_size
+        subset(SRC, m, OUT_M)
         subset(SRC, b, OUT_B)
         OUT_A.write_bytes(tmp_a.read_bytes())
 
+    size_m = OUT_M.stat().st_size
     size_b = OUT_B.stat().st_size
-    print(f'A {size_a / 1024:.1f}KB   B {size_b / 1024:.1f}KB   合计 {(size_a + size_b) / 1024:.1f}KB'
-          f'（原 {SRC.stat().st_size / 1024:.0f}KB）')
+    print(f'A {size_a / 1024:.1f}KB   B {size_m / 1024:.1f}KB   C {size_b / 1024:.1f}KB'
+          f'   合计 {(size_a + size_m + size_b) / 1024:.1f}KB（原 {SRC.stat().st_size / 1024:.0f}KB）')
 
     # 覆盖清单：chars 仍是**并集**，单测据此判"界面用字全在字体里"
     chars = ''.join(chr(cp) for cp in sorted(all_cps))
     import hashlib
     manifest = {
-        '_说明': '由 scripts/split_font_subset.py 生成：A(首屏片)+B(其余片) 的并集。'
-                 'chars 是两片 cmap 的并集，fontSha1 是两片各自的指纹。',
+        '_说明': '由 scripts/split_font_subset.py 生成：A(首屏片)+B(地图片)+C(其余片) 的并集。'
+                 'chars 是三片 cmap 的并集，fontSha1 是三片各自的指纹。',
         'split': True,
         'fontSha1': {
             'boot': hashlib.sha1(OUT_A.read_bytes()).hexdigest(),
+            'map': hashlib.sha1(OUT_M.read_bytes()).hexdigest(),
             'rest': hashlib.sha1(OUT_B.read_bytes()).hexdigest(),
         },
-        'fontKB': round((size_a + size_b) / 1024),
+        'fontKB': round((size_a + size_m + size_b) / 1024),
         'bootKB': round(size_a / 1024, 1),
+        'mapKB': round(size_m / 1024, 1),
         'restKB': round(size_b / 1024, 1),
         'codepoints': len(all_cps),
         'chars': chars,
+        # 三片各自的字表（短：726/285/1143 字）。给单测用：
+        # 「地图屏上必然出现的那些词，必须落在 boot ∪ map 里」——
+        # 判据落在**字**上，不落在"白名单文件有没有被改"上。
+        'bootChars': ''.join(chr(cp) for cp in sorted(a) if cp >= 0x2E80),
+        'mapChars': ''.join(chr(cp) for cp in sorted(m)),
         'bootRanges': to_ranges(a, absorbable),
+        'mapRanges': to_ranges(m, absorbable),
         'restRanges': to_ranges(b, absorbable),
     }
     MANIFEST.write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding='utf-8')
     CSS_HINT.write_text(
-        json.dumps({'boot': manifest['bootRanges'], 'rest': manifest['restRanges']},
+        json.dumps({'boot': manifest['bootRanges'], 'map': manifest['mapRanges'], 'rest': manifest['restRanges']},
                    ensure_ascii=False, indent=1),
         encoding='utf-8',
     )
     print(f'覆盖清单已更新：{MANIFEST.name}（{len(chars)} 字，并集校验通过）')
-    print(f'CSS unicode-range：boot {len(manifest["bootRanges"])} 字符 / rest {len(manifest["restRanges"])} 字符')
-    print('下一步：把两段的 unicode-range 贴进 src/index.css（单测会比对 split-ranges.json）')
+    print(f'CSS unicode-range：boot {len(manifest["bootRanges"])} / map {len(manifest["mapRanges"])}'
+          f' / rest {len(manifest["restRanges"])} 字符')
+    print('下一步：python scripts/apply_font_ranges.py（单测会比对 split-ranges.json）')
 
 
 if __name__ == '__main__':

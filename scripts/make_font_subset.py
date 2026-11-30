@@ -61,6 +61,9 @@ BASE = (
 
 # 字符串字面量与 JSX 文本节点
 LIT = re.compile(r"""'([^'\\\n]*)'|"([^"\\\n]*)"|`([^`\\]*)`|>([^<>{}]*)<""", re.S)
+#: JSX 文本被表达式打断（`这一单多赚 {n} 金`）时，上面的 `>...<` 匹配不到前半截。
+#: 2026-11-30 实测「赚」就因此漏在地图片外，地图一出现仍去下 246KB 的 rest 片。
+JSX_TEXT = re.compile(r">([^<>{}]+)(?=[<{])", re.S)
 
 
 def collect_chars() -> set[str]:
@@ -71,6 +74,13 @@ def collect_chars() -> set[str]:
         # 去掉注释，避免把「解释用字」也算进去（不过多算一点只是字体大一点，不影响正确性）
         s = re.sub(r'/\*.*?\*/', '', s, flags=re.S)
         s = re.sub(r'^\s*//.*$', '', s, flags=re.M)
+        for m in JSX_TEXT.finditer(s):
+            for g in m.groups():
+                if not g:
+                    continue
+                for ch in g:
+                    if CJK.match(ch):
+                        out.add(ch)
         for m in LIT.finditer(s):
             for g in m.groups():
                 if not g:
