@@ -1078,9 +1078,38 @@ assert(!/discoveredPorts\.length}\/\d/.test(mapSrc), '翻船屏分母同样来�
     `成就文案写的是"${exploreAll.description}"，数字必须等于 ${ports.length}`)
 }
 
-const logSrc = readFileSync(join(process.cwd(), 'src', 'components', 'panels', 'LogbookViews.tsx'), 'utf8')
-assert(/ports\.length \+ achievements\.length \+ debrisKinds\.length \+ RELICS\.length/.test(logSrc),
+/*
+ * 图鉴总数 = 四张表长度相加。这条范式 2026-12-01 挪到了 `utils/atlasProgress`：
+ * 原来侧栏徽标只数港口（1/21）、页头数四张表（1/51），同一页两个分母。
+ * 现在算法只在一处，两个调用点都只能用它的输出。
+ */
+const atlasSrc = readFileSync(join(process.cwd(), 'src', 'utils', 'atlasProgress.ts'), 'utf8')
+assert(/ports\.length \+ achievements\.length \+ debrisKinds\.length \+ RELICS\.length/.test(atlasSrc),
   '图鉴总数一直是表长度相加（这条是范式，新加的表也要这么算）')
+{
+  const { atlasTally, atlasBadge } = await import('../src/utils/atlasProgress')
+  const { DEBRIS_INFO: DI } = await import('../src/data/debris')
+  const { RELICS: RL } = await import('../src/data/relics')
+  const { achievements: ACHS } = await import('../src/data/achievements')
+  const total = ports.length + ACHS.length + Object.keys(DI).length + RL.length
+  const empty = atlasTally({ discoveredPorts: [], achievements: [], collectedDebris: [], collectedRelics: [] })
+  assert(empty.total === total && empty.lit === 0, `空进度是 0/${total}（实际 ${empty.lit}/${empty.total}）`)
+  const full = atlasTally({
+    discoveredPorts: ports.map(p => p.id),
+    achievements: ACHS.map(a => a.id),
+    collectedDebris: Object.keys(DI),
+    collectedRelics: RL.map(r => r.id),
+  })
+  assert(full.lit === full.total && full.total === total, `集齐时 lit === total === ${total}（实际 ${full.lit}/${full.total}）`)
+  assert(atlasBadge({ discoveredPorts: [1], achievements: [], collectedDebris: [], collectedRelics: [] }) === `1/${total}`,
+    '徽标与页头用同一个数（1 座港 = 1/' + total + '）')
+  // 两个调用点都必须走这一处，不许自己再算一遍
+  const lv2 = readFileSync(join(process.cwd(), 'src', 'components', 'panels', 'LogbookViews.tsx'), 'utf8')
+  const ls2 = readFileSync(join(process.cwd(), 'src', 'components', 'logbook', 'LogbookScreen.tsx'), 'utf8')
+  assert(/atlasTally\(/.test(lv2), '图鉴页的"已点亮"来自 atlasTally')
+  assert(/atlasBadge\(/.test(ls2), '侧栏徽标来自 atlasBadge（与页头同源）')
+  assert(!/discoveredPorts\.length}\/\$\{ports\.length/.test(ls2), '徽标不再自己写"港口数/港口数"')
+}
 
 console.log('== 17d. 说明书写的东西必须真的在代码里 ==')
 /*
@@ -8420,6 +8449,45 @@ console.log('\n== 天数口径守卫 ==')
   assert(/if \(marker\)/.test(audit), '每个关键场景带「确实进去了」标记，防假绿')
 }
 
+/*
+ * 中文不用**假斜体**。
+ *
+ * 【为什么】自托管的中文字体只有 Noto Serif SC 400 正体，`italic` 是浏览器
+ * **合成**的倾斜（把字形斜着剪切一遍）。拉丁文的斜体是另一套字形，中文没有这回事：
+ * 12px 下斜切的横画会连成一条灰线 —— 岸上那页"缆绳解开了…"我自己在截图里
+ * 就误读成了删除线。项目对"假粗体"已经有结论（400 字重下 font-bold 不可用），
+ * 假斜体是同一类问题：不是设计，是渲染器将就出来的。
+ *
+ * 旁注/引文该靠**明度、左边线、引号**表达，不靠倾斜。7 处已经改成这样。
+ * 白名单只有海名（OceanLabels）：海名斜体是制图传统（且已按对比度调过），
+ * 它属于地图视觉语言，不在这一条管；CSS 里的 `.map3d-*` 同理（这里只扫 tsx）。
+ */
+{
+  const srcRoot = join(process.cwd(), 'src')
+  const walkTsx = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap(e => {
+    const p = join(dir, e.name)
+    return e.isDirectory() ? walkTsx(p) : (/\.tsx$/.test(e.name) ? [p] : [])
+  })
+  const ALLOW = [
+    { name: 'OceanLabels.tsx', line: /font-style: \$\{isOcean \? 'italic' : 'normal'\}/ },
+  ]
+  const hit = ALLOW.map(() => 0)
+  const bad: string[] = []
+  for (const f of walkTsx(srcRoot)) {
+    const code = stripComments(readFileSync(f, 'utf8'))
+    code.split('\n').forEach((ln, i) => {
+      if (!/\bitalic\b/.test(ln)) return
+      const k = ALLOW.findIndex(a => f.endsWith(a.name) && a.line.test(ln))
+      if (k >= 0) { hit[k]++; return }
+      /* 行号会因 stripComments 收缩而漂移，这里只报文件（去重后足够定位） */
+      const rel = f.slice(process.cwd().length + 1)
+      if (!bad.includes(rel)) bad.push(rel)
+    })
+  }
+  assert(bad.length === 0, `中文界面不要用假斜体（残留 ${bad.length} 处：${bad.slice(0, 3).join(', ') || '无'}）`)
+  ALLOW.forEach((a, i) => assert(hit[i] === 1, `${a.name} 的海名斜体白名单恰好命中 1 处（守卫不空转）`))
+}
+
 // ---- 决策浮层：默认给结论、细账折叠，但一条信息都不许删 ----
 // 只断言「字变少」是危险的：把说明删掉也能让审计变漂亮，所以浏览器侧
 // 有「逐节点开读回原字数」的守恒断言，这里守的是实现结构与判据本身。
@@ -15134,11 +15202,12 @@ console.log('== 图鉴的「传说」一轨 + 上岸按钮不再是半透明 =='
   // 组件里是一行裸写的 `heard`（JSX 布尔 prop 的写法）
   assert(/^\s*heard\s*$/m.test(lv), '传说格子带 heard（名字写出来，不是「？」）')
   {
-    // 全局格数那一行：只允许 ports / achievements / debrisKinds / RELICS 四项
-    const m = lv.match(/const litCount = ([^\n]+)/)
-    const m2 = lv.match(/const totalCount = ([^\n]+)/)
-    assert(!!m && !!m2, '图鉴顶部有 litCount / totalCount')
-    assert(!/legend/i.test(m![1]) && !/legend/i.test(m2![1]),
+    // 全局格数：算法在 utils/atlasProgress，页面只取它的输出（四项里不含 legend）
+    assert(/atlasTally\(\{/.test(lv), '图鉴顶部从 atlasTally 取 lit/total')
+    const at = readFileSync(join(process.cwd(), 'src', 'utils', 'atlasProgress.ts'), 'utf8')
+    const sum = at.match(/total:\s*([^\n]+)/)
+    assert(!!sum, 'atlasProgress 里写着 total 的构成')
+    assert(!/legend/i.test(sum![1]),
       '传说不计入"已点亮 N / M 格"（与航路同一套：各自带进度）')
   }
 

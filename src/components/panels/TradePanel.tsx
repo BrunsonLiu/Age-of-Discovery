@@ -441,7 +441,7 @@ export default function TradePanel() {
               </span>
             )}
             {sellableHigh.length > 0 && (
-              <span className="text-gold-400 italic">
+              <span className="text-gold-400">
                 船上 {sellableHigh.join('、')} 在此可卖高价
               </span>
             )}

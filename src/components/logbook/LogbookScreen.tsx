@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { BookOpen, X, Compass, Trophy, Newspaper, Calendar, ChevronDown } from 'lucide-react'
 import { useGameStore } from '@/store/useGameStore'
+import { atlasBadge } from '@/utils/atlasProgress'
 import { useMapStore, type LogTab } from '@/store/useMapStore'
 import { ports } from '@/data/ports'
 import { achievements, ACHIEVEMENT_GROUPS } from '@/data/achievements'
@@ -56,14 +57,30 @@ export default function LogbookScreen() {
   const earned = useGameStore(s => s.achievements)
   const activeTasks = useGameStore(s => s.activeTasks)
   const logbook = useGameStore(s => s.logbook)
+  const collectedDebris = useGameStore(s => s.collectedDebris)
+  const collectedRelics = useGameStore(s => s.collectedRelics)
 
   const counts: Record<LogTab, string> = useMemo(() => ({
     task: `${activeTasks.length} 在办`,
     journal: `${logbook.length} 页`,
-    atlas: `${discoveredPorts.length}/${ports.length}`,
+    /*
+     * 图鉴徽标必须与页头「已点亮 N / M 格」同源（utils/atlasProgress）。
+     * 原来这里只数港口（1/21），点进去页头写的是 1/51 —— 同一页两个分母。
+     */
+    atlas: atlasBadge({
+      discoveredPorts,
+      achievements: earned,
+      collectedDebris,
+      collectedRelics,
+    }),
     achievement: `${earned.length}/${achievements.length}`,
     rival: '',
-  }), [activeTasks.length, logbook.length, discoveredPorts.length, earned.length])
+    /*
+     * 依赖写**数组本身**而不是 `.length`：atlasBadge 收的是数组，
+     * 而 eslint 的 exhaustive-deps 只认"用到的那个变量"。
+     * 漏掉一项的表现是"拾到漂流物之后徽标不动"。
+     */
+  }), [activeTasks, logbook.length, discoveredPorts, earned, collectedDebris, collectedRelics])
 
   const close = () => closeRecords()
   // 与 FullScreenPanel 同一条：在岸上翻册子，退出后回到岸上而不是海图
@@ -844,7 +861,7 @@ function RivalPage() {
 
   return (
     <div className="space-y-7">
-      <p className="text-gold-500 font-serif text-[13px] italic -mt-2">
+      <p className="text-gold-500 font-serif text-[13px] -mt-2">
         酒馆的传闻比海风跑得快——这几个人和你抢着同一片海。
       </p>
 
@@ -982,7 +999,7 @@ function RivalPage() {
                   </div>
                 </div>
               </div>
-              <p className="text-gold-500 text-xs font-serif italic mt-2.5 leading-relaxed">「{r.lastAction}」</p>
+              <p className="text-gold-500 text-xs font-serif mt-2.5 leading-relaxed">「{r.lastAction}」</p>
             </div>
           )
         })}
@@ -1031,7 +1048,7 @@ function RivalPage() {
           hint="每个两难选择往某一栏里加一格"
           right={leadTitle ? `正在成为 · ${leadTitle.name}` : '还没定'}
         />
-        <p className="text-gold-500 font-serif text-[12px] italic mb-3">
+        <p className="text-gold-500 font-serif text-[12px] mb-3">
           后世的记载只留一条。你还能改。
         </p>
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-2">

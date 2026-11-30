@@ -12,6 +12,7 @@ import { logbookArt } from '@/data/logbookArt'
 import { clueCenter } from '@/utils/harbor'
 import { legendDistanceNm, nationById, storyStep } from '@/data/nations'
 import { portThumb } from '@/data/portImages'
+import { atlasTally } from '@/utils/atlasProgress'
 import { PageHead, PageSection } from '@/components/logbook/PageParts'
 import type { Port } from '@/types'
 import type { DebrisKind } from '@/data/debris'
@@ -162,7 +163,7 @@ export function SightingsView() {
                   </div>
 
                   <p className="text-gold-300 text-[13px] font-serif leading-relaxed mt-1.5">{entry.text}</p>
-                  <p className="text-gold-500 text-[12px] font-serif italic mt-1 pl-2 border-l border-gold-700/40">
+                  <p className="text-gold-500 text-[12px] font-serif mt-1 pl-2 border-l border-gold-700/40">
                     {entry.aside}
                   </p>
 
@@ -352,8 +353,16 @@ export function AtlasView() {
   const day = useGameStore(s => s.fleet.day)
   const debrisKinds = Object.keys(DEBRIS_INFO) as DebrisKind[]
 
-  const litCount = discoveredPorts.length + earned.length + collected.length + gotRelics.size
-  const totalCount = ports.length + achievements.length + debrisKinds.length + RELICS.length
+  /*
+   * 「已点亮」的口径只有一处实现（utils/atlasProgress）：
+   * 侧栏徽标与页头必须给出同一个数，否则就是"左边 1/21、右边 1/51"。
+   */
+  const { lit: litCount, total: totalCount } = atlasTally({
+    discoveredPorts,
+    achievements: earned,
+    collectedDebris: collected,
+    collectedRelics,
+  })
 
   return (
     <div className="space-y-2">

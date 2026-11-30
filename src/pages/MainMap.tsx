@@ -1127,7 +1127,7 @@ export default function MainMap() {
               </div>
             </div>
 
-            <p className="text-gold-300 font-serif text-sm italic drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)]">
+            <p className="text-gold-300 font-serif text-sm drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)]">
               大海收回了它的租金。海图还在，日志也还在——不重来，也能接着往外看。
             </p>
             {/*

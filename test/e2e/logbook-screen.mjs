@@ -213,6 +213,31 @@ for (const [tab, marker] of [['task', '眼下能接'], ['journal', '记事'], ['
 }
 
 /*
+ * ───────── 图鉴：侧栏徽标与页头必须是同一个数 ─────────
+ *
+ * 【2026-12-01】侧栏徽标原来只数港口（1/21），点进去页头写「已点亮 1 / 51 格」
+ * —— 同一页、并排两个分母。数值口径现在只有一个（utils/atlasProgress），
+ * 这条从**屏幕上**把两边读出来对比，而不是读源码里的公式。
+ */
+{
+  await page.evaluate(() => window.__mapStore.getState().setLogTab('atlas'))
+  await sleep(400)
+  const pair = await page.evaluate(() => {
+    const page1 = document.querySelector('[data-testid^="logbook-page-"]')
+    const head = page1?.textContent?.match(/(\d+)\s*\/\s*(\d+)\s*格/)
+    const tabBtn = [...document.querySelectorAll('[data-testid^="logbook-tab-"]')]
+      .find(b => /图鉴/.test(b.textContent || ''))
+    const badge = (tabBtn?.textContent || '').match(/(\d+)\s*\/\s*(\d+)/)
+    return {
+      head: head ? `${head[1]}/${head[2]}` : null,
+      badge: badge ? `${badge[1]}/${badge[2]}` : null,
+    }
+  })
+  check(!!pair.head && !!pair.badge && pair.head === pair.badge,
+    `图鉴徽标与页头同一个数（徽标 ${pair.badge ?? '无'} / 页头 ${pair.head ?? '无'}）`)
+}
+
+/*
  * 关闭按钮：先清掉可能还在的**剧情对白**与横幅。
  * 对白层是 fixed inset-0 + 半黑遮罩（它会压住页头，这是对的：那一刻正在演台词），
  * 判"按钮可点"之前必须把场景收拾干净，否则测的是"被台词盖住"而不是按钮本身。

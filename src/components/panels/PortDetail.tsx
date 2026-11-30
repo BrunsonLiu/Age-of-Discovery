@@ -805,7 +805,7 @@ export default function PortDetail() {
                           )}
                         </div>
                         <p className="text-gold-500 text-xs font-serif">{c.perk}</p>
-                        <p className="text-gold-400 text-xs font-serif italic">“{c.quote}”</p>
+                        <p className="text-gold-400 text-xs font-serif">“{c.quote}”</p>
                       </div>
                     </div>
                   )

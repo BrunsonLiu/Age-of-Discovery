@@ -818,7 +818,7 @@ export default function HarborView() {
                         第 {entry.day} 天写下的一页 · {entry.title}
                       </p>
                       <p className="text-gold-200 font-serif text-[14px] leading-relaxed">{entry.text}</p>
-                      <p className="text-gold-400 font-serif text-[12px] italic mt-2">{entry.aside}</p>
+                      <p className="text-gold-400 font-serif text-[12px] mt-2 pl-2 border-l border-gold-700/35">{entry.aside}</p>
                       {entry.hint && (
                         <div className="mt-3 flex flex-wrap items-center gap-2">
                           <span className="text-gold-300 font-serif text-[13px]">{entry.hint}</span>
