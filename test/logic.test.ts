@@ -17528,5 +17528,45 @@ console.log('== 帧率撑不住时，画质预设是最后一道闸 ==')
   assert(Array.isArray(pool) && pool.length >= 60, `预取后事件池有 ${pool?.length ?? 0} 条`)
   assert(pool!.every(e => typeof e.type === 'string' && e.type.length > 2), '每条事件都有类型')
 }
+/* ============ 3D 入口：按意图预取，但别偷吃流量 ============ */
+/*
+ * 【为什么】点「3D 海图」到画面出来，实测本机 5316ms / 慢 4G 10490ms。
+ * 其中约 1.2 秒（慢 4G）是 Map3DView(80KB) + three(gzip 186KB) 的下载 ——
+ * 原来只在点击那一刻才取。改成"悬停/聚焦/触摸就取"，外加地图就绪 6 秒后后台取一次。
+ *
+ * 但 910KB 对不用 3D 的玩家是纯浪费：所以 `shouldPrefetch3D` 尊重
+ * `saveData` 与 2g/3g；这条判据就是那几个分支本身。
+ *
+ * 注意：剩下那 8 秒是**主线程**（three 解析 + 着色器编译 + 场景搭建），
+ * 无头浏览器走 SwiftShader，这个数字不代表真机 —— 别拿它当优化目标。
+ */
+{
+  const { shouldPrefetch3D, prefetch3D, prefetch3DLater, __reset3DPrefetch } =
+    await import('../src/utils/prefetch3d')
+
+  assert(shouldPrefetch3D(undefined) === true, '拿不到 connection 时按"可以预取"处理')
+  assert(shouldPrefetch3D({ effectiveType: '4g' }) === true, '4g 预取')
+  assert(shouldPrefetch3D({ effectiveType: 'wifi' }) === true, 'wifi 预取')
+  assert(shouldPrefetch3D({ saveData: true, effectiveType: '4g' }) === false, '开着省流量就不预取')
+  assert(shouldPrefetch3D({ effectiveType: '3g' }) === false, '3g 不预取（别偷吃流量）')
+  assert(shouldPrefetch3D({ effectiveType: '2g' }) === false, '2g 不预取')
+  assert(shouldPrefetch3D({ effectiveType: 'slow-2g' }) === false, 'slow-2g 不预取')
+
+  /* node 里没有 navigator：不许抛错（单测、SSR 都可能跑到这里） */
+  __reset3DPrefetch()
+  prefetch3D()
+  prefetch3D()
+  prefetch3DLater(1)
+  assert(true, 'prefetch3D 在没有 navigator 的环境里是空操作（不抛错）')
+
+  const view = readFileSync(join(process.cwd(), 'src', 'components', 'map', 'MapView.tsx'), 'utf8')
+  assert(/onPointerEnter=\{prefetch3D\}/.test(view), '3D 按钮悬停即预取')
+  assert(/onTouchStart=\{prefetch3D\}/.test(view), '手机上按下即预取')
+  assert(/prefetch3DLater\(\)/.test(view), '地图就绪后调度一次后台预取')
+  assert(/from '@\/utils\/prefetch3d'/.test(view), '预取逻辑来自 utils/prefetch3d（唯一入口）')
+  const util = readFileSync(join(process.cwd(), 'src', 'utils', 'prefetch3d.ts'), 'utf8')
+  assert(/import\('@\/components\/map3d\/Map3DView'\)/.test(util), '预取的是懒加载的 Map3DView（不是静态 import three）')
+}
+
 console.log(`\n最终结果：${passed} 通过 / ${failed} 失败`)
 if (failed > 0) process.exit(1)

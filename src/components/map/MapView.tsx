@@ -33,6 +33,7 @@ import VintageMapOverlay from './VintageMapOverlay'
 import { loadLandData, fetchLandGeojsonForRender } from '@/utils/landCheck'
 import { buildPaperSprite, landPaperPatternMarkup } from '@/utils/paperTexture'
 import { fetchBordersGeojson } from '@/utils/mapGeoJson'
+import { prefetch3D, prefetch3DLater } from '@/utils/prefetch3d'
 import 'leaflet/dist/leaflet.css'
 import { Compass, Map as MapIcon, Sailboat } from 'lucide-react'
 
@@ -384,6 +385,12 @@ export default function MapView() {
         return
       }
       setLoading(false)
+      /*
+       * 地图已经画出来了，玩家也确实进了游戏 —— 这时再考虑后台把 3D 那块取回来
+       * （910KB：Map3DView 80KB + three 729KB）。`prefetch3DLater` 自己会等 6 秒、
+       * 等空闲，并按 saveData / effectiveType 决定要不要取。
+       */
+      prefetch3DLater()
 
       fetchBordersGeojson()
         .then(borders => setGeoData(prev => ({ ...prev, borders: borders ?? null })))
@@ -436,6 +443,14 @@ export default function MapView() {
       <button
         type="button"
         onClick={() => setRenderMode(renderMode === '3d' ? '2d' : '3d')}
+        /*
+         * 意图预取：悬停 / 聚焦 / 手指按下就把 Map3DView + three.js 取回来。
+         * 实测"点下去才取"要等 5316ms（本机）/ 10490ms（慢 4G），其中约 5.2 秒是下载。
+         * 是否真的取由 `shouldPrefetch3D` 按 saveData / effectiveType 决定。
+         */
+        onPointerEnter={prefetch3D}
+        onFocus={prefetch3D}
+        onTouchStart={prefetch3D}
         className="absolute top-14 right-3 z-[900] px-3 py-1.5 rounded text-xs font-serif
                    bg-[#1b1408]/95 border border-[#8b6f3e]/70 text-[#e8d4a8]
                    shadow-[0_2px_8px_rgba(0,0,0,0.55)]
