@@ -1122,6 +1122,26 @@ console.log('== 17d. 说明书写的东西必须真的在代码里 ==')
  */
 const helpSrc = readFileSync(join(process.cwd(), 'src', 'components', 'intro', 'HelpPanel.tsx'), 'utf8')
 
+/* ============ WebGL 上下文丢失：不许留下一帧不动的假画面 ============ */
+/*
+ * 手机上切后台、系统回收显存、桌面显卡重置都会让上下文丢掉。three.js 这时
+ * **不报错**：render 全是空操作，画面停在第 N 帧，而 HUD/按钮/标签全都还在响应 ——
+ * 玩家只看到"3D 海图卡死了"，找不到哪儿坏。必须：① 拦 preventDefault
+ * （不拦就永远等不到 restored）；② 明确说一句 + 给重建入口。
+ * 端到端证据：test/e2e/map3d-context-loss.mjs（真的 loseContext 再点重建）。
+ */
+{
+  const m3 = readFileSync(join(process.cwd(), 'src', 'components', 'map3d', 'Map3DView.tsx'), 'utf8')
+  const code = stripComments(m3)
+  assert(/addEventListener\('webglcontextlost'/.test(code), '3D 板监听 webglcontextlost')
+  assert(/onCtxLost[\s\S]{0,160}preventDefault\(\)/.test(code),
+    '丢失回调里必须 preventDefault（不拦就不会有 restored）')
+  assert(/phase === 'lost'/.test(code), '有"上下文丢失"这一屏')
+  assert(/重建画面/.test(code), '那一屏给「重建画面」按钮')
+  assert(/setEpoch\(\(n\) => n \+ 1\)/.test(code), '重建按钮靠递增 epoch 重跑建场景的 effect')
+  assert(/\}, \[epoch\]\)/.test(code), '建场景的 effect 依赖 epoch（否则点了重建不会重跑）')
+}
+
 /*
  * ==== 操作说明必须按**输入方式**换，而不是按屏幕宽度 ====
  *

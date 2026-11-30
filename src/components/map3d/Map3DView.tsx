@@ -340,7 +340,13 @@ function getSeaItems(): SeaStaticItem[] {
 }
 
 export default function Map3DView() {  const mountRef = useRef<HTMLDivElement>(null)
-  const [phase, setPhase] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [phase, setPhase] = useState<'loading' | 'ready' | 'error' | 'lost'>('loading')
+  /*
+   * 「重建」计数器：WebGL 上下文丢了之后，整个场景（几何/贴图/程序）都得重新来过。
+   * 这个 effect 的体量就是"建一整个场景"，让它随计数重跑一次是最省事也最可靠的做法
+   * ——它本来就有完整的 cleanup（几何/材质/贴图/renderer 全释放）。
+   */
+  const [epoch, setEpoch] = useState(0)
   /** 操作提示要按设备改写（手机没有滚轮）；手势本身两条路径都支持 */
   const isMobile = useIsMobile()
   const [errorMsg, setErrorMsg] = useState('')
@@ -490,6 +496,25 @@ export default function Map3DView() {  const mountRef = useRef<HTMLDivElement>(n
       renderer.outputColorSpace = THREE.SRGBColorSpace
       renderer.domElement.style.display = 'block'
       mount.appendChild(renderer.domElement)
+
+      /*
+       * ---- 上下文丢失 ----
+       *
+       * 手机上切到别的 App、系统回收显存、桌面显卡驱动重置，都会让 WebGL 上下文丢掉。
+       * three.js 这时**不报错**：后续 render 调用全是空操作，画面就停在第 N 帧 ——
+       * 玩家看到的是"3D 海图卡死了"，而 HUD、按钮、标签全都还在正常响应，
+       * 找不出是哪儿坏了，只能去点「2D 海图」。
+       *
+       * `preventDefault()` 是必须的：不拦，浏览器不会再发 webglcontextrestored，
+       * 这个上下文就永远回不来。这里不靠 restored 自动恢复（丢失后 GPU 状态
+       * 已经不可信），而是给一个「重建画面」——重跑一次建场景的 effect，
+       * 干净地换一个新上下文。
+       */
+      const onCtxLost = (e: Event) => {
+        e.preventDefault()
+        if (!disposed) setPhase('lost')
+      }
+      renderer.domElement.addEventListener('webglcontextlost', onCtxLost, false)
 
       const scene = new THREE.Scene()
       scene.background = new THREE.Color(0x0a1018)
@@ -3006,6 +3031,7 @@ export default function Map3DView() {  const mountRef = useRef<HTMLDivElement>(n
         el.removeEventListener('pointermove', onPointerMove)
         el.removeEventListener('pointerup', onPointerUp)
         el.removeEventListener('pointercancel', onPointerUp)
+        renderer?.domElement.removeEventListener('webglcontextlost', onCtxLost)
         el.removeEventListener('wheel', onWheel)
         for (const po of portObjects) po.label.el.remove()
         for (const l of areaLabels) l.el.remove()
@@ -3051,7 +3077,7 @@ export default function Map3DView() {  const mountRef = useRef<HTMLDivElement>(n
       const c = (mount as unknown as { __map3dCleanup?: () => void }).__map3dCleanup
       if (c) c()
     }
-  }, [])
+  }, [epoch])
 
   return (
     <div className="relative w-full h-full overflow-hidden" style={{ background: '#0a1018' }}>
@@ -3067,6 +3093,27 @@ export default function Map3DView() {  const mountRef = useRef<HTMLDivElement>(n
         </div>
       )}
 
+      {phase === 'lost' && (
+        <div
+          data-testid="map3d-context-lost"
+          className="absolute inset-0 z-10 flex items-center justify-center text-[#e8d4a8] font-serif"
+          style={{ letterSpacing: 2, background: 'linear-gradient(180deg,#16212e 0%,#0d1620 100%)' }}
+        >
+          <div className="text-center px-6">
+            <Anchor size={32} className="mx-auto mb-3 text-gold-600" strokeWidth={1.2} aria-hidden="true" />
+            <div className="text-sm">画面被系统收走了（显存被回收或显卡重置）</div>
+            <div className="mt-1 text-[12px] text-[#c9b48a]">重建一次就能回来；也可以先切回 2D 海图继续玩</div>
+            <button
+              type="button"
+              onClick={() => { setPhase('loading'); setEpoch((n) => n + 1) }}
+              className="mt-4 px-5 py-2 rounded border border-gold-600/60 bg-gold-700/25 text-sm
+                text-[#f0dfb4] hover:bg-gold-700/40 press"
+            >
+              重建画面
+            </button>
+          </div>
+        </div>
+      )}
       {phase === 'error' && (
         <div className="absolute inset-0 z-10 flex items-center justify-center text-danger-200 font-serif text-sm">
           立体海图加载失败：{errorMsg}
