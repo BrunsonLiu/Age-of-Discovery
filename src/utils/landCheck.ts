@@ -1,5 +1,6 @@
 import { ports } from '@/data/ports'
 import { loadSeaMask, loadPortChannels, isSeaMaskLoaded } from '@/utils/seaRoute'
+import { unpackLand, type LandPack } from '@/utils/landPack'
 
 interface Polygon {
   rings: [number, number][][]
@@ -148,11 +149,27 @@ let landGeojsonPromise: Promise<GeoJSON.FeatureCollection> | null = null
  */
 export function fetchLandGeojsonForRender(): Promise<GeoJSON.FeatureCollection> {
   if (landGeojsonPromise) return landGeojsonPromise
-  landGeojsonPromise = fetch(`${import.meta.env.BASE_URL}data/land.geojson`)
+  /*
+   * 传输格式是**差分整数**的 `land.pack.json`（gzip 172KB），不是 368KB 的 geojson。
+   *
+   * 【为什么改格式而不是抽稀】land.geojson 已经降到 3 位小数（约 100 米，
+   * 再降就看得出），抽稀会毁锯齿状海岸线（见 scripts/slim_geo_precision.mjs）。
+   * 剩下的空间全在编码上：相邻点差 1~2 位整数，JSON 原文每个数字 7 个字符。
+   * 打包后 **gzip 368KB → 172KB（-53%）**，逐点无损。
+   *
+   * 实测这条就是 LCP 的闸门（慢 4G：geojson 1.56s 开始、6.22s 下完，LCP 7.43s），
+   * 所以省下的 196KB 直接换成首屏时间。
+   *
+   * 解码在 `utils/landPack`；**返回类型不变**，下游（地图渲染、3D、碰撞检测）
+   * 一行都不用改。旧的 `land.geojson` 仍留在仓库里当可读源（单测逐点比对），
+   * 只是运行时不再请求它。
+   */
+  landGeojsonPromise = fetch(`${import.meta.env.BASE_URL}data/land.pack.json`)
     .then(r => {
-      if (!r.ok) throw new Error(`land.geojson ${r.status}`)
-      return r.json() as Promise<GeoJSON.FeatureCollection>
+      if (!r.ok) throw new Error(`land.pack.json ${r.status}`)
+      return r.json() as Promise<LandPack>
     })
+    .then(pack => unpackLand(pack))
     .then(geojson => {
       // 顺带登记给碰撞检测，省掉它那次独立请求
       registerLandGeojson(geojson)

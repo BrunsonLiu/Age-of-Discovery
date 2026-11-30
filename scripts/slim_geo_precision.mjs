@@ -9,6 +9,10 @@
  *
  * 效果：land 1598KB→1244KB，borders 742KB→626KB。
  *
+ * 【跑完必须再跑 `node scripts/pack_land.mjs`】运行时读的是打包格式
+ * `public/data/land.pack.json`（差分整数，gzip 368KB → 172KB）。
+ * 只改 geojson 不重新打包 = 线上还是旧的形状。
+ *
  * 注意：不要用 Douglas-Peucker 抽稀——这份海岸线本身是锯齿状的，
  * 容差一大形状就毁（实测容差 0.01° 会把 60669 点砍到 1422 点，
  * 相当于每个岛只剩一个点）。只降精度、不动点序。

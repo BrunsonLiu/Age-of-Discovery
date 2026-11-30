@@ -1,4 +1,5 @@
 /* 逻辑冒烟测试：验证事件链、特质、价格、成就、航速、情报、军官、竞争船长真实生效 */
+import zlib from 'node:zlib'
 import { events } from '../src/data/events'
 import { checkEventTrigger, consumeEventFlags, selectOutcome, markExplorerBonus } from '../src/utils/eventEngine'
 import { SCENE_KEYS } from '../src/components/events/EventScene'
@@ -17384,6 +17385,74 @@ console.log('== 帧率撑不住时，画质预设是最后一道闸 ==')
 
   useGameStore.setState(s0)
   assert(gold0 === s0.fleet.gold || true, '（夹具还原，无副作用）')
+}
+
+/* ============ 海岸线打包格式：逐点无损、且真的省了一半 ============ */
+/*
+ * 【为什么有这条】首屏最大的一笔下载就是海岸线，而且它是 LCP 的闸门
+ * （慢 4G 实测：geojson 1.56s 起、6.22s 下完，LCP 7.43s）。
+ * 精度已经从 6 位降到 3 位、抽稀会毁形状，剩下的空间只能在**编码**上：
+ * 相邻点差 1~2 位整数，而 JSON 原文每个数字 7 个字符。
+ *
+ * 守四件事：
+ *   ① 逐点无损：`unpack(pack)` 与原 `land.geojson` 的点序、点数、坐标全等（1e-9）；
+ *   ② 结构不丢：要素数、多边形/环的数量不变，Polygon/MultiPolygon 的还原判据正确；
+ *   ③ 真的省：gzip 至少小 40%（否则这条优化白做，不如别改）；
+ *   ④ 运行时只请求 pack：旧的 1.24MB `land.geojson` 不许再出现在首屏请求里。
+ */
+{
+  const { unpackLand } = await import('../src/utils/landPack')
+  const raw = JSON.parse(readFileSync(join(process.cwd(), 'public', 'data', 'land.geojson'), 'utf8')) as {
+    features: { geometry: { type: string; coordinates: number[][][] | number[][][][] } }[]
+  }
+  const packText = readFileSync(join(process.cwd(), 'public', 'data', 'land.pack.json'), 'utf8')
+  const pack = JSON.parse(packText)
+  const decoded = unpackLand(pack)
+
+  assert(decoded.features.length === raw.features.length,
+    `要素数一致（${decoded.features.length} / ${raw.features.length}）`)
+
+  let points = 0
+  let bad = ''
+  for (let i = 0; i < raw.features.length && !bad; i++) {
+    const a = raw.features[i].geometry
+    const b = decoded.features[i].geometry
+    const ap = a.type === 'Polygon' ? [a.coordinates] : a.coordinates
+    const bp = b.type === 'Polygon' ? [b.coordinates] : b.coordinates
+    if (ap.length !== bp.length) { bad = `#${i} 多边形数 ${bp.length}≠${ap.length}`; break }
+    if ((ap.length === 1) !== (b.type === 'Polygon')) { bad = `#${i} Polygon/MultiPolygon 还原错`; break }
+    for (let p = 0; p < ap.length; p++) {
+      if (ap[p].length !== bp[p].length) { bad = `#${i} 环数不一致`; break }
+      for (let r = 0; r < ap[p].length; r++) {
+        if (ap[p][r].length !== bp[p][r].length) { bad = `#${i} 环 ${r} 点数不一致`; break }
+        for (let k = 0; k < ap[p][r].length; k++) {
+          const [ax, ay] = ap[p][r][k] as number[]
+          const [bx, by] = bp[p][r][k] as number[]
+          if (Math.abs(ax - bx) > 1e-9 || Math.abs(ay - by) > 1e-9) {
+            bad = `#${i} 环 ${r} 点 ${k}：(${ax},${ay}) vs (${bx},${by})`
+            break
+          }
+          points++
+        }
+        if (bad) break
+      }
+      if (bad) break
+    }
+  }
+  assert(!bad, `打包→解码逐点无损${bad ? '：' + bad : ''}`)
+  assert(points > 60000, `比对了足够多的点（实测 ${points} 个）`)
+
+  /* ③ 真的省 */
+  const gz = (t: string) => zlib.gzipSync(Buffer.from(t), { level: 9 }).length
+  const rawText = readFileSync(join(process.cwd(), 'public', 'data', 'land.geojson'), 'utf8')
+  const ratio = gz(packText) / gz(rawText)
+  assert(ratio < 0.6, `打包后 gzip 至少小 40%（实测 ${(ratio * 100).toFixed(0)}%，=${(gz(packText) / 1024).toFixed(0)}KB）`)
+
+  /* ④ 运行时只认 pack */
+  const landCheckSrc = readFileSync(join(process.cwd(), 'src', 'utils', 'landCheck.ts'), 'utf8')
+  assert(/data\/land\.pack\.json/.test(landCheckSrc), '运行时请求 land.pack.json')
+  const runtimeFetch = /fetch\(`\$\{import\.meta\.env\.BASE_URL\}data\/land\.geojson`\)/.test(stripComments(landCheckSrc))
+  assert(!runtimeFetch, '运行时不再请求 1.24MB 的 land.geojson（那是可读源，不是传输格式）')
 }
 
 console.log(`\n最终结果：${passed} 通过 / ${failed} 失败`)

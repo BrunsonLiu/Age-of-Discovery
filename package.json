@@ -8,6 +8,7 @@
     "build": "tsc -b && vite build",
     "build:clean": "node scripts/clean-build.mjs",
     "font:subset": "python scripts/make_font_subset.py",
+    "data:pack-land": "node scripts/pack_land.mjs",
     "lint": "eslint .",
     "preview": "vite preview",
     "check": "tsc -b --noEmit",
