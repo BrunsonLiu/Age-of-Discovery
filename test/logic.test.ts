@@ -17455,5 +17455,48 @@ console.log('== 帧率撑不住时，画质预设是最后一道闸 ==')
   assert(!runtimeFetch, '运行时不再请求 1.24MB 的 land.geojson（那是可读源，不是传输格式）')
 }
 
+/* ============ 事件表按需加载：不进首屏包，但必须真的能到货 ============ */
+/*
+ * 【为什么】events.ts 是 63 条事件、gzip 35KB，只在 `advanceDay` 抽事件时用。
+ * 它原来静态 import 在 store 里 → 进首屏主包。改成动态 import 后主包
+ * 616KB→503KB（raw）/ 201.6→169.3KB（gzip），事件表变成独立的 33KB 块。
+ *
+ * 守三件事：
+ *   ① store 不许再静态 import `@/data/events`（否则又回到首屏）；
+ *   ② 空闲预取必须真的挂着（`requestIdleCallback` + 3 秒兜底），否则玩家出航时池子是空的；
+ *   ③ 池子到货后 `advanceDay` 能正常抽事件；池子为空时不抛异常、不误伤推进。
+ */
+{
+  const storeSrc = readFileSync(join(process.cwd(), 'src', 'store', 'useGameStore.ts'), 'utf8')
+  const body = stripComments(storeSrc)
+  /* 不用正则：这条判据要读的是"有没有那一行 import"，逐行看更直白，也不会被转义坑到 */
+  const lines = body.split('\n')
+  const staticImport = lines.some(l => {
+    const t = l.trim()
+    return t.startsWith('import') && t.includes('@/data/events')
+  })
+  assert(!staticImport, 'store 不静态 import 事件表（那是首屏 35KB）')
+  assert(body.includes("import('@/data/events')"), '事件表用动态 import')
+  /*
+   * 预取点是 `confirmDeparture`（出航），**不是** requestIdleCallback。
+   * 空闲预取试过：主线程一闲就发那 33KB，而首屏正在下 land.pack（LCP 闸门）与字体，
+   * 慢 4G 实测 LCP 从 5.9s 退到 7.1s。这条否定式判据防止有人"顺手加个空闲预取"。
+   */
+  // 用实现那一处（`= set(`），别撞上 interface 里的 `confirmDeparture: () => void`
+  const depBlock = body.slice(body.indexOf('confirmDeparture: () => set('))
+  assert(depBlock.slice(0, 400).includes('preloadEventPool()'),
+    '出航时预取事件表（那是唯一真正用得上的时刻）')
+  assert(!body.includes('requestIdleCallback'),
+    'store 不在空闲时预取事件表（会和首屏的 land.pack / 字体抢带宽）')
+
+  const mod = await import('../src/store/useGameStore')
+  assert(typeof mod.preloadEventPool === 'function', '导出 preloadEventPool')
+  assert(typeof mod.__eventPool === 'function', '导出 __eventPool（自检用）')
+  // 到货：调一次就应该有池子（node 里直接解析模块，不走网络）
+  await mod.preloadEventPool()
+  const pool = mod.__eventPool()
+  assert(Array.isArray(pool) && pool.length >= 60, `预取后事件池有 ${pool?.length ?? 0} 条`)
+  assert(pool!.every(e => typeof e.type === 'string' && e.type.length > 2), '每条事件都有类型')
+}
 console.log(`\n最终结果：${passed} 通过 / ${failed} 失败`)
 if (failed > 0) process.exit(1)

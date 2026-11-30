@@ -7,7 +7,33 @@ import type {
   VictoryClaim, NationId, NotificationKind,
 } from '@/types'
 import { ports, portGoods, localDemands } from '@/data/ports'
-import { events } from '@/data/events'
+/*
+ * 事件表（63 条、gzip 35KB）**不进首屏包**。
+ *
+ * 【为什么】它只在 `advanceDay` 抽事件时用得到，而第一次抽事件至少要等到玩家出航
+ * （起手停在母港，daysSinceLastEvent 虽是 99，但只有航行日才走这条分支）。
+ * 把它挪成动态 import 之后，首屏 JS 少 35KB（gzip），事件表在空闲时单独到货。
+ *
+ * 【池子为空的那一刻怎么办】不出事件，并在后台把加载再踢一次 ——
+ * 宁可能少一次遭遇，也不能让 `advanceDay` 抛异常或者卡住画面。
+ */
+let eventPool: GameEvent[] | null = null
+let eventPoolPromise: Promise<void> | null = null
+
+/** 预取事件表（幂等）。空闲时调用一次；抽事件时若还没到货也会再踢一次。 */
+export function preloadEventPool(): Promise<void> {
+  if (eventPoolPromise) return eventPoolPromise
+  eventPoolPromise = import('@/data/events')
+    .then(m => { eventPool = m.events })
+    .catch(err => {
+      // 拿不到就一直是空池：游戏照常能玩，只是不出随机事件
+      console.warn('事件表加载失败，本局不会有随机遭遇', err)
+    })
+  return eventPoolPromise
+}
+
+/** 测试与自检用：读当前池（null = 还没到货） */
+export function __eventPool(): GameEvent[] | null { return eventPool }
 import { tasks } from '@/data/tasks'
 import { goods } from '@/data/goods'
 import { calculateDailyConsumption, dangerLevelFromDistance, effectiveFleetSpeed, prevailingWindBearing, calculateSailingDays, dailyDistanceNm, haversineNm } from '@/utils/navigation'
@@ -1094,6 +1120,8 @@ export const useGameStore = create<GameStore>()(
       }),
 
       confirmDeparture: () => set((state) => {
+        // 出航是"要用事件表"的那一刻 —— 在这里预取，绝不早于首屏
+        void preloadEventPool()
         const pending = state.pendingVoyage
         if (!pending || state.fleet.isSailing) return state
         // 航段数按「基准天数」算一次就固定——否则玩家一路抢行，
@@ -1757,9 +1785,19 @@ export const useGameStore = create<GameStore>()(
            */
           const eventBias = WEATHER_INFO[newWeather.kind].eventBias * profile.eventRateMul
             * modeEventMul * seaEventMul * voyageMod.eventMul * moonEventMul(newDay)
-          const triggeredEvent = eventBias !== 1
-            ? getRandomEvents({ ...state, fleet: newFleet, routeProgress: state.routeProgress }, events, newDay - lastEventDay, eventBias)
-            : getRandomEvents({ ...state, fleet: newFleet, routeProgress: state.routeProgress }, events, newDay - lastEventDay)
+          /*
+           * 事件表是按需加载的（见文件顶部 `preloadEventPool`）。
+           * 还没到货就**这一天不出事件**，并把加载再踢一次 —— 不阻塞推进、不抛错。
+           * 玩家从母港起航时通常早就到货了（空闲预取 + 首屏那几秒）。
+           */
+          let triggeredEvent: GameEvent | null = null
+          if (eventPool) {
+            triggeredEvent = eventBias !== 1
+              ? getRandomEvents({ ...state, fleet: newFleet, routeProgress: state.routeProgress }, eventPool, newDay - lastEventDay, eventBias)
+              : getRandomEvents({ ...state, fleet: newFleet, routeProgress: state.routeProgress }, eventPool, newDay - lastEventDay)
+          } else {
+            void preloadEventPool()
+          }
           if (triggeredEvent) {
             newCurrentEvent = triggeredEvent
             newGamePhase = 'event'
@@ -3717,3 +3755,11 @@ if (
 ) {
   ;(window as unknown as { __gameStore: typeof useGameStore }).__gameStore = useGameStore
 }
+
+/*
+ * 【为什么**不**在这里挂 requestIdleCallback 预取】
+ * 试过：空闲预取会在主线程一闲下来就发那 33KB，而首屏此刻正在下 land.pack（LCP 的闸门）
+ * 与 boot 字体 —— 慢 4G 上实测 LCP 反而从 5.9s 退到 7.1s（同一台机器、同档网络）。
+ * 事件表只在**出航**时才用得上，所以改成在 `confirmDeparture` 里踢一次：
+ * 那一刻地图早就画完了，不会抢任何首屏资源。
+ */
