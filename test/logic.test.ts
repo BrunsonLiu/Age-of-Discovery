@@ -1241,6 +1241,56 @@ const helpSrc = readFileSync(join(process.cwd(), 'src', 'components', 'intro', '
 }
 assert(!/花 80 金币买/.test(helpSrc), '帮助里的情报价不许写死 80')
 assert(/\$\{achievements\.length\} 项成就/.test(helpSrc), '帮助里的成就数来自 achievements.length')
+/* ============ 存档：localStorage 抛错时不许把整局带走 ============ */
+/*
+ * 【为什么】zustand 5 的 persist 直接调 `storage.setItem(...)`，没有 try/catch
+ * （node_modules/zustand/middleware.js 的 setItem）。只要 localStorage 抛一次
+ * —— 存储被策略禁用、配额满、某些无痕模式 —— 异常就顺着 `set()` 冒到
+ * 触发它的动作里，而 React 事件里抛出去的异常等于整屏白屏：
+ * 玩家连"为什么"都看不到，只会以为游戏坏了。
+ *
+ * 判据：包一层 createSafeStorage 之后，读写都**不许抛**，且只在第一次失败时回调一次。
+ */
+{
+  const { createSafeStorage } = await import('../src/utils/saveFile')
+  const boom = {
+    getItem() { throw new Error('SecurityError') },
+    setItem() { throw new Error('QuotaExceededError') },
+    removeItem() { throw new Error('SecurityError') },
+  }
+  const seen: string[] = []
+  const safe = createSafeStorage(boom, (op) => seen.push(op))
+  assert(safe.getItem('k') === null, '读失败时返回 null（不抛）')
+  safe.setItem('k', 'v')
+  safe.setItem('k2', 'v2')   // 第二次失败不许再回调
+  safe.removeItem('k')
+  assert(seen.length === 1 && seen[0] === 'get',
+    `只在第一次失败时回调一次（实际 ${seen.length} 次：${seen.join(',')}）`)
+
+  // 正常后端：原样透传，不吞数据
+  const mem = new Map<string, string>()
+  const ok = createSafeStorage({
+    getItem: (k) => mem.get(k) ?? null,
+    setItem: (k, v) => { mem.set(k, v) },
+    removeItem: (k) => { mem.delete(k) },
+  })
+  ok.setItem('a', '1')
+  assert(ok.getItem('a') === '1', '正常后端原样透传')
+  ok.removeItem('a')
+  assert(ok.getItem('a') === null, '删除生效')
+
+  // null 后端（SSR / 隐私设置直接不给对象）也不许抛
+  const none = createSafeStorage(null)
+  none.setItem('a', '1')
+  assert(none.getItem('a') === null, '没有后端时是空实现（不抛）')
+
+  // 接线本身：persist 必须真的用这层包装，否则上面那几条只是测了个没人用的函数
+  const storeSrc = readFileSync(join(process.cwd(), 'src', 'store', 'useGameStore.ts'), 'utf8')
+  const code = stripComments(storeSrc)
+  assert(/storage: createJSONStorage\(/.test(code), 'persist 的 storage 用 createJSONStorage（不是默认 localStorage）')
+  assert(/createSafeStorage\(/.test(code), 'createJSONStorage 里包的是 createSafeStorage')
+}
+
 /*
  * 【2026-12-01 再反转一次】2026-11-15 那条"要明说面板上出现的就是能用的"
  * 是在**要求帮助去写开发状态** —— 玩家打开帮助是来学怎么玩，不是看 changelog。

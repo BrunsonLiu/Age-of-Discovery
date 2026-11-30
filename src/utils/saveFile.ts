@@ -23,6 +23,59 @@ export const SAVE_KEY = 'age-of-discovery-save'
 export const SAVE_VERSION = 23
 
 /**
+ * 持久化用的 key-value 后端（浏览器里就是 localStorage）。
+ *
+ * 抽成接口是为了两件事：① 单测能塞一个"写就抛"的假后端；
+ * ② 存档读写的**失败路径**必须由一个地方兜住（见 createSafeStorage）。
+ */
+export interface SaveKV {
+  getItem(key: string): string | null
+  setItem(key: string, value: string): void
+  removeItem(key: string): void
+}
+
+/**
+ * 把任意 KV 包成"永不抛错"的 KV。
+ *
+ * 【为什么必须包】zustand 5 的 persist 直接调用 `storage.setItem(...)`，
+ * **没有任何 try/catch**（见 node_modules/zustand/middleware.js 的 setItem）。
+ * 于是只要 localStorage 抛一次 —— 存储被策略禁用、配额满、某些无痕模式 ——
+ * 异常就会顺着 `set()` 冒到触发它的那个动作里（推进一天、买一件货），
+ * 而 React 事件里抛出去的异常等于**整个界面白屏**，玩家连"为什么"都看不到。
+ *
+ * 代价是这一局不再落盘。那也比整局崩掉强：读不回来还能重开，
+ * 白屏之后玩家只会以为这游戏坏了。
+ *
+ * @param kv 真后端；传 null（SSR / 隐私设置直接不给对象）时全部走空实现
+ * @param onError 第一次失败时回调一次（用于给玩家一句话），之后不再打扰
+ */
+export function createSafeStorage(
+  kv: SaveKV | null,
+  onError?: (op: 'get' | 'set' | 'remove', err: unknown) => void,
+): SaveKV {
+  let reported = false
+  const report = (op: 'get' | 'set' | 'remove', err: unknown) => {
+    if (reported) return
+    reported = true
+    try { onError?.(op, err) } catch { /* 回调自己炸了也不能再抛回去 */ }
+  }
+  return {
+    getItem(key) {
+      if (!kv) return null
+      try { return kv.getItem(key) } catch (e) { report('get', e); return null }
+    },
+    setItem(key, value) {
+      if (!kv) return
+      try { kv.setItem(key, value) } catch (e) { report('set', e) }
+    },
+    removeItem(key) {
+      if (!kv) return
+      try { kv.removeItem(key) } catch (e) { report('remove', e) }
+    },
+  }
+}
+
+/**
  * 导入白名单 = persist 的 partialize 字段表。
  * 两份清单由 test/logic.test.ts 的一致性断言守着，改一处忘另一处会直接测试失败。
  */

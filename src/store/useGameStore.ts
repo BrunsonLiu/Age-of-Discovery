@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { persist } from 'zustand/middleware'
+import { createJSONStorage, persist } from 'zustand/middleware'
 import type {
   Fleet, Ship, GameState, GameEvent, EventOutcome, EventLogEntry,
   Route, PanelType, CargoItem, Waypoint, GameStats, RouteIntel, OfficerId, Rival, RivalNews,
@@ -90,7 +90,7 @@ import { nationById, legendPending, nextChapter, tributeState, DEFAULT_NATION } 
 import { phenomenonAt, phenomenonEventBias, SEA_PHENOMENA, routePhenomenonFactor } from '@/data/seaPhenomena'
 import { newlyReached } from '@/data/voyageMilestones'
 import { appendLogbook, findClueFor, makeArrivalEntry, makeDepartureEntry, makeDonationEntry, makeEchoEntry, makeLegendEntry, makeTitleEntry, makeTributeEntry, markAllRead } from '@/data/logbook'
-import { SAVE_KEY, SAVE_VERSION } from '@/utils/saveFile'
+import { SAVE_KEY, SAVE_VERSION, createSafeStorage } from '@/utils/saveFile'
 
 const createStartingShip = (name = '圣玛利亚号'): Ship => ({
   id: 1,
@@ -3198,6 +3198,24 @@ export const useGameStore = create<GameStore>()(
       // 版本校验不该和这里各写一个数字（曾经吃过"两处写死会漂"的亏）。
       name: SAVE_KEY,
       version: SAVE_VERSION,
+      /*
+       * 【后备存储：localStorage 抛错时不许把整局带走】
+       * zustand 5 的 persist 直接 `storage.setItem(...)`，没有 try/catch。
+       * 存储被禁（策略/配额/某些无痕）时异常会顺着 set() 冒进动作里 →
+       * React 事件里抛出的异常等于白屏。这里换成"永不抛"的包装，
+       * 并在第一次失败时告诉玩家一句实话：这一局不会保存。
+       */
+      storage: createJSONStorage(() =>
+        createSafeStorage(
+          typeof localStorage !== 'undefined' ? localStorage : null,
+          () => {
+            useFxStore.getState().fx(
+              { kind: 'float', tone: 'danger', text: '无法写入存档', sub: '浏览器拒绝了本地存储，这一局不会保存' },
+              'error',
+            )
+          },
+        ),
+      ),
       onRehydrateStorage: () => (state, error) => {
         if (error) {
           console.warn('存档数据损坏，已重置', error)

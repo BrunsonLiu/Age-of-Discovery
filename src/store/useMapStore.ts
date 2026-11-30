@@ -1,5 +1,6 @@
 import { create } from 'zustand'
-import { persist } from 'zustand/middleware'
+import { createSafeStorage } from '@/utils/saveFile'
+import { createJSONStorage, persist } from 'zustand/middleware'
 
 /**
  * 玩家所处的空间（"这一刻人在哪儿"）：
@@ -157,6 +158,15 @@ export const useMapStore = create<MapState>()(
     }),
     {
       name: 'age-of-discovery-map',
+      /*
+       * 【和主存档同一层保护】这个 store 也在 persist（中心点/缩放/图层开关）。
+       * 实测：localStorage 抛 QuotaExceeded 时，`setCenter` 里那次 setItem 直接把
+       * 异常抛到地图的 pointer 回调里 —— 一拖地图整屏白。包装见 utils/saveFile。
+       * 这里不弹提示：视口位置丢了就丢了，没必要为它打扰玩家。
+       */
+      storage: createJSONStorage(() =>
+        createSafeStorage(typeof localStorage !== 'undefined' ? localStorage : null),
+      ),
       partialize: (state) => ({
         center: state.center,
         zoom: state.zoom,
