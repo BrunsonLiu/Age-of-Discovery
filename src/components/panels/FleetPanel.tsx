@@ -382,7 +382,13 @@ export default function FleetPanel() {
                       onError={(e) => { e.currentTarget.style.visibility = 'hidden' }}
                     />
                     {isFlagship && <span title="旗舰" aria-label="旗舰"><Crown size={10} className="text-gold-400" /></span>}
-                    {ship.name} <span className="text-gold-400 text-[13px]">{shipTypeNames[ship.type]}</span>
+                    {/*
+                      船名与船型之间要有分隔：原来只隔一个空格，「圣玛利亚号 卡拉维尔」
+                      读起来像一个名字（卡拉维尔是船型，不是她的姓）。
+                    */}
+                    {ship.name}
+                    <span aria-hidden="true" className="text-gold-700 mx-1">·</span>
+                    <span className="text-gold-400 text-[13px]">{shipTypeNames[ship.type]}</span>
                   </span>
                   <button
                     onClick={() => setPreviewId(previewId === ship.id ? null : ship.id)}
