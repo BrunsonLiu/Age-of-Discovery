@@ -44,6 +44,31 @@ export function shouldPrefetch3D(conn?: ConnectionLike | null): boolean {
 
 let started = false
 
+/**
+ * 进 3D 才下的两张彩绘底图（与 Map3DView 的 `loadTexture` 同一路径）。
+ *
+ * 【为什么连贴图一起预取】2026-11-30 实测：点击后要下的 1164KB 里，
+ * 这两张 PNG 占 777KB（慢 4G ≈ 3.9 秒）—— 比 three.js 本身还大。
+ * 转 WebP 后只剩 95KB，但它们仍然是首帧前**唯一的网络等待**（约 1.0 秒）。
+ * 悬停就先取，等于把这一秒挪到玩家决定之前。
+ *
+ * 【为什么不同时取 elev-map（385KB）】它已经不阻塞首帧了（见 Map3DView 的
+ * `reliefSeq`：地图先出来、山脊后贴上）。悬停只是"可能要进"，多下 385KB
+ * 不值得；彩绘底图没有它就画不出来，所以只取这两张。
+ */
+const HOVER_TEXTURES = ['data/painted-land.webp', 'data/painted-sea.webp'] as const
+
+function prefetchTexture(name: string): void {
+  if (typeof document === 'undefined') return
+  const href = `${import.meta.env.BASE_URL}${name}`
+  if (document.head.querySelector(`link[rel="prefetch"][href="${href}"]`)) return
+  const link = document.createElement('link')
+  link.rel = 'prefetch'
+  link.as = 'image'
+  link.href = href
+  document.head.appendChild(link)
+}
+
 /** 立刻预取（幂等）。悬停/聚焦/触摸这些"意图信号"直接调它。 */
 export function prefetch3D(): void {
   if (started) return
@@ -52,6 +77,7 @@ export function prefetch3D(): void {
   if (!shouldPrefetch3D(conn)) return
   started = true
   void import('@/components/map3d/Map3DView')
+  for (const t of HOVER_TEXTURES) prefetchTexture(t)
 }
 
 /**

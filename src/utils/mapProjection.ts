@@ -30,7 +30,7 @@ export const MAP_WORLD_SIZE = 20
  * 侧壁也跟着拉出一条斜穿全屏的橙线。3D 视图一拉远就能看见。
  *
  * 夹在标准 Mercator 边界上，正好得到 z = ±10 = 海图边沿，
- * 也就是"南极在这张海图上被裁在底边"，与 painted-land.png 的口径一致。
+ * 也就是"南极在这张海图上被裁在底边"，与 painted-land.webp 的口径一致。
  */
 export const MERCATOR_LAT_LIMIT = 85.05112878
 
@@ -69,7 +69,7 @@ export function worldZToLat(z: number): number {
   return (2 * Math.atan(Math.exp((1 - 2 * n) * Math.PI)) - Math.PI / 2) * 180 / Math.PI
 }
 
-/** 贴图 UV：与 painted-land.png / painted-sea.png 的像素布局一致（Web Mercator） */
+/** 贴图 UV：与 painted-land.webp / painted-sea.webp 的像素布局一致（Web Mercator） */
 export function lonLatToUV(lon: number, lat: number): [number, number] {
   return [(lon + 180) / 360, mercNorm(lat)]
 }

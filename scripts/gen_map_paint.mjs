@@ -9,10 +9,15 @@
  *                               由 AWS terrarium 瓦片生成，见 README 备注
  *
  * 输出：
- *   public/data/painted-land.png   陆地贴图（羊皮纸底 + 森林簇 + 高地 + 雪线 + 海岸沙带）
- *   public/data/painted-sea.png    海面贴图（深青 + 波纹 + 近岸浅滩）
+ *   public/data/painted-land.webp  陆地贴图（羊皮纸底 + 森林簇 + 高地 + 雪线 + 海岸沙带）
+ *   public/data/painted-sea.webp   海面贴图（深青 + 波纹 + 近岸浅滩）
  *
- * 为什么不用 PIL/numpy：本机没有，且离线可复现比依赖科学计算栈更重要。
+ * 【注意：本脚本出的是 PNG，页面引用的是 WebP】转码是紧接的一步：
+ *     node scripts/gen_map_paint.mjs
+ *     python scripts/paint_to_webp.py     # 转 WebP q90 并删 PNG
+ * 少跑第二步 = 页面找不到文件，3D 海图黑屏。
+ *
+ * 为什么本脚本不用 PIL/numpy：离线可复现比依赖科学计算栈更重要（转码那一步另用 PIL）。
  * 全部手写 PNG 编解码 + 扫描线光栅化 + 值噪声 fbm。
  */
 import fs from 'fs'
@@ -456,4 +461,4 @@ const landOut = downsample(landRGB, CW, CH, OUT_W, OUT_H)
 const seaOut = downsample(seaRGB, CW, CH, OUT_W, OUT_H)
 writePNG(path.join(DATA, 'painted-land.png'), OUT_W, OUT_H, landOut)
 writePNG(path.join(DATA, 'painted-sea.png'), OUT_W, OUT_H, seaOut)
-console.log('完成：public/data/painted-land.png、painted-sea.png')
+console.log('已写出 PNG。还差一步：python scripts/paint_to_webp.py（转 WebP 并删 PNG）')

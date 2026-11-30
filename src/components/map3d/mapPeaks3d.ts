@@ -7,7 +7,7 @@ import { latToWorldZ, lonToWorldX } from '@/utils/mapProjection'
  *
  * 【为什么只画山，不画树】
  * 2D 那边山和树是一起撒的（kind 随机 62% 山 / 38% 树），而树没有任何
- * 诚实的地理依据——`painted-land.png` 的颜色不是生态（实测撒哈拉腹地
+ * 诚实的地理依据——`painted-land.webp` 的颜色不是生态（实测撒哈拉腹地
  * rgb(85,94,48) 深橄榄、亚马逊 rgb(170,149,93) 浅棕），所以 2D 至今有
  * "撒哈拉长松树"这个已知缺陷。
  * 3D 之前**没有**这个缺陷（陆地是空的）。如果照抄 2D 把树也撒上，

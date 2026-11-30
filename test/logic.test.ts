@@ -17530,15 +17530,17 @@ console.log('== 帧率撑不住时，画质预设是最后一道闸 ==')
 }
 /* ============ 3D 入口：按意图预取，但别偷吃流量 ============ */
 /*
- * 【为什么】点「3D 海图」到画面出来，实测本机 5316ms / 慢 4G 10490ms。
- * 其中约 1.2 秒（慢 4G）是 Map3DView(80KB) + three(gzip 186KB) 的下载 ——
- * 原来只在点击那一刻才取。改成"悬停/聚焦/触摸就取"，外加地图就绪 6 秒后后台取一次。
+ * 【为什么】点「3D 海图」到画面出来，原来实测本机 5316ms / 慢 4G 10490ms。
  *
- * 但 910KB 对不用 3D 的玩家是纯浪费：所以 `shouldPrefetch3D` 尊重
+ * 【2026-11-30 更正】当时把慢 4G 那条归因成"剩下 8 秒是主线程"，**错了**：
+ * 用 `probe-3d-frame.mjs`（等加载层真的消失，不是等 canvas 出现）重测，
+ * 9.1 秒里有 5.8 秒是点击后才开始下的 **1164KB 贴图**（painted-land 497 +
+ * elev-map 385 + painted-sea 281）—— 比 three.js 还大，而且全在主线程之外等。
+ * 转 WebP（-88%）并把 elev-map 移出首帧后，同一台机器同一限速下 9.1 → 4.8 秒。
+ * 教训：先分清"网络在等"还是"主线程在算"，再谈优化。
+ *
+ * 但预取对不用 3D 的玩家是纯浪费：所以 `shouldPrefetch3D` 尊重
  * `saveData` 与 2g/3g；这条判据就是那几个分支本身。
- *
- * 注意：剩下那 8 秒是**主线程**（three 解析 + 着色器编译 + 场景搭建），
- * 无头浏览器走 SwiftShader，这个数字不代表真机 —— 别拿它当优化目标。
  */
 {
   const { shouldPrefetch3D, prefetch3D, prefetch3DLater, __reset3DPrefetch } =
@@ -17565,7 +17567,22 @@ console.log('== 帧率撑不住时，画质预设是最后一道闸 ==')
   assert(/prefetch3DLater\(\)/.test(view), '地图就绪后调度一次后台预取')
   assert(/from '@\/utils\/prefetch3d'/.test(view), '预取逻辑来自 utils/prefetch3d（唯一入口）')
   const util = readFileSync(join(process.cwd(), 'src', 'utils', 'prefetch3d.ts'), 'utf8')
+  const view3d = readFileSync(join(process.cwd(), 'src', 'components', 'map3d', 'Map3DView.tsx'), 'utf8')
   assert(/import\('@\/components\/map3d\/Map3DView'\)/.test(util), '预取的是懒加载的 Map3DView（不是静态 import three）')
+
+  /*
+   * 悬停预取的贴图清单必须**真的被 3D 用到**。
+   *
+   * 【为什么钉这条】预取的是一串手写路径：改名（比如这次 PNG → WebP）
+   * 或者换掉某张贴图之后，清单不会自己跟着变 —— 于是"预取了一个 404"，
+   * 而网络面板里只会看到一条失败请求，界面照常，没人会去查。
+   * 判据落在 Map3DView 的源码上（它才是消费方），不是落在这张表自己身上。
+   */
+  const tex = [...util.matchAll(/'(data\/[a-z-]+\.webp)'/g)].map(m => m[1])
+  assert(tex.length >= 2, `悬停预取的贴图不少于 2 张（实际 ${tex.length}）`)
+  for (const t of tex) {
+    assert(view3d.includes(t), `预取的贴图 ${t} 必须真的被 Map3DView 加载`)
+  }
 }
 
 console.log(`\n最终结果：${passed} 通过 / ${failed} 失败`)

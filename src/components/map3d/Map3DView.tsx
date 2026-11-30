@@ -196,7 +196,7 @@ const TERRAIN_TOP_BLOCKS = 14
  * 陆地贴图向羊皮纸色混合的比例（0 = 原彩色喷绘，1 = 纯羊皮纸）。
  *
  * 【上一版是 0.55，这一版降到 0.25 —— 理由不是"更好看"，是"更诚实"】
- * 0.55 是把 painted-land.png 往 rgb(219,197,157) 掺了 55%，为的是让
+ * 0.55 是把 painted-land.webp 往 rgb(219,197,157) 掺了 55%，为的是让
  * 2.5D 和 2D 读作同一张图。方向没错，但代价是**贴图里唯一的高频信息被抹平了**：
  * painted-land 是 1024×512 全球图，每像素约 39km，本来就没有可用的高频细节；
  * 它仅有的信息是**大尺度的生态分带**（撒哈拉沙黄、刚果深绿、格陵兰冰白、
@@ -349,6 +349,21 @@ export default function Map3DView() {  const mountRef = useRef<HTMLDivElement>(n
     const mount = mountRef.current
     if (!mount) return
 
+    /*
+     * 阶段计时（`performance.mark`，约微秒级，**永远开着**）。
+     *
+     * 【为什么留在生产包里】"点 3D 要等多久"是本作最贵的一次等待，
+     * 而它在真机上的分布（下载 / 解析 / 场景搭建 / 着色器编译）只能用
+     * 真机自己的时间线判断——无头浏览器的 SwiftShader 会把编译放大三倍，
+     * 靠它调优会调到"错的那一段"上。五条 mark 换一个可自查的现场，划算。
+     * 读法：DevTools 控制台 `performance.getEntriesByType('mark')`，
+     * 或 `.workbuddy/probe-3d-frame.mjs` 直接打印各段差值。
+     */
+    const mark = (name: string) => {
+      try { performance.mark(`3d-boot:${name}`) } catch { /* 老环境没有 */ }
+    }
+    mark('mount')
+
     let disposed = false
     let raf = 0
     /**
@@ -373,13 +388,31 @@ export default function Map3DView() {  const mountRef = useRef<HTMLDivElement>(n
       // 等于**上下翻了两次**，南北颠倒：南极那片黑（海面贴图在陆地像素处
       // 原本就没写入）被翻到了北极，在画面上方糊出一大块黑楔形。
       // 实测：翻回来后画面上 1/4 区域的极暗像素占比 8.9% → 0.5%。
-      const [geojson, landTex, seaTex, reliefTex] = await Promise.all([
+      /*
+       * ---- 地形法线：**不参与首帧等待** ----
+       *
+       * 这张 385KB 的高程图进来还要在主线程算一遍 2048×1024 的法线（中心差分），
+       * 而它只影响"陆地顶面的明暗有没有山脊"——没有它的画面是**平的、但完整的**。
+       * 实测点击后下载的 480KB 里它一项就占 80%，且它是最后完成的那一个
+       * （慢 4G：+1977ms）。所以这里只**发起**请求，拿到之后再贴到材质上
+       * （见下面 applyRelief），首帧不再等它。
+       *
+       * 代价是慢网下先看到一两秒"平版"陆地、再出现山脊。
+       * 这里选的交换是：**宁肯先给一张不完整的图，也不要一张完整的图晚两秒**。
+       */
+      const reliefSeq = loadReliefNormalMap(`${base}data/elev-map.png`, { strength: 6 })
+
+      const [geojson, landTex, seaTex] = await Promise.all([
         fetchLandGeojsonForRender(),
-        loadTexture(`${base}data/painted-land.png`, false),
-        loadTexture(`${base}data/painted-sea.png`, false),
-        // 地形法线：由 2048×1024 的高程图算出来，让平坦的陆地顶面
-        // 也能被方向光照出山脊的明暗（失败返回 null，退回无起伏的旧样子）
-        loadReliefNormalMap(`${base}data/elev-map.png`, { strength: 6 }),
+        /*
+         * 【为什么是 WebP 而不是 PNG】这是**进 3D 时才下**的两张彩绘底图，
+         * 原 PNG 合计 777KB（land 497 + sea 280）。慢 4G（1.6Mbps）上光这一项
+         * 就是 3.9 秒的纯等待 —— 实测"点 3D → 首帧"9.1 秒里，点击后下载的
+         * 1164KB 有三成是它们。两张都是手绘平涂、没有硬边和文字，
+         * 转 WebP q90 后 69KB + 25KB（-88%），实测 PSNR 37.1 / 45.6 dB。
+         */
+        loadTexture(`${base}data/painted-land.webp`, false),
+        loadTexture(`${base}data/painted-sea.webp`, false),
         /*
          * 【第 34 轮：3D 也要等航线几何有结论】
          * 下面建 NPC 商船时会调 getRouteGeometry，而掩码没到位时那几何是
@@ -393,6 +426,7 @@ export default function Map3DView() {  const mountRef = useRef<HTMLDivElement>(n
         loadLandData().catch(() => {}),
       ])
       if (disposed) return
+      mark('assets')
 
       // ---- 国界线数据 ----
       //
@@ -403,6 +437,7 @@ export default function Map3DView() {  const mountRef = useRef<HTMLDivElement>(n
       // 与 2D 的 MapView 共用同一个 Promise，不会下载两趟。
       const bordersGeojson = await fetchBordersGeojson()
       if (disposed) return
+      mark('borders')
 
       // 这俩是 **let**：窗口 resize 后帧循环里的屏幕投影要用新尺寸
       // （标签层、漂流物层都靠它）。原来是 const，resize 只改了 renderer
@@ -477,6 +512,7 @@ export default function Map3DView() {  const mountRef = useRef<HTMLDivElement>(n
         pmrem.dispose()
       }
 
+      mark('pre-sea')
       // ---- 海面 ----
       const seaGeo = new THREE.PlaneGeometry(MAP_WORLD_SIZE, MAP_WORLD_SIZE)
       seaGeo.rotateX(-Math.PI / 2)
@@ -582,7 +618,7 @@ export default function Map3DView() {  const mountRef = useRef<HTMLDivElement>(n
          * 内沿往里多盖 0.3 单位（OUTER_OVERLAP）。
          *
          * 【为什么不能正好贴着海图本体的边】实测那道 2px 暗线不是缝隙，
-         * 换洋红验过：它属于**海面本体**——painted-sea.png 最外一行本身是深色
+         * 换洋红验过：它属于**海面本体**——painted-sea.webp 最外一行本身是深色
          * （ClampToEdge 采样到贴图边框），于是海图四边各有一圈暗边。
          * 方环多盖一点，把海面那圈暗边压在下面，交界就落在贴图内部正常的区域。
          * 环比海面高 0.002，重叠区由环胜出；因为两者颜色已校准到相差 ≤2 级，
@@ -816,6 +852,7 @@ export default function Map3DView() {  const mountRef = useRef<HTMLDivElement>(n
       }
       setSeaColor(SEA_BASE_R, SEA_BASE_G, SEA_BASE_B)
 
+      mark('sea')
       // ---- 陆地板块 ----
       /*
        * ---- 极地冰盖：陆地贴图要能被"重画" ----
@@ -883,8 +920,8 @@ export default function Map3DView() {  const mountRef = useRef<HTMLDivElement>(n
        * 用 normalMap 槽位而不是再塞 bumpMap：bumpMap 已经被纸纹颗粒占着
        * （repeat 22×，近景 1:1 像素），换掉就是拿颗粒换地形。两张各管一头。
        */
-      if (reliefTex) {
-        lidMat.normalMap = reliefTex
+      const applyRelief = (tex: THREE.Texture) => {
+        lidMat.normalMap = tex
         /*
          * 0.6 而不是 1。
          *
@@ -899,6 +936,8 @@ export default function Map3DView() {  const mountRef = useRef<HTMLDivElement>(n
          * 平原本来就没有梯度，压这一档对它们没有任何影响。
          */
         lidMat.normalScale.set(0.6, 0.6)
+        // 换贴图必须重编着色器（normalMap 从无到有会改 USE_NORMALMAP 宏）
+        lidMat.needsUpdate = true
         /*
          * **不放进 disposables**：这张图是 `loadReliefNormalMap` 按 url 缓存的，
          * 2D/3D 来回切视图时会复用同一个 THREE.Texture。
@@ -908,6 +947,21 @@ export default function Map3DView() {  const mountRef = useRef<HTMLDivElement>(n
          */
         lidMat.userData.reliefMounted = true
       }
+      /*
+       * 法线什么时候到就什么时候贴。
+       *
+       * 【为什么不 await 它】见上面 `reliefSeq` 那段：它是首帧关键路径上
+       * 最贵、也最不必要的一项（慢 4G 385KB 约 1.9 秒）。这里挂在材质建好
+       * **之后**，所以哪怕它在建场景时就已 resolve，回调也一定晚于 lidMat 存在。
+       *
+       * 贴上去会让材质重编一次（一个 program，几十毫秒，不会冻屏），
+       * 玩家看到的是"陆地先平、后长出山脊"。
+       */
+      void reliefSeq.then((tex) => {
+        if (disposed || !tex) return
+        mark('relief')
+        applyRelief(tex)
+      })
       /*
        * 陆地的高频细节：bumpMap（不是自绘着色器）。
        *
@@ -1265,6 +1319,7 @@ export default function Map3DView() {  const mountRef = useRef<HTMLDivElement>(n
         disposables.push(cloudGeo, cloudMat, cloudTex)
       }
 
+      mark('land')
       // ---- 微缩港口 ----
       const portKit = createPortModelKit()
       const shipKit = createShipModelKit('player')
@@ -1464,6 +1519,7 @@ export default function Map3DView() {  const mountRef = useRef<HTMLDivElement>(n
       scene.add(currentPortRing)
       disposables.push(currentPortRing.geometry, currentPortRing.material)
 
+      mark('ports')
       // ---- 区域名（海名 + 洲名）----
       //
       // 【为什么 3D 也要有】
@@ -1683,6 +1739,7 @@ export default function Map3DView() {  const mountRef = useRef<HTMLDivElement>(n
         arrows.instanceMatrix.needsUpdate = true
       }
 
+      mark('actors')
       // ---- 叠加图层：洋流 / 海盗区 / 风带 ----
       //
       // 【为什么 3D 也要有这三个图层】
@@ -1754,6 +1811,7 @@ export default function Map3DView() {  const mountRef = useRef<HTMLDivElement>(n
       collectDimmed(layers.phenomena.group)
       collectDimmed(borders?.lines)
 
+      mark('layers')
       // ---- 光照 ----
       const key = new THREE.DirectionalLight(0xffe4b8, LIGHT_KEY)
       key.position.set(-9, 6, 6)
@@ -2049,7 +2107,7 @@ export default function Map3DView() {  const mountRef = useRef<HTMLDivElement>(n
        *
        * 【为什么 3D 必须单独做这件事】
        * 2D 的天气表现是换贴图（storm 时用 sea-tile-storm.png），而 3D 用的是
-       * 另一张手绘全球贴图 painted-sea.png，没有 storm 版本 —— 于是切到 3D
+       * 另一张手绘全球贴图 painted-sea.webp，没有 storm 版本 —— 于是切到 3D
        * 风暴就"消失"了，玩家看不出天气变了。而天气直接影响航速（sailMul
        * 0.55~1.0）与事件率（1.8 倍），不是装饰。
        * 没有第二张贴图，就用调色表达同一件事。
@@ -2420,7 +2478,7 @@ export default function Map3DView() {  const mountRef = useRef<HTMLDivElement>(n
 
         // ---- 天气：调海面的明度与粗糙度 ----
         //
-        // 2D 是换贴图（storm → sea-tile-storm.png），3D 用的 painted-sea.png
+        // 2D 是换贴图（storm → sea-tile-storm.png），3D 用的 painted-sea.webp
         // 没有 storm 版本，所以只能调色。但不能不做：天气影响航速
         // （sailMul 0.55~1.0）与事件率（1.8 倍），玩家需要一眼看出"现在天气差"。
         //
@@ -2898,6 +2956,15 @@ export default function Map3DView() {  const mountRef = useRef<HTMLDivElement>(n
         if (firstFramePending) {
           firstFramePending = false
           setPhase('ready')
+          /*
+           * 打点放在 setPhase 之后：源码守卫盯着「ready 紧跟在 post.render 后面」，
+           * 中间塞太多东西会把那条判据撑破（200 字符窗口）。
+           * program 数量决定编译成本（首次上甲板 98 个就是那么来的），
+           * 记到 window 上，探针顺手读，不用猜。
+           */
+          mark('firstframe')
+          ;(window as unknown as { __3dPrograms?: number }).__3dPrograms =
+            renderer.info.programs?.length ?? 0
         }
       }
 
@@ -2914,6 +2981,7 @@ export default function Map3DView() {  const mountRef = useRef<HTMLDivElement>(n
        * 没有扩展就同步编译一次（同样在加载层后面）。6 秒兜底，防止驱动异常时
        * 玩家被一张"装配中"的图卡住。
        */
+      mark('built')
       let started = false
       const startLoop = () => {
         if (started || disposed) return
@@ -2925,7 +2993,7 @@ export default function Map3DView() {  const mountRef = useRef<HTMLDivElement>(n
         void renderer
           .compileAsync(scene, camera)
           .catch(() => { /* 链接失败由首帧报错，这里不吞别的 */ })
-          .then(() => { window.clearTimeout(guard); startLoop() })
+          .then(() => { window.clearTimeout(guard); mark('compiled'); startLoop() })
       } else {
         startLoop()
       }
