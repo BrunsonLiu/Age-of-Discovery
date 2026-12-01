@@ -18358,5 +18358,27 @@ console.log('== 帧率撑不住时，画质预设是最后一道闸 ==')
   assert(existsSync(join(process.cwd(), 'assets-src', 'elev-map.png')), '高程源图应在 assets-src/elev-map.png')
 }
 
+/*
+ * 存档导出文件名：日期必须用**本地时间**。
+ *
+ * 【为什么单拎一条】原来是 `new Date().toISOString().slice(0,10)` —— UTC。
+ * 东八区 00:00~07:59 导出的文件名会写成"昨天"（实测凌晨 02:52 导出得到
+ * 12-01，而本机是 12-02），玩家按文件名找存档会以为拿错了文件。
+ * 判据两条：① 行为——本地凌晨的日期就是本地那一天；② 源码——downloadSave
+ * 里不许再出现 toISOString().slice 这种 UTC 取日期的写法。
+ */
+{
+  const { saveFileName } = await import('../src/utils/saveFile')
+  const localMidnight = new Date(2026, 11, 2, 0, 30, 0)
+  assert(saveFileName(9, localMidnight) === '航海日志-第9天-2026-12-02.json',
+    `导出文件名用本地日期（拿到 ${saveFileName(9, localMidnight)}）`)
+  const newYear = new Date(2027, 0, 1, 0, 5, 0)
+  assert(saveFileName(3, newYear) === '航海日志-第3天-2027-01-01.json',
+    `导出文件名跨年用本地年（拿到 ${saveFileName(3, newYear)}）`)
+  const saveSrcLocal = readFileSync(join(process.cwd(), 'src', 'utils', 'saveFile.ts'), 'utf8')
+  assert(!/toISOString\(\)\.slice\(0, 10\)/.test(saveSrcLocal),
+    '导出文件名不再用 toISOString() 取日期（UTC 会把凌晨写成昨天）')
+}
+
 console.log(`\n最终结果：${passed} 通过 / ${failed} 失败`)
 if (failed > 0) process.exit(1)

@@ -153,18 +153,29 @@ export function readSaveText(): string | null {
 }
 
 /** 导出：原样下载 persist 写下的那串 JSON */
+/**
+ * 导出文件名。
+ *
+ * 【日期的时区】用**本地日期**，不是 toISOString()。toISOString 是 UTC：
+ * 东八区 00:00~07:59 导出时文件名会写成"昨天"，玩家按文件名找存档会以为拿错了。
+ * `now` 可注入，单测用固定日期守住这条。
+ */
+export function saveFileName(day: number, now: Date = new Date()): string {
+  const stamp = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+  return `航海日志-第${day}天-${stamp}.json`
+}
+
 export function downloadSave(): boolean {
   const text = readSaveText()
   if (!text) return false
   const parsed = parseSaveText(text)
   const fleet = parsed.ok ? (parsed.value.state.fleet as Record<string, unknown> | undefined) : undefined
   const day = typeof fleet?.day === 'number' ? fleet.day : 0
-  const stamp = new Date().toISOString().slice(0, 10)
   const blob = new Blob([text], { type: 'application/json;charset=utf-8' })
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
-  a.download = `航海日志-第${day}天-${stamp}.json`
+  a.download = saveFileName(day)
   document.body.appendChild(a)
   a.click()
   a.remove()

@@ -377,7 +377,12 @@ export default function HelpPanel() {
   // 不是通读手册：默认只给目录，点哪节开哪节，一次只开一节。
   // 内容一条不删，只是「此刻不看的先不摆出来」。
   const [openSection, setOpenSection] = useState<string | null>(null)
-  const [saveMsg, setSaveMsg] = useState('')
+  /*
+   * 存档提示带语气：成功/说明用金色，失败用 danger 色 + role=alert。
+   * 原来两者都是一行 gold-300 小字——"已导出"和"这不是存档文件"长得一样，
+   * 玩家很可能以为导入成功了。
+   */
+  const [saveMsg, setSaveMsg] = useState<{ text: string; tone: 'info' | 'error' } | null>(null)
   /** 两阶段导入：先读文件给玩家看清是哪一天的存档，再让他确认覆盖 */
   const [pendingImport, setPendingImport] = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
@@ -390,20 +395,20 @@ export default function HelpPanel() {
     const parsed = parseSaveText(text)
     if (parsed.ok === false) {
       setPendingImport(null)
-      setSaveMsg(parsed.error)
+      setSaveMsg({ text: parsed.error, tone: 'error' })
       return
     }
     const fleet = parsed.value.state.fleet as Record<string, unknown> | undefined
     const day = typeof fleet?.day === 'number' ? fleet.day : '?'
     setPendingImport(text)
-    setSaveMsg(`读到第 ${day} 天的存档。确认后会覆盖当前进度，建议先导出一份。`)
+    setSaveMsg({ text: `读到第 ${day} 天的存档。确认后会覆盖当前进度，建议先导出一份。`, tone: 'info' })
   }
 
   const doImport = () => {
     if (!pendingImport) return
     const result = applySaveText(pendingImport)
     if (result.ok === false) {
-      setSaveMsg(result.error)
+      setSaveMsg({ text: result.error, tone: 'error' })
       return
     }
     // reload 走的是 persist 的 rehydrate + migrate，和刷新页面完全同一条读档路径
@@ -578,7 +583,12 @@ export default function HelpPanel() {
             <div className="grid grid-cols-2 gap-1.5 mt-2">
               <button
                 type="button"
-                onClick={() => setSaveMsg(downloadSave() ? '已导出一份存档文件，收好它。' : '本机还没有存档可以导出。')}
+                onClick={() => {
+                  const ok = downloadSave()
+                  setSaveMsg(ok
+                    ? { text: '已导出一份存档文件，收好它。', tone: 'info' }
+                    : { text: '本机还没有存档可以导出。', tone: 'error' })
+                }}
                 className="min-h-[40px] px-1 py-2 text-[12px] font-serif text-gold-300 hover:text-gold-100 border border-gold-600/40 rounded-lg press transition-all"
                 data-testid="save-export"
               >
@@ -613,7 +623,7 @@ export default function HelpPanel() {
               <div className="mt-1.5 flex items-stretch gap-1.5">
                 <button
                   type="button"
-                  onClick={() => { setPendingImport(null); setSaveMsg('') }}
+                  onClick={() => { setPendingImport(null); setSaveMsg(null) }}
                   className="min-h-[40px] shrink-0 px-3 text-[12px] font-serif text-gold-400 hover:text-gold-200 border border-gold-700/35 rounded-lg press transition-all"
                   data-testid="save-import-cancel"
                 >
@@ -630,7 +640,12 @@ export default function HelpPanel() {
               </div>
             )}
             {saveMsg && (
-              <p className="text-gold-300 text-[12px] font-serif mt-1.5 leading-relaxed" role="status">{saveMsg}</p>
+              <p
+                className={`mt-1.5 text-[12px] font-serif leading-relaxed ${saveMsg.tone === 'error' ? 'text-danger-200' : 'text-gold-300'}`}
+                role={saveMsg.tone === 'error' ? 'alert' : 'status'}
+              >
+                {saveMsg.tone === 'error' ? '⚠ ' : ''}{saveMsg.text}
+              </p>
             )}
 
             {/* 换模式：重开一局会清掉当前进度，所以话说在前面 */}
