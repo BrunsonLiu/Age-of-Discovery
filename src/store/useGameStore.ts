@@ -23,13 +23,28 @@ let eventPoolPromise: Promise<void> | null = null
 /** 预取事件表（幂等）。空闲时调用一次；抽事件时若还没到货也会再踢一次。 */
 export function preloadEventPool(): Promise<void> {
   if (eventPoolPromise) return eventPoolPromise
-  eventPoolPromise = import('@/data/events')
+  const p = import('@/data/events')
     .then(m => { eventPool = m.events })
     .catch(err => {
-      // 拿不到就一直是空池：游戏照常能玩，只是不出随机事件
-      console.warn('事件表加载失败，本局不会有随机遭遇', err)
+      /*
+       * 【失败必须把缓存清掉，否则再也没有第二次机会】
+       *
+       * 原来 catch 里只 warn 一句，`eventPoolPromise` 仍然指着这条**已经结束**的
+       * promise —— 之后那两个调用点（`confirmDeparture` 一次的预取、以及
+       * `advanceDay` 里池子为空时的"再踢一次"）全部原样返回同一个结果，
+       * 一次真正的请求都不会再发。
+       *
+       * 造成的后果很隐蔽：地铁进隧道那一下断网，这一整局就永久没有随机事件，
+       * 而界面上没有任何异常 —— 只是"海上格外安静"。玩家不会知道自己丢了什么。
+       *
+       * 清成 null 之后，下一次推进日会重新 import（失败就再试，一天最多一次），
+       * 网络恢复后事件表自己就回来了。
+       */
+      eventPoolPromise = null
+      console.warn('事件表加载失败，本局暂时不会有随机遭遇（下一次推进日会重试）', err)
     })
-  return eventPoolPromise
+  eventPoolPromise = p
+  return p
 }
 
 /** 测试与自检用：读当前池（null = 还没到货） */
@@ -3772,6 +3787,12 @@ if (
   (import.meta.env?.DEV || import.meta.env?.VITE_PROBE === '1')
 ) {
   ;(window as unknown as { __gameStore: typeof useGameStore }).__gameStore = useGameStore
+  /*
+   * 事件池也挂出来：它是懒加载的，"加载失败后能不能重试"只能从外面观测
+   * （`test/e2e/event-pool-retry.mjs` 把那条请求打掉再放开）。
+   * 与 store 同一个闸门，生产构建一并 tree-shake 掉。
+   */
+  ;(window as unknown as { __eventPool: typeof __eventPool }).__eventPool = __eventPool
 }
 
 /*

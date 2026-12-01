@@ -36,7 +36,7 @@ export const traits: Trait[] = [
     name: '铁壁舰长',
     title: '风浪炼出来的硬骨头',
     desc: '船匠们说你的船"格外经撞"。其实你只是比别人更清楚哪一块船板能多挨一炮。',
-    effect: '事件中船只耐久损失降低 15%',
+    effect: '事件中船只耐久损失降低 15%（整数结算，小数舍去）',
     icon: '🛡️',
   },
   {
@@ -44,7 +44,7 @@ export const traits: Trait[] = [
     name: '魅力领袖',
     title: '甲板上的太阳',
     desc: '你记得每个水手的名字和家乡。叛乱前夕，总有人愿意为你再撑一个航次。',
-    effect: '事件中士气增益提升 25%',
+    effect: '事件中士气增益提升 25%（整数结算，四舍五入）',
     icon: '✨',
   },
   {
@@ -60,7 +60,7 @@ export const traits: Trait[] = [
     name: '随船医生',
     title: '柳叶刀与柑橘',
     desc: '你在医学院读过三年，登船时带了一箱柠檬和一本翻烂的《航海医学》。',
-    effect: '事件中船员损失降低 25%',
+    effect: '事件中船员损失降低 25%（整数结算，小数舍去）',
     icon: '⚕️',
   },
 ]
@@ -125,16 +125,35 @@ export interface RawOutcome {
   crewChange: number
 }
 
+/*
+ * 【"降低 15%"在整数世界里是什么】
+ *
+ * 三处修正原来都用 `Math.round`，于是小额损失上**承诺落空**：
+ *   · 船员损 -1（事件表里 79 条损失中有 26 条是 -1，占 1/3）：
+ *     round(-1 × 0.75) = round(-0.75) = **-1** —— "随船医生"在三分之一的场合
+ *     一点用都没有；
+ *   · 船员损 -2：round(-1.5) = -1（少了 50%，比承诺的 25% 多一倍）；
+ *   · 耐久损 -3：round(-2.55) = -3（完全无效）。
+ *
+ * 换成"小数舍去"（对损失 = 向上取整到 0），-1 的船员损失变成 0 人，
+ * 承诺开始兑现；同时文案里如实写出"整数结算，小数舍去"，
+ * 玩家自己就能核对 —— 屏幕上的数必须等于实际发生的数。
+ *
+ * 士气是**增益**，舍去会变成"少给"，所以仍用四舍五入（文案写"四舍五入"）。
+ */
+const reduceLoss = (v: number, keep: number): number =>
+  (v < 0 ? -Math.floor(Math.abs(v) * keep) : v)
+
 export function applyTraitToOutcome<T extends RawOutcome>(outcome: T, trait: string | null | undefined): T {
   const next = { ...outcome }
   if (trait === 'bulwark' && next.durabilityChange < 0) {
-    next.durabilityChange = Math.round(next.durabilityChange * 0.85)
+    next.durabilityChange = reduceLoss(next.durabilityChange, 0.85)
   }
   if (trait === 'leader' && next.moraleChange > 0) {
     next.moraleChange = Math.round(next.moraleChange * 1.25)
   }
   if (trait === 'surgeon' && next.crewChange < 0) {
-    next.crewChange = Math.round(next.crewChange * 0.75)
+    next.crewChange = reduceLoss(next.crewChange, 0.75)
   }
   return next
 }

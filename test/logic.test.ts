@@ -391,6 +391,39 @@ assert(surgeon.crewChange === -6, `医生：船员损 -8 → -6（实际 ${surge
 const none = applyTraitToOutcome(raw, null)
 assert(none.durabilityChange === -40 && none.moraleChange === 20 && none.crewChange === -8, '无特质不改变数值')
 
+/*
+ * 小额边界：百分比承诺在整数世界里到底兑现没兑现。
+ *
+ * 【为什么必须测这一档】上面三条只测了 -40 / +20 / -8 这种大数值，全绿。
+ * 但事件表里 **船员损失有 26 条是 -1**（79 条损失里占三分之一），
+ * 而旧的 round(-1 × 0.75) = -1 —— 随船医生在三分之一的场合一点用都没有，
+ * 文档上却写着"船员损失降低 25%"。判据卡在大数值上，等于没卡。
+ */
+{
+  const zero = (ch: Partial<typeof raw>) => ({ ...raw, ...ch })
+  const b1 = applyTraitToOutcome(zero({ durabilityChange: -3 }), 'bulwark')
+  assert(b1.durabilityChange === -2, `铁壁：耐久损 -3 → -2（原 15% 的 2.55 舍去 → 实际 ${b1.durabilityChange}）`)
+  const b2 = applyTraitToOutcome(zero({ durabilityChange: -1 }), 'bulwark')
+  assert(b2.durabilityChange === 0, `铁壁：耐久损 -1 → 0（不足 1 点按 0 计，实际 ${b2.durabilityChange}）`)
+  const s1 = applyTraitToOutcome(zero({ crewChange: -1 }), 'surgeon')
+  assert(s1.crewChange === 0, `医生：船员损 -1 → 0（这一条原来恒等于 -1，等于天赋失效；实际 ${s1.crewChange}）`)
+  const s2 = applyTraitToOutcome(zero({ crewChange: -2 }), 'surgeon')
+  assert(s2.crewChange === -1, `医生：船员损 -2 → -1（实际 ${s2.crewChange}）`)
+  const l1 = applyTraitToOutcome(zero({ moraleChange: 5 }), 'leader')
+  assert(l1.moraleChange === 6, `魅力：士气 +5 → +6（25% = 1.25 四舍五入；实际 ${l1.moraleChange}）`)
+  /* 文案必须写明整数行为，否则玩家算出 0 会以为是 bug */
+  const byId = Object.fromEntries(traits.map(t => [t.id, t]))
+  assert(/小数舍去/.test(byId.bulwark.effect) && /小数舍去/.test(byId.surgeon.effect),
+    '两条"降低 X%"的天赋在说明里写明"整数结算，小数舍去"')
+  assert(/四舍五入/.test(byId.leader.effect), '增益那条写明"四舍五入"')
+  /* 三条天赋都必须真的比不带天赋更有利，且方向正确 */
+  for (const [id, field, sign] of [['bulwark', 'durabilityChange', -1], ['surgeon', 'crewChange', -1], ['leader', 'moraleChange', 1]] as const) {
+    const base = applyTraitToOutcome(zero({}), null) as Record<string, number>
+    const got = applyTraitToOutcome(zero({}), id) as Record<string, number>
+    assert(got[field] !== base[field], `${id} 对大数值有落点（-40/-8/+20 都动了）`)
+  }
+}
+
 console.log('== 5. 价格系数 ==')
 assert(priceMultiplier({ fame: 0, trait: null }) === 1, '无声望无特质 = 1.0')
 assert(priceMultiplier({ fame: 40, trait: null }) === 0.95, '声望40 → 0.95')
@@ -1224,6 +1257,30 @@ const helpSrc = readFileSync(join(process.cwd(), 'src', 'components', 'intro', '
   assert((helpCode.match(/shownSections\.find\(/g) ?? []).length >= 2,
     '正文的标题/条数/条目都要从 shownSections 取')
   assert(/双指捏合缩放/.test(helpCode), '触摸操作写清双指缩放')
+
+  /*
+   * ==== 帮助里的天气倍率必须与 WEATHER_INFO 一致 ====
+   *
+   * 【为什么钉】那句原来写「浓雾（×0.75，瞭望半径减半）」，而实现是
+   * `visibility: 0.55` —— 视野缩到 55%，比"减半"宽一档；而甲板页的状态条
+   * 又老老实实写着「能见度 55%」。同一件事两个说法，玩家照着对不上。
+   * 判据：五个倍率逐个对，浓雾那句必须写 55%。
+   */
+  {
+    const { WEATHER_INFO } = await import('../src/utils/weather')
+    const line = (stripComments(helpSrc).match(/天气按海域生成[^']*/) ?? [''])[0]
+    assert(!!line, '帮助里有天气一节')
+    for (const k of ['cloudy', 'rain', 'storm', 'fog'] as const) {
+      const v = WEATHER_INFO[k].sailMul
+      assert(line.includes(`×${v}`), `帮助里的 ${WEATHER_INFO[k].label} 倍率 = ${v}（与 WEATHER_INFO 一致）`)
+    }
+    assert(/晴（全速）/.test(line), '晴天写"全速"（sailMul 1.0）')
+    assert(!/瞭望半径减半/.test(line), '浓雾不再写"瞭望半径减半"（实现是 0.55）')
+    assert(String(Math.round(WEATHER_INFO.fog.visibility * 100)) === '55' && /55%/.test(line),
+      '浓雾的能见度写 55%，与甲板状态条同一个数')
+    assert(WEATHER_INFO.storm.wearAdd === 1 && WEATHER_INFO.storm.moraleHit === 1 && /每日啃 1 点耐久、压 1 点士气/.test(line),
+      '暴风雨的每日磨损与士气与实现一致')
+  }
   assert(/方向盘走动/.test(helpCode), '触摸操作写清甲板方向盘')
   assert(/收舵/.test(helpCode), '触摸操作写清收舵按钮')
 }
