@@ -321,10 +321,18 @@ export default function IntroScreen() {
                     <Badge kind="trait" id={trait.id} fallback={trait.icon} size={44}
                       className="shrink-0 drop-shadow-[0_1px_2px_rgba(0,0,0,0.75)]" />
                     <div className="min-w-0 flex-1">
+                      {/*
+                        【名字不许被头衔挤断】320 实测「铁壁舰长」断成「铁壁舰 / 长」、
+                        「天生探险家」断成「天生探险 / 家」：名字是 flex 项，默认可收缩，
+                        而右侧头衔 ml-auto 又占走剩余宽度。名字改 shrink-0 + nowrap，
+                        头衔在剩下的宽度里换行（它本来就是"味道"，两行也不丢信息）。
+                      */}
                       <div className="flex items-baseline gap-2">
-                        <span className={`pirate-title text-lg ${selected ? 'text-gold-100' : 'text-gold-200'}`}>{trait.name}</span>
+                        <span className={`shrink-0 whitespace-nowrap pirate-title text-lg ${selected ? 'text-gold-100' : 'text-gold-200'}`}>{trait.name}</span>
                         {/* 头衔是"味道"，原来是 gold-600（实测 2.25~3.09:1，几乎读不出） */}
-                        <span className="ml-auto text-gold-300 text-xs font-serif">{trait.title}</span>
+                        {/* textWrap: balance —— 头衔两行时别把最后一个字单独甩到第二行（「罗盘指向未 / 知」） */}
+                        <span className="ml-auto min-w-0 text-right leading-tight text-gold-300 text-xs font-serif"
+                          style={{ textWrap: 'balance' } as React.CSSProperties}>{trait.title}</span>
                       </div>
                       {/*
                         效果说明是这一屏真正的决策信息（"价格优惠 5%"），所以

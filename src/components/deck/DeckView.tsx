@@ -2499,7 +2499,7 @@ export default function DeckView() {
             data-testid="deck-walk-hint"
           >
             {isTouch
-              ? (inCabin ? '右下方向盘走动 ｜ 拖动画面上看 ｜ 点桌上的海图摊开航路' : '右下方向盘走动 ｜ 拖动画面上看 ｜ 右上「回看船」')
+              ? (inCabin ? '右下方向盘走动 ｜ 拖动画面上看 ｜ 点桌上的海图摊开航路' : '右下方向盘走动 ｜ 拖动画面上看 ｜ 上方「回看船」')
               : (inCabin ? 'WASD 走动 ｜ 拖拽转头 ｜ 点桌上的海图摊开航路' : 'WASD 走动 ｜ 拖拽转头 ｜ F 回看船')}
           </div>
           {/*

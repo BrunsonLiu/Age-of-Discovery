@@ -236,6 +236,13 @@ if (toggleReady) await page.click('[data-testid="minigame-fine-print-toggle"]')
 await sleep(160)
 check((await measure('minigame-panel')).cn === mgClosed.cn, '再点一次能收起，回到同一份简短开场')
 
+/*
+ * 先把焦点从折叠按钮上移开再按 Enter。
+ * MiniGameOverlay 的规则是"不抢已聚焦按钮的 Enter/Space"（键盘可达性的硬要求），
+ * 而这一条要验的是「折叠面板不会挡住全局 Enter 开始」——不先 blur，
+ * Enter 会去按刚点过的折叠按钮，红的是断言不是实现。
+ */
+await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur())
 await page.keyboard.press('Enter')
 await sleep(500)
 check((await bodyText()).includes('指针进入绿区时按空格'),

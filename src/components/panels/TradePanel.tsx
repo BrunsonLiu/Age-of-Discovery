@@ -106,8 +106,14 @@ function BuyRow({ portId, pg, fleet, usedCapacity, totalCapacity, onBuy, recomme
         data-tone={tone}
         title={TONE_HINT[tone]}
       >
-        {tone === 'cheap' && <TrendingDown size={12} className="inline -mt-0.5 mr-1" aria-hidden="true" />}
-        {tone === 'expensive' && <TrendingUp size={12} className="inline -mt-0.5 mr-1" aria-hidden="true" />}
+        {/*
+          手机没有表头（`hidden sm:grid`），裸数字「36」读不出是单价还是总价。
+          加一个 12px 的「单价」前缀；趋势图标在 64px 的列里会把 3 位数挤出去，
+          而且涨跌已经由颜色 + title 说明，手机上省掉。
+        */}
+        <span className="sm:hidden mr-1 text-[12px] font-normal text-gold-500">单价</span>
+        {tone === 'cheap' && <TrendingDown size={12} className="hidden sm:inline -mt-0.5 mr-1" aria-hidden="true" />}
+        {tone === 'expensive' && <TrendingUp size={12} className="hidden sm:inline -mt-0.5 mr-1" aria-hidden="true" />}
         {buyPrice}
       </span>
 
@@ -196,6 +202,7 @@ function SellRow({ portId, item, onSell }: {
         className="text-right text-safe-400 text-[15px] font-serif tabular-nums"
         data-price={sellPrice}
       >
+        <span className="sm:hidden mr-1 text-[12px] font-normal text-gold-500">单价</span>
         {sellPrice}
       </span>
 
@@ -412,7 +419,13 @@ export default function TradePanel() {
                 <span className="text-gold-200 text-[18px] md:text-[21px] font-serif tabular-nums leading-none">
                   {deal.totalProfit}
                   <span className="text-gold-500 text-[12px] ml-1">
-                    金{dealDays != null ? ` / ${dealDays} 天` : ''}
+                    金
+                    {/*
+                      320 三格等分后这一格只有 ~95px，「1480 金 / 4 天」需要 ~110px，
+                      实测被截成「1480…」——把利润数字本身切了。天数在下面掮客条里
+                      写得更全（含本港/那边单价），手机上只留金额。
+                    */}
+                    {dealDays != null && <span className="hidden sm:inline"> / {dealDays} 天</span>}
                   </span>
                 </span>
               ) : (

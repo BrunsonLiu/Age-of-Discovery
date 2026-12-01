@@ -92,7 +92,15 @@ export default function TutorialOverlay() {
   const skipTutorial = useGameStore(s => s.skipTutorial)
 
   const [spot, setSpot] = useState<SpotRect | null>(null)
-  const [tipSize, setTipSize] = useState({ w: 320, h: 180 })
+  /*
+   * 初值按视口收窄：原来写死 320，在 320 宽的屏上第一帧就顶到右边缘
+   * （320 的卡片 + 20px 边距放不下），之后量到的尺寸又只量一次，
+   * 步骤文字变长时位置按"上一步的高度"算 → 实测提示框右边缘正好贴屏（right=320/390）。
+   */
+  const [tipSize, setTipSize] = useState(() => ({
+    w: Math.min(288, (typeof window === 'undefined' ? 360 : window.innerWidth) - 40),
+    h: 180,
+  }))
 
   const step: TutorialStep | undefined =
     tutorialStep !== null && tutorialStep >= 0 ? TUTORIAL_STEPS[tutorialStep] : undefined
@@ -118,11 +126,24 @@ export default function TutorialOverlay() {
     return () => window.removeEventListener('resize', onResize)
   }, [step?.target, remeasure])
 
-  // 提示框自身尺寸变化会影响避让计算，量一次存起来
+  /*
+   * 提示框自身尺寸变化会影响避让计算。
+   * 原来只在 step/spot 变化时量一次 —— 文字换行、字体加载完、步骤变长都不会重量，
+   * 位置就按旧尺寸算。改成 ResizeObserver：盒子只要变了就更新。
+   */
   useEffect(() => {
     if (!step) return
     const el = document.querySelector<HTMLElement>('[data-tut-tip]')
-    if (el) setTipSize({ w: el.offsetWidth, h: el.offsetHeight })
+    if (!el) return
+    const sync = () => {
+      const r = el.getBoundingClientRect()
+      setTipSize(prev => (Math.abs(prev.w - r.width) < 0.5 && Math.abs(prev.h - r.height) < 0.5 ? prev : { w: r.width, h: r.height }))
+    }
+    sync()
+    if (typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(sync)
+    ro.observe(el)
+    return () => ro.disconnect()
   }, [step, spot])
 
   if (!step) return null
@@ -160,14 +181,27 @@ export default function TutorialOverlay() {
         <div
           data-tut-tip
           className="parchment-bg-dark gold-border rounded-lg p-5 max-w-xs pointer-events-auto"
+          /*
+           * 【宽度必须定死，不能只给 max-width】
+           * 提示框是 `position: fixed` + 只有 left，宽度会收缩到"剩余可用宽度"；
+           * 而 left 又由量到的宽度算出 —— 宽度变了 left 变、left 变又改可用宽度，
+           * 实测会一路漂移：同一屏里 244 → 280，右边缘一直贴着屏幕。
+           * 定成 min(18rem, 100vw - 40px)：宽度与位置解耦，一次量准。
+           */
+          style={{ width: 'min(18rem, calc(100vw - 40px))' }}
         >
           <p className="font-serif text-gold-200 text-sm leading-relaxed mb-4">
             {step.text}
           </p>
           <div className="flex items-center justify-between">
+            {/*
+              触屏硬底线 32px：原来这枚只是 12px 文字（390 实测 48×16），
+              手机上点「跳过引导」得瞄准。加 min-h-32 + 横向内边距，
+              视觉仍是文字链，命中区够。
+            */}
             <button
               onClick={skipTutorial}
-              className="text-gold-600 hover:text-gold-400 text-xs font-serif transition-colors"
+              className="inline-flex min-h-[32px] items-center px-1 -ml-1 text-gold-600 hover:text-gold-400 text-xs font-serif transition-colors"
             >
               跳过引导
             </button>
