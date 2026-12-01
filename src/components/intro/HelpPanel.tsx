@@ -603,15 +603,31 @@ export default function HelpPanel() {
               onChange={onPickFile}
               data-testid="save-import-input"
             />
+            {/*
+              【破坏性确认必须有可见的退路】
+              原来选完文件只出现一个「确认覆盖当前进度并读入」——
+              改主意时只能再点一次「导入存档」（又弹文件框）或整屏关掉帮助。
+              补一枚「取消」：清掉待导入的存档，回到未选择状态。
+            */}
             {pendingImport && (
-              <button
-                type="button"
-                onClick={doImport}
-                className="w-full min-h-[40px] mt-1.5 py-2 text-[12px] font-serif text-danger-300 hover:text-danger-200 border border-danger-500/45 rounded-lg press transition-all"
-                data-testid="save-import-confirm"
-              >
-                确认覆盖当前进度并读入
-              </button>
+              <div className="mt-1.5 flex items-stretch gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => { setPendingImport(null); setSaveMsg('') }}
+                  className="min-h-[40px] shrink-0 px-3 text-[12px] font-serif text-gold-400 hover:text-gold-200 border border-gold-700/35 rounded-lg press transition-all"
+                  data-testid="save-import-cancel"
+                >
+                  取消
+                </button>
+                <button
+                  type="button"
+                  onClick={doImport}
+                  className="min-h-[40px] min-w-0 flex-1 px-2 py-2 text-[12px] font-serif leading-tight text-danger-300 hover:text-danger-200 border border-danger-500/45 rounded-lg press transition-all"
+                  data-testid="save-import-confirm"
+                >
+                  确认覆盖当前进度并读入
+                </button>
+              </div>
             )}
             {saveMsg && (
               <p className="text-gold-300 text-[12px] font-serif mt-1.5 leading-relaxed" role="status">{saveMsg}</p>

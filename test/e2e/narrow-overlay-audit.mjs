@@ -183,6 +183,29 @@ for (const vp of [
   })
   check(services.total >= 5 && services.off.length === 0,
     `港口服务按钮在首屏内（${services.total} 个，屏外：${services.off.join('、') || '无'}）`)
+
+  /*
+   * 招募区的价格牌：320 实测「阿尔芒少爷·见习航海士」把雇佣按钮挤到 60px，
+   * 「400 金」断成「400 / 金」——价格读成两个数。按钮现在 shrink-0 + nowrap，
+   * 这里滚到底逐个量高度：折行的按钮一定高于 44px。
+   */
+  await page.evaluate(() => {
+    const root = document.querySelector('[data-testid="port-panel"]')
+    const sc = [...root.querySelectorAll('*')].find(e => e.scrollHeight > e.clientHeight + 40 && /auto|scroll/.test(getComputedStyle(e).overflowY))
+    if (sc) sc.scrollTop = sc.scrollHeight
+  })
+  await sleep(400)
+  const prices = await page.evaluate(() => {
+    const root = document.querySelector('[data-testid="port-panel"]')
+    return [...root.querySelectorAll('button')]
+      .filter(b => /^\d+ 金$/.test((b.textContent || '').trim()))
+      .map(b => {
+        const r = b.getBoundingClientRect()
+        return { t: (b.textContent || '').trim(), h: Math.round(r.height) }
+      })
+  })
+  check(prices.length > 0 && prices.every(p => p.h <= 44),
+    `招募价格牌不折行（${prices.length} 个，最高 ${prices.length ? Math.max(...prices.map(p => p.h)) : 0}px ≤ 44px）`)
   await clickTestId('port-panel-close')
   await sleep(250)
 

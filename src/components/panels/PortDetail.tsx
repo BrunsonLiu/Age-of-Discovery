@@ -767,6 +767,11 @@ export default function PortDetail() {
                             <o.icon size={11} className="inline -mt-0.5 mr-1" aria-hidden="true" />
                             {o.name} <span className="text-gold-400">· {o.title}</span>
                           </span>
+                          {/*
+                            320 实测：名字长时雇佣按钮被压到 60px，「400 金」断成
+                            「400 / 金」——价格牌读成两个数。价格不折，
+                            让名字换行（名字本来就有「· 头衔」两段，可读）。
+                          */}
                           {hired ? (
                             <span className="text-safe-400 text-[13px] font-serif">已在编</span>
                           ) : (
@@ -775,6 +780,7 @@ export default function PortDetail() {
                               disabled={fleet.gold < o.hireCost}
                               disabledReason="金币不足"
                               variant="secondary"
+                              className="shrink-0 whitespace-nowrap"
                             >
                               {o.hireCost} 金
                             </ActionButton>
@@ -824,6 +830,7 @@ export default function PortDetail() {
                             <c.icon size={11} className="inline -mt-0.5 mr-1" aria-hidden="true" />
                             {c.name} <span className="text-gold-400">· {c.title}</span>
                           </span>
+                          {/* 同军官行：价格不折，名字可换行 */}
                           {hired ? (
                             <span className="text-safe-400 text-[13px] font-serif">已在船</span>
                           ) : (
@@ -832,6 +839,7 @@ export default function PortDetail() {
                               disabled={fleet.gold < c.hireCost}
                               disabledReason="金币不足"
                               variant="secondary"
+                              className="shrink-0 whitespace-nowrap"
                             >
                               {c.hireCost} 金
                             </ActionButton>

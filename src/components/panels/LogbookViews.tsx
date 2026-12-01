@@ -320,12 +320,12 @@ function SectionTitle({ children, right, className = '!mt-7' }: {
  * 图鉴的全部意义是"同一批格子，点亮了哪些"，格子必须等大。
  * 手机上 3 列（246 在 390 屏里太窄，读不出港名），桌面 4 列。
  *
- * 【320 及以下必须 2 列】三列在 320 下每格只有 ~88px：
- * 「⚓ 塞维利亚 欧洲」要 ~101px，港名被压成「塞…」——
- * 已点亮的那一格反而读不出是哪座港（实测 48>28 的裁切）。
- * 2 列时每格 ~140px，港名与地区都完整；360 以上再回到 3 列。
+ * 【420 以下必须 2 列】三列时每格 390 下只有 ~112px：
+ * 「⚓ 韦拉克鲁斯 欧洲」要 ~113px，港名被压到 40px（实测 60>40）——
+ * 已点亮的那一格反而读不出是哪座港。320 的 88px 更糟（48>28）。
+ * 2 列时每格 ~140~172px，港名与地区都完整；420 以上再回到 3 列。
  */
-const ATLAS_GRID = 'grid grid-cols-2 min-[360px]:grid-cols-3 xl:grid-cols-4 gap-1.5'
+const ATLAS_GRID = 'grid grid-cols-2 min-[420px]:grid-cols-3 xl:grid-cols-4 gap-1.5'
 
 export function AtlasView() {
   const discoveredPorts = useGameStore(s => s.discoveredPorts)

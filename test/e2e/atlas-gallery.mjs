@@ -69,7 +69,16 @@ const openAtlas = async (page) => {
     window.__gameStore.setState({ showHelp: false, activePanel: null })
     window.__mapStore.getState().openLogbook('atlas')
   })
-  await sleep(1100)
+  /*
+   * 不要用固定 1100ms 赌册子挂上：1024 那条用例是新开的 page，
+   * dev 下首次要现编 logbook chunk，慢一点就量到一个不存在的卡片
+   * （实测偶发「港口卡宽 undefinedpx」）。等真条件即可。
+   */
+  await page.waitForFunction(
+    () => !!document.querySelector('[data-testid="logbook-page-atlas"]'),
+    { timeout: 10000 },
+  ).catch(() => {})
+  await sleep(250)
 }
 
 /* ───────────── 一、只靠过 3 个港 ───────────── */
