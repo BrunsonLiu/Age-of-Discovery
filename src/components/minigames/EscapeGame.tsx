@@ -125,6 +125,7 @@ export default function EscapeGame({ modifiers, onDone }: {
           }
           return (
             <button
+              tabIndex={-1}
               key={dir}
               type="button"
               data-testid={`escape-dir-${dir}`}

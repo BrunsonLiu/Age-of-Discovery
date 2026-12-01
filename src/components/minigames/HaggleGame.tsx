@@ -28,6 +28,17 @@ import { useFxStore as useFx } from '@/store/useFxStore'
  *
  * 视觉：一条价格标尺，滑块标出当前报价，底线标出对方的心理底价。
  */
+
+/*
+ * 【为什么界面上的数字不带"金"】
+ * 标尺上的 60 / 118 / 130 是**这一单谈到哪儿了**的刻度，不是到手的钱：
+ * 最终只折算成 0~1 的操作评分，由它去拨动事件结局的概率
+ * （「西班牙珍宝船队·尝试贸易」那个事件无论谈成什么价，结算都是 +30 金，
+ *  谈崩才是 -30 —— 与 124 还是 118 没有对应关系）。
+ * 原来界面写「当前报价 124 金」「成交：124 金」，玩家会以为自己在谈这单的真金白银，
+ * 结算完对不上 —— 屏幕数字必须等于实际变化，这条在这个项目里没有例外。
+ */
+
 export default function HaggleGame({ modifiers, onDone }: {
   modifiers: MiniGameModifiers
   onDone: (score: number) => void
@@ -87,12 +98,17 @@ export default function HaggleGame({ modifiers, onDone }: {
         const fr = Math.max(0, Math.min(1, (s.floor - HAGGLE_FLOOR) / span))
         floorRef.current.style.left = `${fr * 100}%`
       }
-      if (roundRef.current) roundRef.current.textContent = `${Math.min(HAGGLE_ROUNDS, s.round)}/${HAGGLE_ROUNDS}`
+      /*
+       * 【2026-12-01 实测到的一处重复】外层 JSX 已经写了「第 <span ref>/{HAGGLE_ROUNDS} 轮」，
+       * 这里又拼了一遍 `/${HAGGLE_ROUNDS}` —— 屏幕上读作「第 0/8/8 轮」。
+       * ref 只负责当前第几轮（s.round 从 0 起，所以 +1），分母归外层。
+       */
+      if (roundRef.current) roundRef.current.textContent = String(Math.min(HAGGLE_ROUNDS, s.round + 1))
     },
   })
 
   function act(s: HaggleState, action: HaggleAction) {
-    const { broke, closed } = haggleAction(s, action, Math.random)
+    const { broke, closed } = haggleAction(s, action, Math.random, modifiers)
     setPrice(s.broken ? 0 : (closed ? s.finalPrice : s.price))
     if (broke) {
       setBroken(true)
@@ -101,7 +117,7 @@ export default function HaggleGame({ modifiers, onDone }: {
       return
     }
     if (closed) {
-      setHint(`成交：${s.finalPrice} 金`)
+      setHint(`成交：价码 ${s.finalPrice}，这一步谈得漂亮`)
       useFx.getState().cue('milestone')
       return
     }
@@ -118,7 +134,7 @@ export default function HaggleGame({ modifiers, onDone }: {
         setHint('对方拂袖而去——这笔生意黄了')
         useFx.getState().cue('impact')
       } else {
-        setHint(`对方压价到 ${st.price} 金`)
+        setHint(`对方压价到 ${st.price}`)
       }
     }, 450)
   }
@@ -128,7 +144,7 @@ export default function HaggleGame({ modifiers, onDone }: {
       {/* 价格标尺 */}
       <div>
         <div className="flex items-center justify-between text-xs font-serif text-gold-600 mb-2">
-          <span>价格标尺</span>
+          <span>价码标尺（刻度，不是金币）</span>
           <span>第 <span ref={roundRef}>1</span>/{HAGGLE_ROUNDS} 轮</span>
         </div>
         <div className="relative h-10 rounded-lg border border-gold-700/30 bg-ocean-800/60 overflow-hidden">
@@ -159,18 +175,17 @@ export default function HaggleGame({ modifiers, onDone }: {
           />
         </div>
         <div className="flex justify-between text-xs font-serif text-gold-600 mt-1">
-          <span className="text-danger-300">底线 {HAGGLE_FLOOR}</span>
+          <span className="text-danger-300">他肯卖的最低 {HAGGLE_FLOOR}</span>
           <span className="text-gold-500">危险线 {HAGGLE_DANGER_LINE}</span>
-          <span>上限 {HAGGLE_CEILING}</span>
+          <span>他能接受的最高 {HAGGLE_CEILING}</span>
         </div>
       </div>
 
       {/* 当前报价 */}
       <div className="text-center rounded-lg border border-gold-700/30 bg-ocean-800/40 py-3">
-        <p className="text-xs font-serif text-gold-600">当前报价</p>
+        <p className="text-xs font-serif text-gold-600">当前价码</p>
         <p className="text-3xl font-serif text-gold-200">
           {broken ? '谈崩' : `${price}`}
-          {!broken && <span className="text-sm text-gold-500 ml-1">金</span>}
         </p>
         <p className="text-xs font-serif text-gold-600 mt-0.5">
           开价 {HAGGLE_START_PRICE} · 对方上限 {HAGGLE_CEILING} · 每加一次 +{HAGGLE_RAISE_STEP}
@@ -182,6 +197,7 @@ export default function HaggleGame({ modifiers, onDone }: {
       {/* 三个动作 */}
       <div className="grid grid-cols-3 gap-2">
         <button
+          tabIndex={-1}
           onClick={() => { const s = stateRef.current; if (s && !s.finished) act(s, 'raise') }}
           className="py-3 rounded-lg border border-gold-700/40 bg-ocean-800/60 hover:bg-gold-700/30 press transition-all"
         >
@@ -189,13 +205,15 @@ export default function HaggleGame({ modifiers, onDone }: {
           <div className="text-xs font-serif text-gold-500 mt-0.5">+{HAGGLE_RAISE_STEP}</div>
         </button>
         <button
+          tabIndex={-1}
           onClick={() => { const s = stateRef.current; if (s && !s.finished) act(s, 'concede') }}
           className="py-3 rounded-lg border border-gold-700/40 bg-ocean-800/60 hover:bg-gold-700/30 press transition-all"
         >
           <div className="text-base text-gold-200">成交 ↓</div>
-          <div className="text-xs font-serif text-gold-500 mt-0.5">按现价落袋</div>
+          <div className="text-xs font-serif text-gold-500 mt-0.5">按这个价成交</div>
         </button>
         <button
+          tabIndex={-1}
           onClick={() => { const s = stateRef.current; if (s && !s.finished) act(s, 'accept') }}
           className="py-3 rounded-lg border border-gold-700/40 bg-ocean-800/60 hover:bg-gold-700/30 press transition-all"
         >

@@ -21,9 +21,16 @@ import { useFxStore as useFx } from '@/store/useFxStore'
  * 赌博：押注对赌。
  *
  * 庄家摇一个点数，但只报出一个含而不露的区间。
- * 玩家选「押大」「押小」「不押」——或者见好就收，拿钱走人。
+ * 玩家选「押大」「押小」「不押」——或者见好就收，把筹码收进兜里。
  *
- * 视觉：中间是庄家的区间牌，下方是你的赌本，右侧三个下注按钮。
+ * 【为什么写"筹码"而不是"金币"】这一局的钱**不进玩家钱袋**：
+ * bankroll 只在 0..100 之间记分，最终折成 0~1 的操作评分，
+ * 由它去拨动事件结局的概率（庄家狂欢那个事件结算的是士气，一分钱不给）。
+ * 原来界面上写「赌本 / 盈亏 +20 / 带着 120 走人」，玩家以为自己的金币在动，
+ * 结算完发现金币没变 —— 屏幕数字和实际变化对不上，是这个项目最不能容忍的一种。
+ * 改成"甲板上的彩头"，单位不再是金，界面就与机制一致了。
+ *
+ * 视觉：中间是庄家的区间牌，下方是彩头数，右侧三个下注按钮。
  */
 export default function GambleGame({ modifiers, onDone }: {
   modifiers: MiniGameModifiers
@@ -71,7 +78,7 @@ export default function GambleGame({ modifiers, onDone }: {
         if (key === ' ' || key === 'Enter') {
           // 收手：保住当前赌本
           cashOutGamble(s)
-          setHint('见好就收，落袋为安')
+          setHint('见好就收，把彩头洗了牌（这一局不进钱袋）')
           setBankroll(s.bankroll)
           useFx.getState().cue('task')
           return true
@@ -95,7 +102,17 @@ export default function GambleGame({ modifiers, onDone }: {
           ? `${s.dealer}`
           : `${s.low} ~ ${s.high}`
       }
-      if (dealerRef.current) dealerRef.current.textContent = s.dealer > 0 ? String(s.dealer) : '?'
+      /*
+       * 庄家的点数**开牌之后才能露**。
+       *
+       * 【2026-12-01 实测】原来这里只判 `s.dealer > 0`，而 dealGamble 一发牌
+       * 就把真实点数写进了 s.dealer —— 于是牌还没押，界面上就写着「庄家 4」，
+       * 旁边还配着「区间 2 ~ 6」。玩家直接读答案：押大押小一算就知道，
+       * 赌局彻底没有赌的成分。判据必须和 rangeRef 一样挂在 s.revealed 上。
+       */
+      if (dealerRef.current) {
+        dealerRef.current.textContent = s.revealed && s.dealer > 0 ? String(s.dealer) : '?'
+      }
       if (playerRef.current) playerRef.current.textContent = s.player > 0 ? String(s.player) : '?'
       if (pnlRef.current) {
         pnlRef.current.textContent = `${s.pnl >= 0 ? '+' : ''}${s.pnl}`
@@ -150,10 +167,10 @@ export default function GambleGame({ modifiers, onDone }: {
       {/* 赌本 */}
       <div className="flex items-center justify-between text-xs font-serif">
         <span className="text-gold-500">
-          赌本 <span className="text-gold-200 text-base">{bankroll}</span>
+          筹码 <span className="text-gold-200 text-base">{bankroll}</span> 枚
         </span>
         <span className="text-gold-500">
-          盈亏 <span ref={pnlRef} className="text-base">+0</span>
+          净胜 <span ref={pnlRef} className="text-base">+0</span>
         </span>
         <span className="text-gold-500">第 {round}/{GAMBLE_ROUNDS} 手</span>
       </div>
@@ -163,20 +180,23 @@ export default function GambleGame({ modifiers, onDone }: {
       {/* 下注按钮 */}
       <div className="grid grid-cols-3 gap-2">
         <button
+          tabIndex={-1}
           onClick={() => { const s = stateRef.current; if (s && !s.revealed) bet(s, 'high') }}
           className="py-3 rounded-lg border border-gold-700/40 bg-ocean-800/60 hover:bg-gold-700/30 press transition-all"
         >
           <div className="text-lg text-gold-200">押大 ↑</div>
-          <div className="text-xs font-serif text-gold-500 mt-0.5">赢 +{GAMBLE_STAKE}</div>
+          <div className="text-xs font-serif text-gold-500 mt-0.5">赢 {GAMBLE_STAKE} 枚</div>
         </button>
         <button
+          tabIndex={-1}
           onClick={() => { const s = stateRef.current; if (s && !s.revealed) bet(s, 'low') }}
           className="py-3 rounded-lg border border-gold-700/40 bg-ocean-800/60 hover:bg-gold-700/30 press transition-all"
         >
           <div className="text-lg text-gold-200">押小 ↓</div>
-          <div className="text-xs font-serif text-gold-500 mt-0.5">赢 +{GAMBLE_STAKE}</div>
+          <div className="text-xs font-serif text-gold-500 mt-0.5">赢 {GAMBLE_STAKE} 枚</div>
         </button>
         <button
+          tabIndex={-1}
           onClick={() => { const s = stateRef.current; if (s && !s.revealed) { skipGambleRound(s); setRevealed(true); scheduleNext(s) } }}
           className="py-3 rounded-lg border border-gold-700/40 bg-ocean-800/60 hover:bg-gold-700/30 press transition-all"
         >
@@ -186,11 +206,12 @@ export default function GambleGame({ modifiers, onDone }: {
       </div>
 
       <button
-        onClick={() => { const s = stateRef.current; if (s && !s.finished) { cashOutGamble(s); setBankroll(s.bankroll); setHint('见好就收，落袋为安') } }}
+        tabIndex={-1}
+        onClick={() => { const s = stateRef.current; if (s && !s.finished) { cashOutGamble(s); setBankroll(s.bankroll); setHint('见好就收，把彩头洗了牌（这一局不进钱袋）') } }}
         className="w-full flex items-center justify-center gap-1.5 py-2 text-xs font-serif text-gold-300 bg-ocean-800/60 hover:bg-gold-700/25 rounded-lg press transition-all"
       >
         <Coins size={12} aria-hidden="true" />
-        见好就收（空格）· 带着 {bankroll} 走人
+        见好就收（空格）· 带着 {bankroll} 枚筹码
       </button>
     </div>
   )

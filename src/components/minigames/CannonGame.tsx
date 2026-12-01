@@ -471,6 +471,7 @@ export default function CannonGame({ modifiers, onDone, enemyShip = 'navy' }: {
       {/* 操作按钮（键盘等价） */}
       <div className="grid grid-cols-2 gap-2">
         <button
+          tabIndex={-1}
           ref={fireBtnRef}
           data-testid="cannon-fire"
           onClick={doFire}
@@ -480,6 +481,7 @@ export default function CannonGame({ modifiers, onDone, enemyShip = 'navy' }: {
           开火（空格）
         </button>
         <button
+          tabIndex={-1}
           ref={braceBtnRef}
           data-testid="cannon-brace"
           onClick={doBrace}

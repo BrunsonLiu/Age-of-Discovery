@@ -43,11 +43,13 @@ export default function BoardingGame({ modifiers, onDone }: {
       onKey: (s, key) => {
         const n = Number.parseInt(key, 10)
         if (!Number.isFinite(n) || n < 1 || n > BOARDING_PLANKS) return false
+        // 判据取在调用之前（pushPlank 无论如何都会设 cooldown，见按钮那条注释）
+        const wasReady = s.cooldown <= 0
         const { repelled } = pushPlank(s, n - 1, modifiers)
         if (repelled) {
           setHint('那家伙被推回海里了')
           useFx.getState().cue('task')
-        } else if (s.cooldown <= 0) {
+        } else if (wasReady) {
           setHint('扑空了——那儿没人')
         }
         return true
@@ -91,16 +93,23 @@ export default function BoardingGame({ modifiers, onDone }: {
       <div className="grid grid-cols-3 gap-2">
         {Array.from({ length: BOARDING_PLANKS }, (_, i) => (
           <button
+            tabIndex={-1}
             key={i}
             ref={el => { plankRefs.current[i] = el }}
             onClick={() => {
               const b = stateRef.current
               if (!b) return
+              /*
+               * 【2026-12-01：和收帆同一个形状的死回执】
+               * `pushPlank` 无论推没推到人都会设 `s.cooldown`，所以
+               * `else if (b.cooldown <= 0)` 恒为假 —— "扑空了"从来没显示过。
+               */
+              const wasReady = b.cooldown <= 0
               const { repelled } = pushPlank(b, i, modifiers)
               if (repelled) {
                 setHint('被推回海里了')
                 useFx.getState().cue('task')
-              } else if (b.cooldown <= 0) {
+              } else if (wasReady) {
                 setHint('扑空了——那儿没人')
               }
             }}

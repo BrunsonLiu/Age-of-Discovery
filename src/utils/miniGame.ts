@@ -71,15 +71,62 @@ export function computeModifiers(ctx: MiniGameContext): MiniGameModifiers {
   return { windowBonus, forgiveness, edgeBonus }
 }
 
-/** 把加成翻译成给玩家看的一句话 */
-export function describeModifiers(m: MiniGameModifiers, ctx: MiniGameContext): string[] {
+/**
+ * windowBonus 在不同小游戏里作用在**不同的东西**上，所以名字也得跟着换。
+ *
+ * 【为什么不再统一叫"判定窗口"】收帆是窗口变宽没错，但接舷是推人的力度、
+ * 逃脱是预警时间、瞭望是亮灯时长、赌局是区间变窄、议价是谈崩风险降低。
+ * 一句话套七个游戏，六句是错的 —— 而且玩家会拿着这句话去核对机制。
+ */
+const WINDOW_NOUN: Record<MiniGameId, string> = {
+  storm: '判定窗口',
+  boarding: '推人的手劲',
+  escape: '预警时间',
+  lookout: '亮灯时长',
+  gamble: '区间的清晰度',
+  haggle: '加价的把握',
+  cannon: '命中窗口',
+}
+
+/**
+ * 「多容错 N 次」在这一局里到底有没有落点。
+ *
+ * 赌局没有"失误"这个概念 —— 押错就是押错，没有可以容的。所以那一局的
+ * 细则里不该出现这句（原来七个游戏共用一段说明，赌局那句是空话）。
+ */
+const FORGIVENESS_APPLIES: Record<MiniGameId, boolean> = {
+  storm: true,
+  boarding: true,
+  escape: true,
+  lookout: true,
+  gamble: false,
+  haggle: true,
+  cannon: true,
+}
+
+/**
+ * 把加成翻译成给玩家看的一句话。
+ *
+ * @param gameId 这一局是哪个小游戏 —— 决定 windowBonus 叫什么、容错有没有意义
+ */
+export function describeModifiers(
+  m: MiniGameModifiers,
+  ctx: MiniGameContext,
+  gameId?: MiniGameId,
+): string[] {
+  const noun = gameId ? WINDOW_NOUN[gameId] : '判定窗口'
+  const forgiveOk = gameId ? FORGIVENESS_APPLIES[gameId] : true
   const lines: string[] = []
-  if (ctx.officers.includes('pilot')) lines.push('领航员在船：读风更准，判定窗口 +14%')
-  if (ctx.officers.includes('quartermaster')) lines.push('大副在船：压得住场面，多容错 1 次')
+  if (ctx.officers.includes('pilot')) lines.push(`领航员在船：读风更准，${noun} +14%`)
+  if (ctx.officers.includes('quartermaster')) {
+    lines.push(forgiveOk ? '大副在船：压得住场面，多容错 1 次' : '大副在船：压得住场面（这一局没有可容的失误）')
+  }
   if (ctx.officers.includes('surgeon')) lines.push('船医在船：善后得当，表现 +5%')
-  if (ctx.hullRatio >= 0.7) lines.push('船体完好：判定窗口 +' + Math.round(ctx.hullRatio * 10) + '%')
-  if (ctx.crewRatio >= 0.6) lines.push('人手充足：判定窗口 +6%、多容错 1 次')
-  if (lines.length === 0) lines.push('没有额外的帮手：判定窗口只有基准值')
+  if (ctx.hullRatio >= 0.7) lines.push(`船体完好：${noun} +${Math.round(ctx.hullRatio * 10)}%`)
+  if (ctx.crewRatio >= 0.6) {
+    lines.push(forgiveOk ? `人手充足：${noun} +6%、多容错 1 次` : `人手充足：${noun} +6%`)
+  }
+  if (lines.length === 0) lines.push(`没有额外的帮手：${noun}只有基准值`)
   return lines
 }
 
@@ -896,7 +943,16 @@ export function dealGamble(
   s.revealed = false
   s.player = 0
 
-  const spread = Math.max(1, GAMBLE_SPREAD * (1 - modifiers.windowBonus * 1.6))
+  /*
+   * 半宽必须取整。
+   *
+   * 【2026-12-01 实测到的一个破功】原来直接算 `3 * (1 - windowBonus*1.6)`，
+   * 船况好一点 windowBonus≈0.16 时半宽 = 2.232，于是界面报出
+   * 「庄家报了区间 1 ~ 3.232」——骰子只有 1..6 六个整数点，
+   * 一个带三位小数的范围立刻把"这是运气"变成"这是没算清"。
+   * 取整同时也让加成的语义更干净：窗口越窄 = 看得越清。
+   */
+  const spread = Math.max(1, Math.floor(GAMBLE_SPREAD * (1 - modifiers.windowBonus * 1.6)))
   let lo = Math.max(1, s.dealer - spread)
   let hi = Math.min(GAMBLE_DICE, s.dealer + spread)
   // 区间必须真的"含而不露"：至少跨 2 个点，且不能把点数顶到边界
@@ -995,7 +1051,8 @@ export function gamblePerformance(s: GambleState, modifiers: MiniGameModifiers):
  * 这是四个新原型里唯一一个"没有时间压力"的——它考的是分寸感：
  * 什么时候该再顶一手、什么时候该见好就收。
  *
- * 加成体现为"更懂行情"（windowBonus 让对方底价的暗示更清楚）。
+ * 加成体现为"更懂行情"：读得准，就知道什么时候该收手 —— 加价谈崩的风险
+ * 乘以 (1 - windowBonus)。（底价/上限本来就公开显示，让它们"更清楚"是空话。）
  */
 export const HAGGLE_ROUNDS = 8
 /** 初始报价 */
@@ -1092,12 +1149,22 @@ export function advanceHaggle(
  *     · 累计加价次数 —— 反复纠缠本来就会磨掉对方的耐心
  *   对方的每轮压价（6~12）会把报价拉回危险线附近，
  *   所以只靠"绝对报价"会让风险恒定、玩家感觉不到"越贪越险"。
- *   实测：第 1 加约 12%、第 2 加约 22%、第 3 加约 32%（累计谈崩率）。
+ *   实测（基准船况、windowBonus=0）：第 1 加约 12%、第 2 加约 22%、第 3 加约 32%
+ *   （累计谈崩率）。
+ *
+ * 【2026-12-01：windowBonus 在这里原本完全没有落点】
+ * 头注释写着"加成体现为更懂行情（windowBonus 让对方底价的暗示更清楚）"，
+ * 但 `haggleAction` 的签名里连 modifiers 都没有 —— 也就是说船体完好 + 人手充足
+ * + 领航员在船（合计 +30%）对议价**一分钱作用都没有**，而结算屏照样显示
+ * 「加成修正 +16%」。屏幕上的数必须等于实际变化，这条没有例外。
+ * 现在落到谈崩风险上：读得准 = 知道什么时候该收手，风险乘以 (1 - windowBonus)。
+ * 基准船况下 windowBonus=0，上面三个实测值不受影响。
  */
 export function haggleAction(
   s: HaggleState,
   action: HaggleAction,
   rand: () => number = Math.random,
+  modifiers: MiniGameModifiers = { windowBonus: 0, forgiveness: 0, edgeBonus: 0 },
 ): { state: HaggleState; broke: boolean; closed: boolean } {
   if (s.finished) return { state: s, broke: s.broken, closed: s.closed }
 
@@ -1107,10 +1174,12 @@ export function haggleAction(
     // 越过危险线后风险陡增；每次纠缠再加一点
     const over = Math.max(0, next - HAGGLE_DANGER_LINE)
     const risk = clamp01(
-      0.05 +
-      over * 0.06 +
-      (s.raises - 1) * 0.07 +
-      rand() * 0.10,
+      (
+        0.05 +
+        over * 0.06 +
+        (s.raises - 1) * 0.07 +
+        rand() * 0.10
+      ) * (1 - modifiers.windowBonus),
     )
     if (rand() < risk) {
       s.broken = true
@@ -1340,7 +1409,16 @@ export function braceCannon(
  */
 export function cannonPerformance(s: CannonState, modifiers: MiniGameModifiers): number {
   if (s.finished === false && s.hits + s.grazes + s.misses === 0) return 0
-  const shotScore = (s.hits + s.grazes * 0.55) / CANNON_VOLLEYS
+  /*
+   * 容错在这里的落点：**允许 N 次落水按擦弹算**。
+   *
+   * 【为什么原来没有】结算屏与细则对所有小游戏都写着「大副在船：多容错 1 次」，
+   * 而炮战的评分里根本没读 modifiers.forgiveness —— 带不带大副，这一局一模一样。
+   * 炮战本来就有"落水"这一档（miss），容错放在这里最自然：
+   * 有容错的人，第一次落水不至于连底分都拿不到。
+   */
+  const forgiven = Math.min(s.misses, Math.max(0, modifiers.forgiveness))
+  const shotScore = (s.hits + s.grazes * 0.55 + forgiven * 0.55) / CANNON_VOLLEYS
   const avgDamage = s.damages.length > 0
     ? s.damages.reduce((a, b) => a + b, 0) / s.damages.length
     : 1
@@ -1425,7 +1503,7 @@ export const MINI_GAME_COPY: Record<MiniGameId, GameCopy> = {
     running: '按 1 / 2 / 3 推回去',
     done: '这一场操作结束了',
     brief: '海盗从三条跳板爬上来。哪条跳板有人，就按对应的 <span class="text-gold-200">1 / 2 / 3</span> 把他推回海里。',
-    bullets: ['共 8 波登船者，越到后面越快', '进度条见红就要爬上来——那一瞬间推他', '推空（打在不存在的跳板上）会扣分'],
+    bullets: ['共 8 波登船者，越到后面越快', '进度条见红就要爬上来——那一瞬间推他', '推空（那条跳板上正没人）会扣分'],
     start: '短兵相接（Enter）',
     tag: '接舷',
   },
@@ -1457,8 +1535,14 @@ export const MINI_GAME_COPY: Record<MiniGameId, GameCopy> = {
     intro: '庄家报了区间，押大还是押小',
     running: '押大 / 押小 / 见好就收',
     done: '这一场操作结束了',
-    brief: '庄家摇了一个点数，但只告诉你<span class="text-gold-200">大概的范围</span>。你押大还是押小——也可以不押，或者见好就收。',
-    bullets: ['共 6 手，每手押注 20 金', '押错了赔 20 金，押对了赚 20 金', '随时可以收手，带着赌本走人'],
+    /*
+     * 【为什么是"彩头"而不是"金币"】这一局的筹码**不进玩家钱袋**：
+     * 它只在 0..100 之间记分，最终折成操作评分去拨动事件结局的概率
+     * （「甲板狂欢」那条无论输赢都是 goldChange: 0，结算的是士气）。
+     * 原来 brief 写"每手押注 20 金、押错赔 20 金"，玩家会以为金币在动。
+     */
+    brief: '水手们把朗姆酒配额当彩头，庄家摇一个点数，只告诉你<span class="text-gold-200">大概的范围</span>。你押大还是押小——也可以不押，或者见好就收。',
+    bullets: ['共 6 手，每手押 20 枚筹码（彩头，不进你的钱袋）', '押错赔 20 枚，押对赚 20 枚', '随时可以收手，把筹码收回去'],
     start: '坐上赌桌（Enter）',
     tag: '对赌',
   },
@@ -1468,8 +1552,13 @@ export const MINI_GAME_COPY: Record<MiniGameId, GameCopy> = {
     intro: '价格拉锯，见好就收',
     running: '加价 / 成交 / 收手',
     done: '这一场操作结束了',
-    brief: '对方每轮压价。你决定<span class="text-gold-200">加价</span>、<span class="text-gold-200">成交</span>还是<span class="text-gold-200">收手</span>——报价越过对方的<span class="ink-bad">上限</span>，他就会拂袖而去。',
-    bullets: ['共 8 轮谈判，每轮对方压价 6~12 金', '每次加价 +12，但越过危险线风险陡增', '收手会让对方多让一步'],
+    /*
+     * 【刻度不等于金额】这把标尺量的是"这一单谈到哪儿了"，不是到手的钱：
+     * 最终只折成操作评分去拨动结局概率（「西班牙珍宝船队·尝试贸易」无论谈成
+     * 什么价，结算都是 +30 金；谈崩才是 -30）。所以界面与细则里一概不带"金"。
+     */
+    brief: '对方每轮压价。你决定<span class="text-gold-200">加价</span>、<span class="text-gold-200">成交</span>还是<span class="text-gold-200">收手</span>——价码越过他心里那道<span class="ink-bad">上限</span>，他就会拂袖而去。标尺上的数是刻度，不是你到手的钱。',
+    bullets: ['共 8 轮谈判，每轮对方压价 6~12 点', '每次加价 +12 点，但越过危险线风险陡增', '收手会让对方多让一步'],
     start: '摊开价单（Enter）',
     tag: '议价',
   },
@@ -1479,7 +1568,7 @@ export const MINI_GAME_COPY: Record<MiniGameId, GameCopy> = {
     intro: '三轮齐射，定胜负',
     running: '空格开火 · ↓ 架盾',
     done: '这一场操作结束了',
-    brief: '瞄准标在敌舰上方来回扫，扫到<span class="text-gold-200">正中间</span>时按 <span class="text-gold-200">空格</span>开火。每一轮开火之后，对方的炮弹必然砸回来——来袭标<span class="ink-bad">越过中线</span>再按 <span class="text-gold-200">↓</span> 架盾，架早了只挡掉一半。',
+    brief: '瞄准标在敌舰上方来回扫，扫到<span class="text-gold-200">正中间</span>时按 <span class="text-gold-200">空格</span>开火。每一轮开火之后，对方的炮弹必然砸回来——来袭标<span class="ink-bad">越过中线</span>再按 <span class="text-gold-200">↓</span> 架盾，架早了只挡掉三成。',
     bullets: ['一共三轮齐射，轮轮有来有回', '标尺越正，炮越狠：命中 / 擦弹 / 落水三档', '等炮弹越过中线再架盾，才算及时'],
     start: '炮弹上膛（Enter）',
     tag: '炮战',

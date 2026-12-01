@@ -1148,6 +1148,7 @@ const helpSrc = readFileSync(join(process.cwd(), 'src', 'components', 'intro', '
     ['航海志', join('src', 'components', 'logbook', 'LogbookScreen.tsx')],
     ['事件卡', join('src', 'components', 'events', 'EventCard.tsx')],
     ['出航计划', join('src', 'components', 'map', 'VoyagePlanModal.tsx')],
+    ['事件小游戏', join('src', 'components', 'events', 'MiniGameOverlay.tsx')],
   ] as const) {
     const src = readFileSync(join(process.cwd(), file), 'utf8')
     const code = stripComments(src)
@@ -4621,9 +4622,98 @@ console.log('== 47. 小游戏文案与实现常量一致 ==')
   assert(/8 波/.test(bullets('boarding')) && BOARDING_WAVES === 8, '拦跳板文案「8 波」== BOARDING_WAVES')
   assert(/8 次/.test(bullets('escape')) && ESCAPE_WAVES === 8, '逃脱文案「8 次」== ESCAPE_WAVES')
   assert(/6 手/.test(bullets('gamble')) && GAMBLE_ROUNDS === 6, '对赌文案「6 手」== GAMBLE_ROUNDS')
-  assert(/每手押注 20 金/.test(bullets('gamble')) && GAMBLE_STAKE === 20, '对赌文案「押注 20 金」== GAMBLE_STAKE')
+  assert(/每手押 20 枚筹码/.test(bullets('gamble')) && GAMBLE_STAKE === 20, '对赌文案「押 20 枚筹码」== GAMBLE_STAKE')
   assert(/8 轮谈判/.test(bullets('haggle')) && HAGGLE_ROUNDS === 8, '议价文案「8 轮谈判」== HAGGLE_ROUNDS')
+
+  /*
+   * ==== 这两个小游戏的钱不许写成"金币" ====
+   *
+   * 【为什么】赌局与议价的界面数字**不是玩家的金币**：它们只在 0..1 之间
+   * 折成操作评分，去拨动事件结局的概率。而它们各自的事件结局里，
+   * 「甲板狂欢」三条全是 goldChange: 0（结算士气），
+   * 「珍宝船队·尝试贸易」无论谈成什么价都是 +30 / 谈崩才 -30。
+   * 原来界面写「赌本 100」「赢 +20」「带着 120 走人」「当前报价 124 金」——
+   * 玩家以为自己的钱在动，结算完对不上，这正是本项目最不能容忍的一种错。
+   *
+   * 判据落在**文案里不许出现金/金币**（注释不算），并且必须明说它不进钱袋。
+   */
+  {
+    const gambleCopy = [MINI_GAME_COPY.gamble.brief, ...MINI_GAME_COPY.gamble.bullets].join(' ')
+    assert(!/金/.test(gambleCopy), `对赌文案不许承诺金币（实际：${gambleCopy.match(/.{0,12}金.{0,12}/)?.[0] ?? '无'}）`)
+    assert(/不进你的钱袋/.test(gambleCopy), '对赌文案要明说彩头不进钱袋')
+
+    const haggleCopy = [MINI_GAME_COPY.haggle.brief, ...MINI_GAME_COPY.haggle.bullets].join(' ')
+    assert(!/金/.test(haggleCopy), `议价文案不许承诺金币（实际：${haggleCopy.match(/.{0,12}金.{0,12}/)?.[0] ?? '无'}）`)
+    assert(/不是你到手的钱/.test(haggleCopy), '议价文案要明说刻度不是到手的钱')
+
+    /* 事件侧的对照：把"这两条事件其实不给钱"钉住，改数据时这条会提醒改文案 */
+    const { events } = await import('../src/data/events')
+    const festival = events.find(e => e.id === 210)!
+    const gambleChoice = festival.choices.find(c => c.miniGame === 'gamble')!
+    assert(gambleChoice.outcomes.every(o => o.goldChange === 0),
+      '「甲板狂欢」的赌局三条结局都不给金币 —— 所以界面不能写"赢 +20 金"')
+    const treasure = events.find(e => e.id === 5)!
+    const haggleChoice = treasure.choices.find(c => c.miniGame === 'haggle')!
+    const golds = haggleChoice.outcomes.map(o => o.goldChange)
+    assert(JSON.stringify(golds) === JSON.stringify([30, 0, -30]),
+      `「珍宝船队·尝试贸易」三条结局是 +30/0/-30（实际 ${golds.join('/')}）—— 与议价的 124 不是同一个数`)
+  }
+
+  /* 界面层：GambleGame / HaggleGame 里也不许出现"金"单位（注释除外） */
+  {
+    const gambleUI = stripComments(readFileSync(join(process.cwd(), 'src', 'components', 'minigames', 'GambleGame.tsx'), 'utf8'))
+    assert(!/赌本|赢 \+\{/.test(gambleUI), '对赌界面不再写「赌本」「赢 +X」')
+    assert(/筹码/.test(gambleUI), '对赌界面用「筹码」')
+    const haggleUI = stripComments(readFileSync(join(process.cwd(), 'src', 'components', 'minigames', 'HaggleGame.tsx'), 'utf8'))
+    assert(!/\} 金/.test(haggleUI), '议价界面不再把数字读成"金"')
+    assert(/价码/.test(haggleUI), '议价界面用「价码」')
+  }
   assert(/三轮齐射/.test(bullets('cannon')) && CANNON_VOLLEYS === 3, '舷炮文案「三轮齐射」== CANNON_VOLLEYS')
+
+  /*
+   * ==== 小游戏的"失败回执"不许被自己的 cooldown 挡死 ====
+   *
+   * 【2026-12-01 两个人同一个形状】收帆与拦跳板的失败提示都写成
+   *     if (命中) setHint(...) else if (s.cooldown <= 0) setHint('失败了')
+   * 而 tryReef / pushPlank 无论命中与否都会把 s.cooldown 设成冷却值 ——
+   * 所以那个 `else if` **恒为假**：玩家收早了、推空了，界面一个字都不说。
+   * 文案早就写好了，条件把它挡在门外，这种"写了但永远看不到"比没写更浪费。
+   * 判据：判据必须在调用之前取值（wasReady），源码里不许再出现那种形状。
+   */
+  {
+    for (const f of ['StormGame.tsx', 'BoardingGame.tsx']) {
+      const code = stripComments(readFileSync(join(process.cwd(), 'src', 'components', 'minigames', f), 'utf8'))
+      assert(!/else if \((?:s|b)\.cooldown <= 0\)/.test(code),
+        `${f} 的失败提示不再挂在 cooldown 上（那个条件在调用后恒为假）`)
+      assert(/const wasReady = (?:s|b)\.cooldown <= 0/.test(code),
+        `${f} 在调用之前取 wasReady 作为"这次算不算有效出手"`)
+    }
+  }
+
+  /*
+   * ==== 文案里的"挡掉多少"必须是真的挡掉多少 ====
+   *
+   * 【为什么钉这条】炮战原来写「架早了只挡掉一半」，而实现是
+   * `damage = 0.65` —— 早架盾**吃到 65% 的伤害**，只挡掉三成。
+   * 这是"画面说一半、算出来三成"的典型：方向没错（早架不如及时），
+   * 但比例是编的。这个项目的规矩是屏幕上的数要等于实际发生的数。
+   * 判据：把实现里的三个伤害档算出来，文案必须与之一致。
+   */
+  {
+    const EARLY_DAMAGE = 0.65   // 早架盾
+    const TIMELY_DAMAGE = 0.15  // 及时架盾
+    const BLOCK_EARLY = Math.round((1 - EARLY_DAMAGE) * 100)
+    const BLOCK_TIMELY = Math.round((1 - TIMELY_DAMAGE) * 100)
+    assert(BLOCK_EARLY === 35 && BLOCK_TIMELY === 85,
+      `架盾伤害 0.65/0.15 → 挡掉 ${BLOCK_EARLY}%/${BLOCK_TIMELY}%`)
+    const cannonBrief = MINI_GAME_COPY.cannon.brief
+    assert(!/挡掉一半/.test(cannonBrief), '舷炮文案不再写「挡掉一半」（实际只挡三成）')
+    assert(/挡掉三成/.test(cannonBrief), '舷炮文案写「挡掉三成」= 实现里的 0.65 伤害')
+    /* 实现侧也钉一下：早架/及时的伤害不能悄悄改 */
+    const src = readFileSync(join(process.cwd(), 'src', 'utils', 'miniGame.ts'), 'utf8')
+    assert(/s\.braceTiming === 'early' \? 0\.65 : 0\.15/.test(src),
+      '早架 0.65 / 及时 0.15 的伤害值与文案绑定（改一个必须改另一个）')
+  }
   // 庄家报的区间必须「含而不露」：跨至少 2 个点、且不越骰子边界
   {
     const mods = computeModifiers({ hullRatio: 0.5, crewRatio: 0.5, officers: [] })
@@ -4635,6 +4725,79 @@ console.log('== 47. 小游戏文案与实现常量一致 ==')
     }
     assert(ok, `庄家区间恒跨 ≥2 个点且不越界（点数 1..${GAMBLE_DICE} 全覆盖）`)
     assert(GAMBLE_SPREAD >= 1 && GAMBLE_SPREAD < GAMBLE_DICE, `区间半宽 ${GAMBLE_SPREAD} 合理`)
+
+    /*
+     * 区间必须是**整数**。
+     *
+     * 【2026-12-01 实测到的破功】半宽原来是 `3 * (1 - windowBonus*1.6)`，
+     * 船况好一点（windowBonus≈0.16）时 = 2.232，界面上直接报
+     * 「庄家报了区间 1 ~ 3.232」。骰子只有 1..6 六个整数点，一个带三位小数
+     * 的范围立刻把"这是运气"读成"这是没算清"。修法是半宽取整
+     * （取整同时让加成语义更干净：窗口越窄 = 看得越清）。
+     */
+    for (const wb of [0, 0.16, 0.35, 0.6]) {
+      const m = { windowBonus: wb, forgiveness: 0, edgeBonus: 0 }
+      for (let d = 1; d <= GAMBLE_DICE; d++) {
+        const g = createGambleState()
+        dealGamble(g, m, () => (d - 1) / GAMBLE_DICE)
+        assert(Number.isInteger(g.low) && Number.isInteger(g.high),
+          `windowBonus=${wb} 时区间是整数（实际 ${g.low} ~ ${g.high}）`)
+        assert(g.low <= d && d <= g.high, `庄家的真实点数落在报出的区间里（${g.low} ~ ${g.high} 含 ${d}）`)
+      }
+    }
+  }
+
+  /*
+   * 庄家的点数**开牌之后才能露**。
+   *
+   * 【2026-12-01 实测】原来那股 render 只判 `s.dealer > 0`，而 dealGamble
+   * 一发牌就把真实点数写进 s.dealer —— 牌还没押，界面上就写着「庄家 4」，
+   * 旁边配着「区间 2 ~ 6」。玩家直接读答案，赌局没有赌的成分。
+   */
+  {
+    const gUI = stripComments(readFileSync(join(process.cwd(), 'src', 'components', 'minigames', 'GambleGame.tsx'), 'utf8'))
+    assert(/dealerRef\.current\.textContent = s\.revealed && s\.dealer > 0/.test(gUI),
+      '庄家点数在开牌前显示 ?（不能只判 s.dealer > 0）')
+    /*
+     * 议价的轮次分母只写一次。
+     * 外层 JSX 有「第 <span ref>/{HAGGLE_ROUNDS} 轮」，ref 里又拼了一遍
+     * `/${HAGGLE_ROUNDS}` → 屏幕读作「第 0/8/8 轮」。
+     */
+    const hUI = stripComments(readFileSync(join(process.cwd(), 'src', 'components', 'minigames', 'HaggleGame.tsx'), 'utf8'))
+    assert(!/roundRef\.current\.textContent = `\$\{[^}]*\}\/\$\{HAGGLE_ROUNDS\}`/.test(hUI),
+      '议价轮次的分母只在外层写一次（ref 里再拼会变成 0/8/8）')
+  }
+
+  /*
+   * ==== 船况加成必须对每个小游戏都真的有落点 ====
+   *
+   * 【为什么】议价的头注释写着"加成体现为更懂行情（windowBonus 让对方底价的
+   * 暗示更清楚）"，而 `haggleAction` 的签名里连 modifiers 都没有 ——
+   * 船体完好 + 人手充足 + 领航员（合计 +30%）对议价一分钱作用都没有，
+   * 而结算屏照样显示「加成修正 +16%」。屏幕上的数必须等于实际变化。
+   *
+   * 判据：同一个状态、同一串随机数，windowBonus 高时必须更不容易谈崩。
+   */
+  {
+    const mk = (price: number) => {
+      const st = createHaggleState()
+      st.price = price
+      return st
+    }
+    const fixed = () => 0.3   // risk 里的 rand()*0.10 与判定用同一个值
+    const base = { windowBonus: 0, forgiveness: 0, edgeBonus: 0 }
+    // 110 加价一次 → 122（未越危险线 118 之外太多），risk 基准 = 0.32
+    const r0 = haggleAction(mk(110), 'raise', fixed, base)
+    assert(r0.broke === true, '基准船况下这次加价会谈崩（risk 0.32 > 0.30）')
+    // windowBonus=0.3 → risk = 0.224 < 0.30，不该崩
+    const r1 = haggleAction(mk(110), 'raise', fixed, { ...base, windowBonus: 0.3 })
+    assert(r1.broke === false, 'windowBonus=0.3 时同样的随机数不再谈崩（加成真的生效）')
+    assert(r1.state.price === 122, `加成生效后价码照常推进（实际 ${r1.state.price}）`)
+
+    /* 接线：界面真的把 modifiers 传进去了，否则上面只是测了个没人调的参数 */
+    const hUI2 = stripComments(readFileSync(join(process.cwd(), 'src', 'components', 'minigames', 'HaggleGame.tsx'), 'utf8'))
+    assert(/haggleAction\(s, action, Math\.random, modifiers\)/.test(hUI2),
+      '议价界面调用 haggleAction 时把 modifiers 传进去')
   }
   // 瞭望序列必须真的能变长，否则「一轮比一轮长」是空话
   assert(LOOKOUT_MAX_LEN > LOOKOUT_START_LEN, `瞭望序列可增长（${LOOKOUT_START_LEN} → ${LOOKOUT_MAX_LEN}）`)
@@ -8668,9 +8831,39 @@ console.log('\n== 天数口径守卫 ==')
 
   assert(mg.includes('useState(false)') && mg.includes('data-testid="minigame-fine-print-toggle"'),
     '小游戏开场细则默认收起')
-  assert(mg.includes('copy.bullets.map') && mg.includes('describeModifiers(modifiers, ctx)'),
-    '三条玩法细则与船况加成没有被删掉，只是折叠了')
+  assert(mg.includes('copy.bullets.map') && mg.includes('describeModifiers(modifiers, ctx, gameId)'),
+    '三条玩法细则与船况加成没有被删掉，只是折叠了（且按这一局命名窗口加成）')
   assert(mg.includes('这一段的操作会决定结局概率往哪边偏'), '操作与结局的说明段仍在折叠区')
+
+  /*
+   * ==== 同一句"加成说明"套七个游戏，六句是错的 ====
+   *
+   * 【为什么】原来 describeModifiers 不管哪一局都写「判定窗口 +X%」——
+   * 而 windowBonus 在接舷是推人的力度、逃脱是预警时间、瞭望是亮灯时长、
+   * 赌局是区间变窄、议价是谈崩风险降低。而且赌局根本没有"失误"可容，
+   * 那句「多容错 1 次」在赌局里是空话（forgiveness 在 gamblePerformance 里没读）。
+   * 判据：七局各有各的说法，赌局那局不许提容错。
+   */
+  {
+    const perfect = { windowBonus: 0.3, forgiveness: 2, edgeBonus: 0.05 }
+    const ctx = { hullRatio: 1, crewRatio: 1, officers: ['pilot' as const, 'quartermaster' as const, 'surgeon' as const] }
+    const nouns = new Set<string>()
+    for (const id of ['storm', 'boarding', 'escape', 'lookout', 'gamble', 'haggle', 'cannon'] as const) {
+      const lines = describeModifiers(perfect, ctx, id).join(' ')
+      assert(!/判定窗口/.test(lines) || id === 'storm', `小游戏 ${id} 不写「判定窗口」（那是收帆的说法）`)
+      nouns.add(lines.match(/(?:窗口|手劲|预警时间|亮灯时长|清晰度|把握|命中窗口)/)?.[0] ?? 'none')
+    }
+    assert(nouns.size >= 6, `七个游戏的窗口加成名至少六种（实际 ${nouns.size} 种：${[...nouns].join('/')}）`)
+    const gamble = describeModifiers(perfect, ctx, 'gamble').join(' ')
+    assert(!/多容错/.test(gamble), '赌局不承诺「多容错」（押错就是押错，没有可容的失误）')
+    const cannon = describeModifiers(perfect, ctx, 'cannon').join(' ')
+    assert(/多容错/.test(cannon), '炮战有落水这一档，容错是真的（评分里真的读了 forgiveness）')
+
+    /* 炮战侧：forgiveness 必须真的把落水抬成擦弹 */
+    const cannonSrc = readFileSync(join(process.cwd(), 'src', 'utils', 'miniGame.ts'), 'utf8')
+    assert(/const forgiven = Math\.min\(s\.misses, Math\.max\(0, modifiers\.forgiveness\)\)/.test(cannonSrc),
+      '炮战的容错把落水按擦弹补分（不是空承诺）')
+  }
   assert(mg.includes('data-testid="minigame-start"'), '开始按钮带巡检锚点')
 
   assert(audit.includes('readBack >= 2400'), '浏览器巡检带「信息守恒」下界，不是只查字变少')

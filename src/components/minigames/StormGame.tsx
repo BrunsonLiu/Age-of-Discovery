@@ -52,11 +52,19 @@ export default function StormGame({ modifiers, onDone }: {
       },
       onKey: (s, key) => {
         if (key !== ' ' && key !== 'Enter') return false
+        /*
+         * 【2026-12-01：这条失败提示从来没出现过】
+         * 原来是 `else if (s.cooldown <= 0)` —— 但 `tryReef` 无论命中与否都会
+         * 把 `s.cooldown` 设成 STORM_COOLDOWN(0.35)，所以这个条件**恒为假**：
+         * 玩家收早了收晚了，界面一个字都不说，只看到帆没涨。
+         * 判据要在调用**之前**取，问的是"这次按键算不算一次有效出手"。
+         */
+        const wasReady = s.cooldown <= 0
         const { hit, precision } = tryReef(s, modifiers)
         if (hit) {
           setHint(`收帆成功${precision > 0.8 ? '——正中窗口！' : ''}`)
           useFx.getState().cue('sail')
-        } else if (s.cooldown <= 0) {
+        } else if (wasReady) {
           setHint('收得太早或太晚——帆被扯裂了')
           useFx.getState().cue('impact')
         }
@@ -118,14 +126,17 @@ export default function StormGame({ modifiers, onDone }: {
       <p className="text-gold-300 text-xs font-serif text-center h-4">{hint}</p>
 
       <button
+        tabIndex={-1}
         onClick={() => {
           const s = stateRef.current
           if (!s) return
+          // 与键盘那条同源：判据取在调用之前（见上面那段注释）
+          const wasReady = s.cooldown <= 0
           const { hit } = tryReef(s, modifiers)
           if (hit) {
             setHint('收帆成功')
             useFx.getState().cue('sail')
-          } else if (s.cooldown <= 0) {
+          } else if (wasReady) {
             setHint('收得太早或太晚')
             useFx.getState().cue('impact')
           }

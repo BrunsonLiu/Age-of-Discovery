@@ -5,6 +5,7 @@ import MiniGameGlyph from '@/components/ui/MiniGameGlyph'
 import { useGameStore } from '@/store/useGameStore'
 import { useFxStore as useFx } from '@/store/useFxStore'
 import { setMiniGameActive } from '@/utils/uiBus'
+import { useModalFocus } from '@/hooks/useModalFocus'
 import {
   MINI_GAME_COPY,
   MINI_GAME_GRADE_COLOR,
@@ -66,6 +67,14 @@ export default function MiniGameOverlay({ gameId, onFinish, enemyShip }: MiniGam
   const ctx = useMiniGameContext()
   const modifiers = useMemo(() => computeModifiers(ctx), [ctx])
 
+  /*
+   * 焦点：小游戏是第五个整屏模态（z=200 压过一切），却一直没接焦点管理 ——
+   * 上一轮给整屏面板/航海志/事件卡/出航计划都接了 `useModalFocus`，漏了这个。
+   * 它盖住整屏、而且**就是纯键盘玩法**，焦点留在下面那张事件卡上说不通。
+   * `aria-modal` 之前也缺：读屏软件不知道底下的界面已经不可操作。
+   */
+  const rootRef = useModalFocus<HTMLDivElement>()
+
   const [phase, setPhase] = useState<Phase>('intro')
   const [score, setScore] = useState(0)
   // 开场只留「按哪个键」这一句；轮数、秒数、加成百分比都是想算才算的细账，
@@ -123,9 +132,12 @@ export default function MiniGameOverlay({ gameId, onFinish, enemyShip }: MiniGam
   // （剧情对白层 z-index 75 会盖住事件卡，若小游戏挂在事件卡内部同样会被遮）
   return createPortal(
     <div
-      className="fixed inset-0 flex items-start justify-center bg-black/80 backdrop-blur-sm p-3 md:p-4 overflow-y-auto"
+      ref={rootRef}
+      tabIndex={-1}
+      className="fixed inset-0 flex items-start justify-center bg-black/80 backdrop-blur-sm p-3 md:p-4 overflow-y-auto outline-none"
       style={{ zIndex: 200 }}
       role="dialog"
+      aria-modal="true"
       aria-label="事件小游戏"
     >
       <div className="my-auto w-[30rem] max-w-[94vw] border border-gold-700/40 rounded-xl shadow-2xl overflow-hidden animate-fade-in-scale"
@@ -183,7 +195,7 @@ export default function MiniGameOverlay({ gameId, onFinish, enemyShip }: MiniGam
                     你的船况
                   </p>
                   <ul className="space-y-1 text-gold-500">
-                    {describeModifiers(modifiers, ctx).map(line => (
+                    {describeModifiers(modifiers, ctx, gameId).map(line => (
                       <li key={line}>· {line}</li>
                     ))}
                   </ul>

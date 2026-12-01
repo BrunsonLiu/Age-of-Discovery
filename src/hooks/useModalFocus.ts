@@ -60,7 +60,19 @@ export function useModalFocus<T extends HTMLElement = HTMLDivElement>() {
       if (e.key !== 'Tab' || e.altKey || e.ctrlKey || e.metaKey) return
       const items = Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE))
         .filter((el) => el.offsetParent !== null || el.getClientRects().length > 0)
-      if (items.length === 0) return
+      /*
+       * 面板里一个可聚焦控件都没有时（小游戏就是这种：里面的按钮全是触屏替代，
+       * 标了 tabIndex={-1}，键盘玩法走的是游戏自己的按键），不能就这么放行 ——
+       * 放行的结果是焦点一路 Tab 到被盖住的事件卡/海图上。
+       * 这里把焦点摁在容器上：没有可去的地方，就哪儿也别去。
+       */
+      if (items.length === 0) {
+        if (e.key === 'Tab') {
+          e.preventDefault()
+          root.focus({ preventScroll: true })
+        }
+        return
+      }
       const first = items[0]
       const last = items[items.length - 1]
       const active = document.activeElement as HTMLElement | null
@@ -70,7 +82,14 @@ export function useModalFocus<T extends HTMLElement = HTMLDivElement>() {
           e.preventDefault()
           last.focus({ preventScroll: true })
         }
-      } else if (!inside || active === last) {
+      } else if (!inside || active === root || active === last) {
+        /*
+         * `active === root` 这一支是必须的：焦点刚被搬进容器时停在**容器自己**身上，
+         * 这时按 Tab 的默认行为是"从当前位置往后找下一个可聚焦元素" ——
+         * 面板内的控件都在 DOM 后面，正常能找到；但小游戏的按钮全是触屏替代
+         * （tabIndex={-1}），面板内**一个可聚焦元素都没有**，浏览器就直接
+         * 走到被盖住的事件卡上去了。实测：连按 10 次 Tab 泄漏 10 次。
+         */
         e.preventDefault()
         first.focus({ preventScroll: true })
       }
