@@ -31,5 +31,53 @@ export function useModalFocus<T extends HTMLElement = HTMLDivElement>() {
       try { prev?.focus?.({ preventScroll: true }) } catch { /* 元素可能已经卸载 */ }
     }
   }, [])
+
+  /*
+   * ---- Tab 循环：不许跑回被盖住的界面 ----
+   *
+   * 只把焦点搬进来还不够：面板里 Tab 到最后一个控件之后，焦点会继续走到
+   * **面板背后**的海图按钮（它们还在 DOM 里、只是被盖住），键盘玩家于是
+   * "看得见的都不响应、响应的都看不见"。`aria-modal` 只对读屏软件有意义，
+   * 浏览器不会因此改变 Tab 顺序。
+   *
+   * 这里用最朴素也最可靠的做法：捕获 Tab，在首尾两个可聚焦元素之间环回。
+   * 不用 `inert` 是因为整屏面板与海图是**兄弟节点**，给海图挂 inert 需要
+   * 在 MainMap 里维护一份"现在有没有浮层"的清单（面板、册子、事件卡、出航计划、
+   * 小游戏、翻船屏…），漏一处就是那条路径上的 Tab 又会漏出去。
+   *
+   * 捕获阶段（capture: true）挂：面板内部若有自己的 keydown（列的左右键之类），
+   * 也不会先把 Tab 吃掉。
+   */
+  useEffect(() => {
+    const root = ref.current
+    if (!root) return
+    const FOCUSABLE = [
+      'a[href]', 'button:not([disabled])', 'input:not([disabled])',
+      'select:not([disabled])', 'textarea:not([disabled])',
+      '[tabindex]:not([tabindex="-1"])',
+    ].join(',')
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Tab' || e.altKey || e.ctrlKey || e.metaKey) return
+      const items = Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE))
+        .filter((el) => el.offsetParent !== null || el.getClientRects().length > 0)
+      if (items.length === 0) return
+      const first = items[0]
+      const last = items[items.length - 1]
+      const active = document.activeElement as HTMLElement | null
+      const inside = !!active && (active === root || root.contains(active))
+      if (e.shiftKey) {
+        if (!inside || active === root || active === first) {
+          e.preventDefault()
+          last.focus({ preventScroll: true })
+        }
+      } else if (!inside || active === last) {
+        e.preventDefault()
+        first.focus({ preventScroll: true })
+      }
+    }
+    root.addEventListener('keydown', onKey, true)
+    return () => root.removeEventListener('keydown', onKey, true)
+  }, [])
+
   return ref
 }

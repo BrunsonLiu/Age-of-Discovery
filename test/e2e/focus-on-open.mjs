@@ -70,6 +70,44 @@ const afterTab = await page.evaluate(() => {
 })
 check(afterTab.inside, `Tab 的第一站在面板里（${afterTab.text || '空'}），不是背后的海图`)
 
+// ②b Tab 循环：连按一整圈也不许跑回被盖住的海图
+//
+// 只把焦点搬进来是不够的：Tab 到最后一个控件之后，焦点会继续走到
+// **面板背后**的海图按钮（还在 DOM 里、只是被盖住），键盘玩家于是
+// "看得见的都不响应、响应的都看不见"。
+const loop = await page.evaluate(async () => {
+  const root = document.querySelector('[data-testid="trade-panel"]')
+  const focusables = [...root.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])')]
+    .filter(el => el.offsetParent !== null || el.getClientRects().length > 0).length
+  return { focusables }
+})
+let leaked = 0
+for (let i = 0; i < Math.min(loop.focusables + 3, 40); i++) {
+  await page.keyboard.press('Tab')
+  await sleep(60)
+  const inside = await page.evaluate(() => {
+    const root = document.querySelector('[data-testid="trade-panel"]')
+    const ae = document.activeElement
+    return !!root && !!ae && (root === ae || root.contains(ae))
+  })
+  if (!inside) leaked++
+}
+check(leaked === 0, `连按 ${loop.focusables + 3} 次 Tab，焦点一次都没跑出面板（泄漏 ${leaked} 次）`)
+
+// 反向：Shift+Tab 从第一个控件往回走，也要留在面板里
+let leakedBack = 0
+for (let i = 0; i < 6; i++) {
+  await page.keyboard.down('Shift'); await page.keyboard.press('Tab'); await page.keyboard.up('Shift')
+  await sleep(60)
+  const inside = await page.evaluate(() => {
+    const root = document.querySelector('[data-testid="trade-panel"]')
+    const ae = document.activeElement
+    return !!root && !!ae && (root === ae || root.contains(ae))
+  })
+  if (!inside) leakedBack++
+}
+check(leakedBack === 0, `Shift+Tab 往回 6 次也没跑出面板（泄漏 ${leakedBack} 次）`)
+
 // ③ Esc 关掉 → 焦点还回去
 await page.keyboard.press('Escape')
 await sleep(500)
