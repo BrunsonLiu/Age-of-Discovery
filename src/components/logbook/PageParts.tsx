@@ -39,7 +39,13 @@ export function PageHead({ title, note, right, testId }: {
       className="flex items-baseline gap-3 mb-3 pb-2 border-b border-gold-700/30"
     >
       <h2 className="shrink-0 font-serif text-[18px] leading-none text-gold-300">{title}</h2>
-      {note && <span className="min-w-0 truncate text-[12px] font-serif text-gold-600">{note}</span>}
+      {/*
+        手机不截断：320 下「已得 12/48」之后只剩 ~139px，
+        「生涯里程碑，判定都在你做过的事上」会被切掉后半句。
+        这是口径说明，不是装饰——宁可折成两行，也不留半句话。
+        桌面宽度足够时仍走单行 truncate。
+      */}
+      {note && <span className="min-w-0 text-[12px] font-serif leading-snug text-gold-600 sm:truncate">{note}</span>}
       {right && (
         <span className="ml-auto shrink-0 text-[12px] font-serif tabular-nums text-gold-500">{right}</span>
       )}
@@ -67,7 +73,8 @@ export function PageSection({ title, en, hint, right, testId }: {
     >
       <h3 className="shrink-0 font-serif text-[13px] tracking-[0.12em] text-gold-300">{title}</h3>
       {en && <span className="shrink-0 text-[12px] tracking-[0.18em] text-gold-600">{en}</span>}
-      {hint && <span className="min-w-0 truncate text-[12px] font-serif text-gold-600">{hint}</span>}
+      {/* hint 同页头 note：手机折行、桌面单行截断（320 实测「按金币排…同分并列」被切） */}
+      {hint && <span className="min-w-0 text-[12px] font-serif leading-snug text-gold-600 sm:truncate">{hint}</span>}
       {right && (
         <span className="ml-auto shrink-0 text-[12px] font-serif tabular-nums text-gold-500">{right}</span>
       )}

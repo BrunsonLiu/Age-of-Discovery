@@ -319,8 +319,13 @@ function SectionTitle({ children, right, className = '!mt-7' }: {
  * 其余五段是 4 列 246px —— 一页三套列宽，"格子"这件事就不成立了。
  * 图鉴的全部意义是"同一批格子，点亮了哪些"，格子必须等大。
  * 手机上 3 列（246 在 390 屏里太窄，读不出港名），桌面 4 列。
+ *
+ * 【320 及以下必须 2 列】三列在 320 下每格只有 ~88px：
+ * 「⚓ 塞维利亚 欧洲」要 ~101px，港名被压成「塞…」——
+ * 已点亮的那一格反而读不出是哪座港（实测 48>28 的裁切）。
+ * 2 列时每格 ~140px，港名与地区都完整；360 以上再回到 3 列。
  */
-const ATLAS_GRID = 'grid grid-cols-3 xl:grid-cols-4 gap-1.5'
+const ATLAS_GRID = 'grid grid-cols-2 min-[360px]:grid-cols-3 xl:grid-cols-4 gap-1.5'
 
 export function AtlasView() {
   const discoveredPorts = useGameStore(s => s.discoveredPorts)
@@ -435,10 +440,16 @@ export function AtlasView() {
               onClick={() => {
                 const lg = routesNation.legend
                 if (gotLegends.has(lg.id)) {
+                  /*
+                   * 【已应验的传说：翻到那句话，而不是关掉册子】
+                   * 原来这里和港口/遗物一样 closeRecords()——册子一关，
+                   * 刚写进 detail 的那句原文跟着整页卸载，玩家点了只看见
+                   * 海图挪了一下，"当时那句话"根本没出现（e2e 两条红）。
+                   * 传说这一格的价值就是那句原文，所以停在册子里读，
+                   * 海图中心也一起挪过去，合上册子人已经在那片海。
+                   */
                   setDetail(lg.line)
                   setCenter([lg.lat, lg.lng])
-                  setActivePanel(null)
-                  closeRecords()
                   return
                 }
                 /*
@@ -636,8 +647,18 @@ export function AtlasView() {
         ))}
       </div>
 
+      {/*
+        【回执条必须停在视口底】detail 是"你刚点的这一格说了什么"，
+        原来它排在整页最后：在图鉴上半部分点一格，回执出现在几屏之下，
+        读起来还是"点了没反应"。改成 sticky bottom，滚动时一直贴在底边，
+        点哪一格都能当场读到，且不遮住格子（半透明底 + 上边框）。
+      */}
       {detail && (
-        <p className="text-gold-300 text-[12px] font-serif px-2 py-1.5 rounded bg-gold-700/15">{detail}</p>
+        <div className="sticky bottom-0 z-10 mt-3 -mx-2 px-2">
+          <p className="rounded border border-gold-700/35 bg-[#171310]/95 px-2.5 py-2 text-gold-200 text-[12px] font-serif shadow-[0_-4px_16px_rgba(0,0,0,0.45)]">
+            {detail}
+          </p>
+        </div>
       )}
     </div>
   )

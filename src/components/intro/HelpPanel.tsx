@@ -452,6 +452,12 @@ export default function HelpPanel() {
           <div className="grid grid-cols-2 md:grid-cols-1 gap-x-2 gap-y-0.5">
             {shownSections.map((section) => {
               const open = openSection === section.title
+              /* 「操舵挑战（可跳过）」拆成主名 + 括注：320 两列目录里整串只能断在
+                 「可跳 / 过）」，读起来像被切坏。括注独立成一段、自带 nowrap，
+                 放不下就整体换行，不会把「可跳过」拆开。 */
+              const cut = section.title.indexOf('（')
+              const nameMain = cut > 0 ? section.title.slice(0, cut) : section.title
+              const nameNote = cut > 0 ? section.title.slice(cut + 1, -1) : ''
               return (
                 <button
                   key={section.title}
@@ -473,7 +479,17 @@ export default function HelpPanel() {
                     亮一档的字说明，箭头不再承担任何信息。
                   */}
                   <span className="shrink-0 opacity-80" aria-hidden="true">{section.icon}</span>
-                  <span className="truncate min-w-0">{section.title}</span>
+                  {/*
+                    手机不截断：「操舵挑战（可跳过）」在 320 的两列目录里
+                    只剩 100px，被切成「操舵挑战（可…」——而「可跳过」正是
+                    这一节要说的事。窄屏折成两行，桌面仍是单行截断。
+                  */}
+                  <span className="min-w-0 leading-snug sm:truncate">
+                    {nameMain}
+                    {nameNote && (
+                      <span className="ml-1 whitespace-nowrap text-[12px] text-gold-600">（{nameNote}）</span>
+                    )}
+                  </span>
                 </button>
               )
             })}

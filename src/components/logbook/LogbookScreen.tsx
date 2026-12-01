@@ -4,6 +4,7 @@ import { useGameStore } from '@/store/useGameStore'
 import { atlasBadge } from '@/utils/atlasProgress'
 import { useModalFocus } from '@/hooks/useModalFocus'
 import { useMapStore, type LogTab } from '@/store/useMapStore'
+import { useShortViewport } from '@/hooks/useIsMobile'
 import { ports } from '@/data/ports'
 import { achievements, ACHIEVEMENT_GROUPS } from '@/data/achievements'
 import { UI_ASSETS } from '@/data/uiAssets'
@@ -60,6 +61,12 @@ export default function LogbookScreen() {
   const logbook = useGameStore(s => s.logbook)
   const collectedDebris = useGameStore(s => s.collectedDebris)
   const collectedRelics = useGameStore(s => s.collectedRelics)
+  /*
+   * 844×390 这类横屏：桌面竖排目录（w-56）每枚 58px，五枚 + 页头 = 354px，
+   * 第 5 枚「船长」底边落在 390 屏外——实测就是点不到。
+   * 短视口把目录收紧（去英文行、缩内边距），五枚仍要全在首屏。
+   */
+  const shortViewport = useShortViewport()
 
   const counts: Record<LogTab, string> = useMemo(() => ({
     task: `${activeTasks.length} 在办`,
@@ -155,9 +162,10 @@ export default function LogbookScreen() {
          * 手机上收起（点进去就看得到，而且竖排没地方放）。
          */}
         <nav
-          className="shrink-0 grid grid-cols-5 gap-0.5 px-2 py-2
-            md:flex md:flex-col md:gap-1 md:px-4 md:py-4 md:w-56
-            border-b md:border-b-0 md:border-r border-gold-700/25"
+          className={`shrink-0 grid grid-cols-5 gap-0.5 px-2 py-2
+            md:flex md:flex-col md:w-56 md:overflow-y-auto
+            ${shortViewport ? 'md:gap-0 md:px-3 md:py-2' : 'md:gap-1 md:px-4 md:py-4'}
+            border-b md:border-b-0 md:border-r border-gold-700/25`}
           aria-label="航海志页签"
           role="tablist"
         >
@@ -171,7 +179,7 @@ export default function LogbookScreen() {
                 role="tab"
                 aria-selected={on}
                 className={`group flex flex-col md:flex-row items-center md:items-start gap-1 md:gap-2.5
-                  px-1 md:px-3 py-1.5 md:py-2.5 rounded-sm text-center md:text-left transition-colors
+                  px-1 md:px-3 py-1.5 ${shortViewport ? 'md:py-1.5' : 'md:py-2.5'} rounded-sm text-center md:text-left transition-colors
                   md:w-full
                   ${on
                     ? 'bg-gold-700/20 text-gold-200 md:shadow-[inset_2px_0_0_0_rgba(212,168,56,0.9)]'
@@ -195,7 +203,8 @@ export default function LogbookScreen() {
                       </span>
                     )}
                   </span>
-                  <span className="hidden md:block text-xs tracking-[0.14em] text-gold-600 truncate mt-0.5">{t.en}</span>
+                  {/* 短视口收起英文行：目录高度先保证五页都点得到，英文是装饰 */}
+                  <span className={`hidden ${shortViewport ? 'md:hidden' : 'md:block'} text-xs tracking-[0.14em] text-gold-600 truncate mt-0.5`}>{t.en}</span>
                 </span>
               </button>
             )
@@ -764,7 +773,8 @@ function AchievementPage() {
         <div className="min-w-0 flex-1">
           <div className="flex items-baseline gap-3">
             <h2 className="shrink-0 font-serif text-[18px] leading-none text-gold-300">已得</h2>
-            <span className="min-w-0 truncate text-[12px] font-serif text-gold-600">
+            {/* 320 下这一行只剩 139px，截断会丢掉「判定都在你做过的事上」——手机折行、桌面单行 */}
+            <span className="min-w-0 text-[12px] font-serif leading-snug text-gold-600 sm:truncate">
               生涯里程碑，判定都在你做过的事上
             </span>
             {/* 计数与下面三面墙的「0 / 7」落在同一个右端 */}
@@ -1006,8 +1016,13 @@ function RivalPage() {
                   />
                 )}
                 <div className="flex-1 min-w-0">
-                  <div className="flex items-baseline justify-between gap-2">
-                    <span className="text-gold-200 font-serif text-sm truncate">{r.name}</span>
+                  {/*
+                    844 两列卡时文字区只剩 ~238px，称号徽标是 shrink-0，
+                    把「“黑帆”杰克」挤到 56px、显示成「“黑…」——名字被缩写，
+                    而这一页正是"认人"的页。允许徽标折到下一行，名字不截。
+                  */}
+                  <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                    <span className="min-w-0 text-gold-200 font-serif text-sm">{r.name}</span>
                     <span className={`shrink-0 text-xs font-serif px-1.5 py-0.5 rounded border ${badge.cls}`}>
                       {r.title} · {badge.label}
                     </span>

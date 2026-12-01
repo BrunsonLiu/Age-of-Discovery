@@ -285,16 +285,21 @@ export default function BrokerTip({ placement = 'float', fallback }: { placement
                 type="button"
                 aria-label="收起这一单"
                 onClick={() => setOpen(false)}
-                className="press pointer-events-auto p-1.5 text-gold-500 hover:text-gold-300"
+                className="press pointer-events-auto grid h-8 w-8 place-items-center text-gold-500 hover:text-gold-300"
               >
                 <ChevronUp size={15} aria-hidden="true" />
               </button>
             )}
+            {/*
+              32×32 是触屏硬底线。原来 p-1.5 + 15px 图标 = 27×27：
+              1024 宽（紧凑卡也会出现的那一档）实测就是 27，
+              手指点在「不必了」旁边会直接落到空处。
+            */}
             <button
               type="button"
               aria-label="不必了"
               onClick={() => setDismissed(key)}
-              className="press pointer-events-auto p-1.5 text-gold-600 hover:text-gold-300"
+              className="press pointer-events-auto grid h-8 w-8 place-items-center text-gold-600 hover:text-gold-300"
             >
               <X size={15} aria-hidden="true" />
             </button>

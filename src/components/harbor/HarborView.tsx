@@ -730,11 +730,17 @@ export default function HarborView() {
           <div className="absolute inset-x-0 top-0 bottom-[249px] md:bottom-0 overflow-y-auto overscroll-contain px-4 md:px-28 pt-12 md:pt-16 pb-8 md:pb-40">
         <div className="mx-auto max-w-6xl">
           <div className="flex items-start justify-between gap-3 mb-4 md:mb-6">
-            <div className="flex items-center gap-2 text-gold-300 font-serif text-[13px]">
-              <Anchor size={15} aria-hidden="true" />
-              <span>岸上 · 第 {fleet.day} 天</span>
-              <span className="text-gold-500">/</span>
-              <span className="text-gold-400">已靠岸</span>
+            {/*
+              这一行压在天光上：原来只有 gold-300 裸字，白色天空段对比度极低，
+              320 上还折成「岸上·第 1 / 天 / 已靠岸」三截。
+              改成与右侧按钮同一块黑玻璃底、单行不折；320 省掉「/ 已靠岸」
+              （站在岸上这件事本身就是「已靠岸」），把宽度让给主按钮。
+            */}
+            <div className="flex min-w-0 items-center gap-2 rounded bg-black/45 px-2 py-1 text-gold-200 font-serif text-[13px]">
+              <Anchor size={15} className="shrink-0 text-gold-400" aria-hidden="true" />
+              <span className="whitespace-nowrap">岸上 · 第 {fleet.day} 天</span>
+              <span className="hidden text-gold-500 min-[380px]:inline">/</span>
+              <span className="hidden whitespace-nowrap text-gold-300 min-[380px]:inline">已靠岸</span>
             </div>
             <div className="flex items-center gap-2">
               {/*
@@ -760,8 +766,9 @@ export default function HarborView() {
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-[13px] font-serif
                   text-gold-100 border border-gold-600/55 bg-black/60 hover:bg-gold-700/45 press transition-colors"
               >
-                <ArrowLeft size={14} aria-hidden="true" />
-                回海图 · 准备出航
+                <ArrowLeft size={14} className="shrink-0" aria-hidden="true" />
+                {/* 320：只留「回海图」，否则「出航」会被拆到第二行 */}
+                <span className="whitespace-nowrap">回海图<span className="hidden min-[380px]:inline"> · 准备出航</span></span>
               </button>
             </div>
           </div>

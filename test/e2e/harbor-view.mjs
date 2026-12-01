@@ -336,7 +336,15 @@ await page.evaluate(() => {
 await new Promise(r => setTimeout(r, 500))
 if (await page.$('[data-testid="harbor-go-deck"]')) {
   await page.click('[data-testid="harbor-go-deck"]')
-  await new Promise(r => setTimeout(r, 900))
+  /*
+   * 甲板是 three 的懒加载层：首次要下分块、编译着色器（实测 1.3~2s，
+   * 冷缓存更久）。原来固定等 900ms 就查 canvas —— 快机器上绿、慢一点就红，
+   * 属于「用睡眠当同步」。改成轮询真条件：canvas 出现或 12s 超时。
+   */
+  await page.waitForFunction(
+    () => !!document.querySelector('[data-testid="deck-view"] canvas'),
+    { timeout: 12000 },
+  ).catch(() => {})
   const bridge = await page.evaluate(() => ({
     view: window.__mapStore.getState().viewMode,
     deck: window.__mapStore.getState().deckView,

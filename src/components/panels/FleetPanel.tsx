@@ -18,6 +18,7 @@ import { STANCES } from '@/utils/segment'
 import { WEATHER_INFO, weatherFavorFactor } from '@/utils/weather'
 import { LOW_MORALE, dailyRates, daysToDestination, formatSupplyDays, supplyDaysRemaining, supplyLevel } from '@/utils/voyage'
 import FullScreenPanel from '@/components/ui/FullScreenPanel'
+import { useShortViewport } from '@/hooks/useIsMobile'
 import { DOCK_TABS } from '@/components/ui/dockTabs'
 import ResourceBar from '@/components/ui/ResourceBar'
 import Badge from '@/components/ui/Badge'
@@ -30,6 +31,12 @@ const shipTypeNames: Record<string, string> = {
 const dangerLabels = ['安全', '低危', '中危', '高危', '极危']
 
 export default function FleetPanel() {
+  /*
+   * 844×390：面板正文只有 285px，四格条 + 船长 + 船况已经占满，
+   * 「推荐航线」标题落在 562px —— 这一屏唯一的动作要滚两屏才看得到。
+   * 短视口把它提到正文最前（见下方 order-first），读作「先看去哪、再看船况」。
+   */
+  const shortViewport = useShortViewport()
   const fleet = useGameStore(s => s.fleet)
   const currentRoute = useGameStore(s => s.currentRoute)
   const setActivePanel = useGameStore(s => s.setActivePanel)
@@ -139,7 +146,7 @@ export default function FleetPanel() {
       footer="点一下选中、再点一下出航；或合上这屏去地图挑目的地"
       onClose={() => setActivePanel(null)}
     >
-        <div className="space-y-3">
+        <div className="flex flex-col gap-3">
           {/*
             【四格仪表条】原来这里是"舰队名 + 金币"一行，紧跟一块三格总览
             （船只/均速/总货舱）—— 舰队名在顶栏副标题里已经有了，重复一遍
@@ -430,80 +437,14 @@ export default function FleetPanel() {
             )})}
           </div>
 
-          {/* 派系态度：世界上有人记得你做过什么 */}
-          <div className="border-t border-gold-700/60 pt-3 space-y-1">
-            <div className="flex items-center justify-between">
-              <h4 className="text-gold-600 font-serif text-[12px] tracking-[0.16em] flex items-center gap-1">
-                <Globe size={11} aria-hidden="true" />四方态度
-              </h4>
-              <span className="text-gold-600 text-[12px] font-serif">同一行为，两副面孔</span>
-            </div>
-            {FACTIONS.map(f => {
-              const rep = factionRep[f.id] ?? 0
-              const att = factionAttitude(rep)
-              /*
-               * 声望涨了能换到什么 —— 原来只显示星级与数字，玩家知道"友善"，
-               * 却不知道友善有什么用：factions.ts 里写好的三档特权一条都没进界面，
-               * nextPerk() 这个 helper 写完就一直没人调用（死代码）。
-               *
-               * 只显示**真的实现了的**那几条（perks 里只剩实装的，设计稿在注释里）。
-               * 已达成 → 打勾；还没到 → 写清还差几点。这条信息对玩家永远有用，
-               * 也不需要点击展开：声望是长期线，玩家不会天天点开看。
-               *
-               * 【2026-12-01：同一档可以有多条】兄弟会 30 档是"自家港口 4% + 黑市 15%"。
-               * 旧写法 `find` / `reverse().find` 各只取一条 —— 黑市那条从没进过界面，
-               * 而它在卖价里是真的加成的。改成"已生效的全部列出来、下一档的全部合并成一行"。
-               */
-              const next = nextPerks(f, rep)
-              const owned = ownedPerks(f, rep)
-              return (
-                <div key={f.id} className="text-[13px] font-serif pt-1 first:pt-0">
-                  <div className="flex items-center justify-between">
-                    <span className="text-gold-400 flex items-center gap-1.5">
-                      <Badge kind="faction" id={f.id} fallback={f.icon} size={15} />
-                      {f.name}
-                    </span>
-                    <span className={`flex items-center gap-1 ${
-                      att.tone === 'good' ? 'text-safe-400' : att.tone === 'bad' ? 'text-danger-400' : 'text-gold-500'
-                    }`}>
-                      <span aria-hidden>{'★'.repeat(att.level)}{'☆'.repeat(Math.max(0, 5 - att.level))}</span>
-                      {att.label} <span className="font-mono text-xs">({rep > 0 ? '+' : ''}{rep})</span>
-                    </span>
-                  </div>
-                  {/* 已生效的档位与下一档**都要显示**：只写"再 +5 点 → 3%"会让已是 30 档的玩家
-                      以为现在没有任何优惠。容器只挂一个 testid，里面每条一行（e2e 读 textContent）。 */}
-                  {owned.length > 0 && (
-                    <div className="text-safe-400/85 text-xs leading-snug pl-[21px] mt-0.5" data-testid={`faction-owned-${f.id}`}>
-                      {owned.map(pk => <div key={pk.text}>✓ {pk.text}</div>)}
-                    </div>
-                  )}
-                  {next && (
-                    <div className="text-gold-600 text-xs leading-snug pl-[21px] mt-0.5" data-testid={`faction-next-${f.id}`}>
-                      再 +{Math.ceil(next.at - rep)} 点 → {next.perks.map(pk => pk.text).join('；')}
-                    </div>
-                  )}
-                  {/*
-                    「被记恨」状态：`factions.ts` 里那四条 `hostility` 从写下起
-                    就没进过界面（死数据）。可玩家**能感觉到代价**却找不到原因 ——
-                    声望掉下去、自家港口折扣突然没了、学者公会情报不再半价。
-                    不写清"为什么"，那看起来就像 bug。
-
-                    判据绑在 `factionAttitude` 的分级上（tone === 'bad'，即 rep < -30），
-                    不写死数字：分级表是"冷淡/敌对"的唯一来源，写 `rep < 0` 会与
-                    帮助面板的「≤-30」打架（第一版就是这么错的）。
-                  */}
-                  {att.tone === 'bad' && f.hostility && (
-                    <div className="text-danger-200 text-xs leading-snug pl-[21px] mt-0.5" data-testid={`faction-hostility-${f.id}`}>
-                      ⚠ {f.hostility}
-                    </div>
-                  )}
-                </div>
-              )
-            })}
-          </div>
-
+          {/*
+            【航线在派系态度之前】推荐航线是这一屏唯一的动作，四方态度只是长期参考。
+            原来航线排在最后一个段落：390×844 上标题正好压在折叠线，列表整块在屏外；
+            320 与 1440 也一样，玩家读完四段数据才能看见「去哪」。
+            动作在前、参考在后，才符合「决策界面只显示此刻要做的决定」。
+          */}
           {fleet.currentPortId && !currentRoute && (
-            <div className="border-t border-gold-700/30 pt-2">
+            <div className={shortViewport ? 'order-first' : 'border-t border-gold-700/30 pt-2'}>
               {/*
                 「点击地图上的港口或任意位置开始航行」两行提示原来横在
                 四方态度和推荐航线之间，把一条操作说明插进了数据区。
@@ -613,6 +554,78 @@ export default function FleetPanel() {
               )}
             </div>
           )}
+          {/* 派系态度：世界上有人记得你做过什么 */}
+          <div className="border-t border-gold-700/60 pt-3 space-y-1">
+            <div className="flex items-center justify-between">
+              <h4 className="text-gold-600 font-serif text-[12px] tracking-[0.16em] flex items-center gap-1">
+                <Globe size={11} aria-hidden="true" />四方态度
+              </h4>
+              <span className="text-gold-600 text-[12px] font-serif">同一行为，两副面孔</span>
+            </div>
+            {FACTIONS.map(f => {
+              const rep = factionRep[f.id] ?? 0
+              const att = factionAttitude(rep)
+              /*
+               * 声望涨了能换到什么 —— 原来只显示星级与数字，玩家知道"友善"，
+               * 却不知道友善有什么用：factions.ts 里写好的三档特权一条都没进界面，
+               * nextPerk() 这个 helper 写完就一直没人调用（死代码）。
+               *
+               * 只显示**真的实现了的**那几条（perks 里只剩实装的，设计稿在注释里）。
+               * 已达成 → 打勾；还没到 → 写清还差几点。这条信息对玩家永远有用，
+               * 也不需要点击展开：声望是长期线，玩家不会天天点开看。
+               *
+               * 【2026-12-01：同一档可以有多条】兄弟会 30 档是"自家港口 4% + 黑市 15%"。
+               * 旧写法 `find` / `reverse().find` 各只取一条 —— 黑市那条从没进过界面，
+               * 而它在卖价里是真的加成的。改成"已生效的全部列出来、下一档的全部合并成一行"。
+               */
+              const next = nextPerks(f, rep)
+              const owned = ownedPerks(f, rep)
+              return (
+                <div key={f.id} className="text-[13px] font-serif pt-1 first:pt-0">
+                  <div className="flex items-center justify-between">
+                    <span className="text-gold-400 flex items-center gap-1.5">
+                      <Badge kind="faction" id={f.id} fallback={f.icon} size={15} />
+                      {f.name}
+                    </span>
+                    <span className={`flex items-center gap-1 ${
+                      att.tone === 'good' ? 'text-safe-400' : att.tone === 'bad' ? 'text-danger-400' : 'text-gold-500'
+                    }`}>
+                      <span aria-hidden>{'★'.repeat(att.level)}{'☆'.repeat(Math.max(0, 5 - att.level))}</span>
+                      {att.label} <span className="font-mono text-xs">({rep > 0 ? '+' : ''}{rep})</span>
+                    </span>
+                  </div>
+                  {/* 已生效的档位与下一档**都要显示**：只写"再 +5 点 → 3%"会让已是 30 档的玩家
+                      以为现在没有任何优惠。容器只挂一个 testid，里面每条一行（e2e 读 textContent）。 */}
+                  {owned.length > 0 && (
+                    <div className="text-safe-400/85 text-xs leading-snug pl-[21px] mt-0.5" data-testid={`faction-owned-${f.id}`}>
+                      {owned.map(pk => <div key={pk.text}>✓ {pk.text}</div>)}
+                    </div>
+                  )}
+                  {next && (
+                    <div className="text-gold-600 text-xs leading-snug pl-[21px] mt-0.5" data-testid={`faction-next-${f.id}`}>
+                      再 +{Math.ceil(next.at - rep)} 点 → {next.perks.map(pk => pk.text).join('；')}
+                    </div>
+                  )}
+                  {/*
+                    「被记恨」状态：`factions.ts` 里那四条 `hostility` 从写下起
+                    就没进过界面（死数据）。可玩家**能感觉到代价**却找不到原因 ——
+                    声望掉下去、自家港口折扣突然没了、学者公会情报不再半价。
+                    不写清"为什么"，那看起来就像 bug。
+
+                    判据绑在 `factionAttitude` 的分级上（tone === 'bad'，即 rep < -30），
+                    不写死数字：分级表是"冷淡/敌对"的唯一来源，写 `rep < 0` 会与
+                    帮助面板的「≤-30」打架（第一版就是这么错的）。
+                  */}
+                  {att.tone === 'bad' && f.hostility && (
+                    <div className="text-danger-200 text-xs leading-snug pl-[21px] mt-0.5" data-testid={`faction-hostility-${f.id}`}>
+                      ⚠ {f.hostility}
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+
 
           {currentRoute && (
             <div className="border-t border-gold-700/30 pt-2">

@@ -2540,7 +2540,11 @@ export default function DeckView() {
          * 这条规矩在 2D 那边一直在守，3D 这边漏了这一处。
          */
         <div className="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 rounded-full border border-gold-600/25 bg-black/60 px-3 py-1 text-xs tracking-wider text-parchment-200 backdrop-blur-sm">
-          {isTouch ? '右上「上甲板」走一走 ｜ 拖动画面上看 ｜ 「回海图」回地图' : 'V / Esc 回海图 ｜ F 上甲板'}
+          {/*
+            原来写「右上「上甲板」」——实测按钮在上方偏左（回海图才在右上），
+            320 屏上按"右上"找不到。文案只指方向，不指错方向。
+          */}
+          {isTouch ? '上方「上甲板」走一走 ｜ 拖动画面上看 ｜ 「回海图」回地图' : 'V / Esc 回海图 ｜ F 上甲板'}
         </div>
       )}
     </div>
