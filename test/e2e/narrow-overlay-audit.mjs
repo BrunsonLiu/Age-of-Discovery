@@ -173,6 +173,16 @@ for (const vp of [
   await page.evaluate(() => window.__gameStore.getState().setActivePanel('port'))
   await page.waitForSelector('[data-testid="port-panel"]', { visible: true, timeout: 10000 })
   await audit('港口面板（含禁用原因）', `narrow-${vp.name}-port.png`)
+  const services = await page.evaluate(() => {
+    const els = [...document.querySelectorAll('[data-service]')]
+    const off = els.filter(el => {
+      const r = el.getBoundingClientRect()
+      return r.width < 1 || r.height < 1 || r.bottom > innerHeight + 1 || r.top < 0
+    })
+    return { total: els.length, off: off.map(el => el.getAttribute('data-service')) }
+  })
+  check(services.total >= 5 && services.off.length === 0,
+    `港口服务按钮在首屏内（${services.total} 个，屏外：${services.off.join('、') || '无'}）`)
   await clickTestId('port-panel-close')
   await sleep(250)
 

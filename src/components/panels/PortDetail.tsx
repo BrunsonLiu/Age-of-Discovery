@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useShortViewport } from '@/hooks/useIsMobile'
 import { getStatusColor } from '@/utils/resourceColor'
 import { Anchor, Wrench, Package, Users, Coins, Shield, Heart, Ship, Map, Compass, ScrollText, Moon, PartyPopper, Utensils, Droplets, Star } from 'lucide-react'
 import { useGameStore } from '@/store/useGameStore'
@@ -74,6 +75,8 @@ export default function PortDetail() {
    * `if (!port) return <DockEmpty/>` 之后，eslint 的 rules-of-hooks 直接拦下。
    */
   const [confirmRetire, setConfirmRetire] = useState(false)
+  /** 手机横屏：把插图压小、去掉装饰旗，让港口服务按钮回到首屏 */
+  const short = useShortViewport()
   const fleet = useGameStore(s => s.fleet)
   const retire = useGameStore(s => s.retire)
   const selectedPortId = useMapStore(s => s.selectedPortId)
@@ -204,7 +207,10 @@ export default function PortDetail() {
       title={port.nameCn}
       subtitle={`第 ${fleet.day} 天 · ${fleet.isSailing ? '在海上' : '已靠岸'}`}
       /* "都是真按钮"是写给自己的辩解，不是给玩家的信息：脚注要说清这里有什么 */
-      footer="港口服务在下面：修理、补给、招募、军官都在这一屏"
+      footer={<>
+        <span>修理 · 补给 · 招募 · 贸易 · 造船厂</span>
+        <span className="block md:inline">· 军官与船员在下面</span>
+      </>}
       onClose={() => setActivePanel(null)}
     >
         {/*
@@ -216,7 +222,9 @@ export default function PortDetail() {
           现在图钉在左列 320，文字在右列：图有它的框，信息有它的栏，
           两者顶边对齐，右边再也不会空出一条 448 宽的死区。
         */}
-        <div className="grid gap-4 md:gap-6 md:grid-cols-[minmax(0,21rem)_minmax(0,1fr)] items-start">
+        <div className={`grid items-start ${short
+          ? 'gap-3 md:grid-cols-[18rem_minmax(0,1fr)]'
+          : 'gap-4 md:gap-6 md:grid-cols-[minmax(0,21rem)_minmax(0,1fr)]'}`}>
           <div className="min-w-0">
             {/* 港口场景插图（C 组）：到港第一眼——按区域/建筑风格选图 */}
             {portImg && (
@@ -233,7 +241,7 @@ export default function PortDetail() {
                * 不是主角：448 封顶，再大就是喧宾夺主。
                */
               <div
-                className="relative aspect-[16/9] w-full max-w-md overflow-hidden rounded-sm"
+                className={`relative aspect-[16/9] w-full ${short ? 'max-w-[18rem]' : 'max-w-md'} overflow-hidden rounded-sm`}
                 style={{
                   boxShadow:
                     'inset 0 0 0 1px rgba(206,172,108,0.62), inset 0 0 0 3px rgba(18,12,5,0.9), inset 0 0 18px rgba(0,0,0,0.5), 0 2px 7px rgba(0,0,0,0.55)',
@@ -258,13 +266,15 @@ export default function PortDetail() {
               读作"贴上去的一张彩旗贴纸"。现在与图同宽、紧贴下沿（-mt-px 让
               两道边重合），读作"这张画底下垂着的一排旗"，是一体的。
             */}
-            <img
-              src={UI_ASSETS.pennants}
-              alt=""
-              aria-hidden="true"
-              className="w-full h-auto block -mt-px opacity-70"
-              style={{ filter: 'saturate(0.4) brightness(0.9)' }}
-            />
+            {!short && (
+              <img
+                src={UI_ASSETS.pennants}
+                alt=""
+                aria-hidden="true"
+                className="w-full h-auto block -mt-px opacity-70"
+                style={{ filter: 'saturate(0.4) brightness(0.9)' }}
+              />
+            )}
           </div>
 
           <div className="min-w-0 space-y-2.5">
@@ -330,7 +340,7 @@ export default function PortDetail() {
           </div>
         </div>
 
-        <div className="space-y-3 mt-4">          {isAtPort && (
+        <div className={`space-y-3 ${short ? 'mt-2.5' : 'mt-4'}`}>          {isAtPort && (
             <div className="border-t border-gold-700/60 pt-3">
               <h4 className="text-gold-600 font-serif text-[12px] tracking-[0.16em] mb-2 flex items-center gap-1">
                 <Anchor size={14} /> 港口服务
@@ -372,7 +382,7 @@ export default function PortDetail() {
                      * "被按下"的回执；凹陷槽读作"这里是个输入框/展示位"。
                      * 原来用 inlay + 1px 金边，在深棕面板上是一块扁平色块。
                      */
-                    className="flex-1 basis-[calc(20%-0.5rem)] min-w-[6.2rem] flex items-center justify-center gap-1.5
+                    className="flex-1 basis-[calc(33.333%-0.4rem)] md:basis-[calc(20%-0.5rem)] min-w-[5.5rem] flex items-center justify-center gap-1.5
                       plate-btn rounded px-2 py-1.5 text-[13px] text-gold-300 font-serif
                       transition-colors hover:text-gold-200"
                   >
@@ -396,7 +406,7 @@ export default function PortDetail() {
                     }}
                     data-service="tribute"
                     aria-label="跳到交勘合那一栏"
-                    className="flex-1 basis-[calc(20%-0.5rem)] min-w-[6.2rem] flex items-center justify-center gap-1.5
+                    className="flex-1 basis-[calc(33.333%-0.4rem)] md:basis-[calc(20%-0.5rem)] min-w-[5.5rem] flex items-center justify-center gap-1.5
                       plate-btn rounded px-2 py-1.5 text-[13px] text-gold-300 font-serif
                       transition-colors hover:text-gold-200"
                   >
