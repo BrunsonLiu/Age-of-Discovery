@@ -1456,6 +1456,21 @@ assert(/\$\{achievements\.length\} 项成就/.test(helpSrc), '帮助里的成就
   }
   const arSrc = readFileSync(join(process.cwd(), 'scripts', 'audit-asset-refs.mjs'), 'utf8')
   assert(/unused-const/.test(arSrc), '素材审计有 unused-const 一档（键定义了没人读）')
+
+  /*
+   * 航线巡检也必须在这个命令里。
+   *
+   * 【为什么要它】`probe:economy` 量的是**单件**每航行日净利，判据线也按单件定
+   * （≤90）；而玩家看的是一船。2026-12-01 用整船口径一扫就看见
+   * 「塞维利亚→加的斯 丝绸 54nm/1天 4,620 金/天」「澳门→广州 丝绸 58nm/1天 2,500」
+   * —— 单件口径下分别是 77 和 25，都在红线内。**量尺量单件、玩家看整船，
+   * 印钞机从判据底下走过去了。**
+   */
+  assert(typeof pkg.scripts['audit:lanes'] === 'string', 'package.json 里有 audit:lanes 命令')
+  assert(pkg.scripts.audit.includes('audit:lanes'), 'audit 会跑航线巡检')
+  assert(existsSync(join(process.cwd(), 'scripts', 'audit_trade_lanes.ts')), 'scripts/audit_trade_lanes.ts 在')
+  const laneSrc = readFileSync(join(process.cwd(), 'scripts', 'audit_trade_lanes.ts'), 'utf8')
+  assert(/整船/.test(laneSrc) && /perDay/.test(laneSrc), '航线巡检算的是整船口径')
 }
 
 /* ============ 帮助里"走私赚钱，兄弟会引为知己"必须有实现 ============ */

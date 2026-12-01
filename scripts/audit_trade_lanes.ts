@@ -1,0 +1,133 @@
+/*
+ * 贸易航线巡检：每个港口对的最优货，按**整船口径**排出来。跑法 `npm run audit:lanes`。
+ *
+ * 【为什么需要它】
+ * `probe:economy` 量的是**单件**每航行日净利，判据线也是按单件定的（≤90）。
+ * 但玩家看的是一船：`单件毛利 × 能装多少件 ÷ 天数`。
+ * 2026-12-01 用整船口径一扫就看见两条刺眼的：
+ *   · 澳门 → 广州  丝绸  单件 +25 × 60 件 / **1 天** = 1500 金/天
+ *   · 塞维利亚 → 加的斯  丝绸  单件 +77 × 60 件 / 1 天
+ * 单件口径下它们分别是 25 和 77，都在 90 的红线之内 ——
+ * **量尺量的是单件，玩家看的是整船，于是印钞机从判据底下走过去了。**
+ *
+ * 这个脚本不做判定（数值合不合适要人拍板），只把排序摆出来：
+ * 改价格、改库存、加港口之后跑一次，谁变刺眼了一眼就看见。
+ *
+ * 口径说明：
+ *   · 买价 = selectBuyPrice（含 priceModifier 与热度）
+ *   · 卖价 = selectSellPrice（本港同货买价 × 0.85，与游戏内一致）
+ *   · 件数 = min(起点库存, 一艘卡拉维尔 100 件)
+ *   · 天数 = voyageDays（含风带与季节现象，与航程面板同一个函数）
+ */
+
+import { ports, portGoods } from '../src/data/ports'
+import { goods } from '../src/data/goods'
+import { selectBuyPrice, selectSellPrice } from '../src/store/useGameStore'
+import { routeFacts, voyageDays } from '../src/utils/voyage'
+
+const fleet = {
+  id: 1, name: 't', gold: 500, fame: 0, morale: 80, food: 200, water: 200,
+  currentPortId: null, isSailing: false, day: 1,
+  ships: [{ id: 1, name: 'x', type: 'caravel', capacity: 100, usedCapacity: 0, durability: 100, crew: 40, speed: 7, maxCrew: 40 }],
+  cargo: [], flagshipId: 1, trait: null,
+}
+const baseState = {
+  fleet,
+  currentRoute: null, routeProgress: 0, waypoint: null,
+  completedTasks: [], activeTasks: [], eventLog: [], discoveredPorts: [],
+  currentEvent: null, gamePhase: 'playing', marketStock: {}, seenMarketTips: [],
+  victoryDay: null, eventFlags: {},
+  stats: { daysSailed: 0, trades: 0, bestDeal: 0, pirateWins: 0, eventsSurvived: 0, historySeen: 0 },
+  achievements: [], pendingVoyage: null, stance: 'steady', routeIntel: {},
+  rivals: [], rivalNews: [], officers: [],
+  factionRep: { crown: 0, guild: 0, scholars: 0, brethren: 0 },
+  crewRoster: [], notoriety: { cruel: 0, mercy: 0, greed: 0, bold: 0, secret: 0 },
+} as never
+
+const CAP = 100
+const weather = { kind: 'clear', windDir: 0, windSpeed: 12, duration: 6 } as never
+
+interface Lane {
+  from: string
+  to: string
+  nm: number
+  days: number
+  good: string
+  buy: number
+  sell: number
+  qty: number
+  /** 整船毛利 */
+  gain: number
+  /** 整船毛利 / 航行日 */
+  perDay: number
+  /** 起始资金回报率：毛利率（毛利 ÷ 成本） */
+  marginPct: number
+}
+
+const lanes: Lane[] = []
+for (const a of ports) {
+  for (const b of ports) {
+    if (a.id === b.id) continue
+    const facts = routeFacts([a.latitude, a.longitude], [b.latitude, b.longitude], 1)
+    if (facts.distanceNm <= 0) continue
+    const days = voyageDays({
+      distanceNm: facts.distanceNm, windFavor: facts.windFavor,
+      phenomenonFactor: facts.phenomenonFactor,
+      fleet: fleet as never, officers: [], weather,
+    })
+    if (!Number.isFinite(days) || days <= 0) continue
+    let best: Lane | null = null
+    for (const g of goods) {
+      const buy = selectBuyPrice(baseState, a.id, g.id)
+      const sell = selectSellPrice(baseState, b.id, g.id)
+      if (buy == null || sell == null) continue
+      const margin = sell - buy
+      if (margin <= 0) continue
+      const pg = portGoods.find(p => p.portId === a.id && p.goodId === g.id)
+      const qty = Math.min(pg?.stock ?? 0, CAP)
+      if (qty <= 0) continue
+      const gain = margin * qty
+      const lane: Lane = {
+        from: a.nameCn, to: b.nameCn, nm: Math.round(facts.distanceNm), days,
+        good: g.nameCn, buy, sell, qty, gain,
+        perDay: gain / days,
+        marginPct: gain / (buy * qty),
+      }
+      if (!best || lane.perDay > best.perDay) best = lane
+    }
+    if (best) lanes.push(best)
+  }
+}
+
+lanes.sort((x, y) => y.perDay - x.perDay)
+
+const fmt = (n: number) => Math.round(n).toLocaleString('zh-CN')
+console.log(`港口 ${ports.length} 座 · 有向航线 ${lanes.length} 条（每对港只取最赚的那一样货）\n`)
+console.log('整船口径最赚的 12 条：')
+console.log('  #  出发 → 到达              货    单件      件数   天   整船/天   毛利%')
+for (const [i, l] of lanes.slice(0, 12).entries()) {
+  const name = `${l.from} → ${l.to}`.padEnd(22, ' ')
+  console.log(
+    `  ${String(i + 1).padStart(2)}  ${name}${l.good.padEnd(4, '　')}  ` +
+    `${String(l.buy).padStart(3)}→${String(l.sell).padStart(3)}  ` +
+    `${String(l.qty).padStart(3)}    ${String(l.days).padStart(2)}   ` +
+    `${fmt(l.perDay).padStart(6)}    ${Math.round(l.marginPct * 100)}%`,
+  )
+}
+
+/*
+ * 提示线：**不是判据，是观察窗**。
+ *
+ * 为什么不定成失败：数值合适不合适要人拍板（改一个价会顺着掮客推荐、
+ * 里程碑收益、存档旧价一起漂），这里的职责只是"每次跑都能看见谁最扎眼"。
+ */
+const hot = lanes.filter(l => l.perDay >= 1000)
+console.log(`\n整船日毛利 ≥ 1000 金的航线：${hot.length} 条`)
+for (const l of hot.slice(0, 8)) {
+  console.log(`  · ${l.from}→${l.to} ${l.good}  ${l.days} 天  ${fmt(l.perDay)} 金/天（毛利 ${Math.round(l.marginPct * 100)}%）`)
+}
+const fast = lanes.filter(l => l.marginPct >= 0.8 && l.days <= 2)
+console.log(`\n两天内、毛利率 ≥80% 的短线：${fast.length} 条（本金一天翻倍的"印钞机"候选）`)
+for (const l of fast.slice(0, 8)) {
+  console.log(`  · ${l.from}→${l.to} ${l.good}  ${l.nm}nm ${l.days} 天  毛利 ${Math.round(l.marginPct * 100)}%`)
+}
