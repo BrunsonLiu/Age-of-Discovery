@@ -11,6 +11,7 @@ import {
   pushPlank,
 } from '@/utils/miniGame'
 import { useMiniGameLoop } from '@/hooks/useMiniGameLoop'
+import { useIsTouchPrimary } from '@/hooks/useIsMobile'
 import { useFxStore as useFx } from '@/store/useFxStore'
 
 /**
@@ -21,6 +22,7 @@ export default function BoardingGame({ modifiers, onDone }: {
   onDone: (score: number) => void
 }) {
   const stateRef = useRef<BoardingState | null>(null)
+  const touch = useIsTouchPrimary()
   const [hint, setHint] = useState('')
 
   const plankRefs = useRef<(HTMLButtonElement | null)[]>([])
@@ -145,7 +147,7 @@ export default function BoardingGame({ modifiers, onDone }: {
 
       <p className="text-gold-300 text-xs font-serif text-center h-4">{hint}</p>
       <p className="text-xs font-serif text-gold-600 text-center">
-        按 1 / 2 / 3 或直接点跳板 · 进度条见红时推他
+        {touch ? '直接点跳板 · 进度条见红时推他' : '按 1 / 2 / 3 或直接点跳板 · 进度条见红时推他'}
       </p>
     </div>
   )

@@ -15,6 +15,7 @@ import {
   hagglePerformance,
 } from '@/utils/miniGame'
 import { useMiniGameLoop } from '@/hooks/useMiniGameLoop'
+import { useIsTouchPrimary, useShortViewport } from '@/hooks/useIsMobile'
 import { useFxStore as useFx } from '@/store/useFxStore'
 
 /**
@@ -44,6 +45,8 @@ export default function HaggleGame({ modifiers, onDone }: {
   onDone: (score: number) => void
 }) {
   const stateRef = useRef<HaggleState | null>(null)
+  const short = useShortViewport()
+  const touch = useIsTouchPrimary()
   const [price, setPrice] = useState(HAGGLE_START_PRICE)
   const [hint, setHint] = useState('对方开口报价了。')
   const [broken, setBroken] = useState(false)
@@ -140,14 +143,14 @@ export default function HaggleGame({ modifiers, onDone }: {
   }
 
   return (
-    <div className="p-5 space-y-4">
+    <div className={short ? 'p-2 space-y-2' : 'p-5 space-y-4'}>
       {/* 价格标尺 */}
       <div>
         <div className="flex items-center justify-between text-xs font-serif text-gold-600 mb-2">
           <span>价码标尺（刻度，不是金币）</span>
           <span>第 <span ref={roundRef}>1</span>/{HAGGLE_ROUNDS} 轮</span>
         </div>
-        <div className="relative h-10 rounded-lg border border-gold-700/30 bg-ocean-800/60 overflow-hidden">
+        <div className={`relative ${short ? 'h-8' : 'h-10'} rounded-lg border border-gold-700/30 bg-ocean-800/60 overflow-hidden`}>
           {/* 刻度 */}
           <div className="absolute inset-0 flex justify-between px-1 pointer-events-none">
             {[0, 1, 2, 3, 4, 5, 6, 7].map(i => (
@@ -182,9 +185,9 @@ export default function HaggleGame({ modifiers, onDone }: {
       </div>
 
       {/* 当前报价 */}
-      <div className="text-center rounded-lg border border-gold-700/30 bg-ocean-800/40 py-3">
+      <div className={`text-center rounded-lg border border-gold-700/30 bg-ocean-800/40 ${short ? 'py-2' : 'py-3'}`}>
         <p className="text-xs font-serif text-gold-600">当前价码</p>
-        <p className="text-3xl font-serif text-gold-200">
+        <p className={`${short ? 'text-2xl' : 'text-3xl'} font-serif text-gold-200`}>
           {broken ? '谈崩' : `${price}`}
         </p>
         <p className="text-xs font-serif text-gold-600 mt-0.5">
@@ -198,8 +201,9 @@ export default function HaggleGame({ modifiers, onDone }: {
       <div className="grid grid-cols-3 gap-2">
         <button
           tabIndex={-1}
+          data-testid="haggle-raise"
           onClick={() => { const s = stateRef.current; if (s && !s.finished) act(s, 'raise') }}
-          className="py-3 rounded-lg border border-gold-700/40 bg-ocean-800/60 hover:bg-gold-700/30 press transition-all"
+          className={`${short ? 'py-2' : 'py-3'} rounded-lg border border-gold-700/40 bg-ocean-800/60 hover:bg-gold-700/30 press transition-all`}
         >
           <div className="text-base text-gold-200">加价 ↑</div>
           <div className="text-xs font-serif text-gold-500 mt-0.5">+{HAGGLE_RAISE_STEP}</div>
@@ -207,7 +211,7 @@ export default function HaggleGame({ modifiers, onDone }: {
         <button
           tabIndex={-1}
           onClick={() => { const s = stateRef.current; if (s && !s.finished) act(s, 'concede') }}
-          className="py-3 rounded-lg border border-gold-700/40 bg-ocean-800/60 hover:bg-gold-700/30 press transition-all"
+          className={`${short ? 'py-2' : 'py-3'} rounded-lg border border-gold-700/40 bg-ocean-800/60 hover:bg-gold-700/30 press transition-all`}
         >
           <div className="text-base text-gold-200">成交 ↓</div>
           <div className="text-xs font-serif text-gold-500 mt-0.5">按这个价成交</div>
@@ -215,9 +219,9 @@ export default function HaggleGame({ modifiers, onDone }: {
         <button
           tabIndex={-1}
           onClick={() => { const s = stateRef.current; if (s && !s.finished) act(s, 'accept') }}
-          className="py-3 rounded-lg border border-gold-700/40 bg-ocean-800/60 hover:bg-gold-700/30 press transition-all"
+          className={`${short ? 'py-2' : 'py-3'} rounded-lg border border-gold-700/40 bg-ocean-800/60 hover:bg-gold-700/30 press transition-all`}
         >
-          <div className="text-base text-gold-200">收手 ␣</div>
+          <div className="text-base text-gold-200">{touch ? '收手' : '收手 ␣'}</div>
           <div className="text-xs font-serif text-gold-500 mt-0.5">对方再让一步</div>
         </button>
       </div>

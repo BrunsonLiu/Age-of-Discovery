@@ -13,6 +13,7 @@ import {
   escapePerformance,
 } from '@/utils/miniGame'
 import { arrowToDir, useMiniGameLoop } from '@/hooks/useMiniGameLoop'
+import { useIsTouchPrimary, useShortViewport } from '@/hooks/useIsMobile'
 import { useFxStore as useFx } from '@/store/useFxStore'
 
 /** 方向 → 实际派发的键盘 key（与 arrowToDir 认识的键完全一致） */
@@ -37,6 +38,8 @@ export default function EscapeGame({ modifiers, onDone }: {
   onDone: (score: number) => void
 }) {
   const stateRef = useRef<EscapeState | null>(null)
+  const short = useShortViewport()
+  const touch = useIsTouchPrimary()
   const [hint, setHint] = useState('')
 
   // DOM 直改引用
@@ -103,15 +106,16 @@ export default function EscapeGame({ modifiers, onDone }: {
   })
 
   return (
-    <div className="p-5 space-y-3">
-      {/* 方向键指示盘：中央是"你"，四周是来袭方向 */}
-      <div className="relative mx-auto w-56 h-56">
+    <div className={short ? 'p-2 space-y-1.5' : 'p-5 space-y-3'}>
+      {/* 方向键指示盘：中央是"你"，四周是来袭方向。
+          横屏 390px 高时缩到 176px：224px 的盘 + 四行状态会把退出入口顶到屏外。 */}
+      <div className={`relative mx-auto ${short ? 'w-44 h-44' : 'w-56 h-56'}`}>
         {/* 中央：你自己 */}
-        <div className="absolute inset-0 m-auto w-16 h-16 rounded-full border-2 border-gold-600/60 bg-ocean-800/70 flex items-center justify-center">
+        <div className={`absolute inset-0 m-auto ${short ? 'w-14 h-14' : 'w-16 h-16'} rounded-full border-2 border-gold-600/60 bg-ocean-800/70 flex items-center justify-center`}>
           {/* 原来这里是一个彩色 emoji 🧍（Windows 上还带肤色），
               摆在罗盘环正中，是整屏唯一的非铜木颜色。
               换成同源的线性图标：1.6 描边、金色，与侧栏铭牌/小游戏角标一致。 */}
-          <PersonStanding size={30} strokeWidth={1.6} className="text-gold-300" aria-hidden="true" />
+          <PersonStanding size={short ? 24 : 30} strokeWidth={1.6} className="text-gold-300" aria-hidden="true" />
         </div>
         {/* 四个来袭方向。
             触屏上直接点箭头即可：这里派发的就是方向键，
@@ -140,7 +144,7 @@ export default function EscapeGame({ modifiers, onDone }: {
               }}
               onContextMenu={(e) => e.preventDefault()}
               ref={el => { arrowRefs.current[i] = el }}
-              className={`absolute w-14 h-14 rounded-lg border-2 flex items-center justify-center text-xl transition-none touch-none select-none active:scale-95 ${pos[dir]}`}
+              className={`absolute ${short ? 'w-12 h-12' : 'w-14 h-14'} rounded-lg border-2 flex items-center justify-center text-xl transition-none touch-none select-none active:scale-95 ${pos[dir]}`}
               style={{ opacity: '0.22' }}
             >
               {ESCAPE_DIR_KEY[dir]}
@@ -162,7 +166,7 @@ export default function EscapeGame({ modifiers, onDone }: {
         <span className="text-gold-500">
           已格挡 <span ref={dodgedRef} className="ink-good">0</span> 次
         </span>
-        <span className="text-gold-600">方向键或 WASD（触屏：直接点亮的那一格）</span>
+        <span className="text-gold-600">{touch ? '直接点亮的那一格' : '方向键或 WASD'}</span>
       </div>
 
       <p className="text-gold-300 text-xs font-serif text-center h-4">{hint}</p>

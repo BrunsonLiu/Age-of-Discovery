@@ -129,6 +129,7 @@ export default function StormGame({ modifiers, onDone }: {
 
       <button
         tabIndex={touch ? 0 : -1}
+        data-testid="storm-reef"
         onClick={() => {
           const s = stateRef.current
           if (!s) return

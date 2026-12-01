@@ -15,6 +15,7 @@ import {
   skipGambleRound,
 } from '@/utils/miniGame'
 import { useMiniGameLoop } from '@/hooks/useMiniGameLoop'
+import { useIsTouchPrimary, useShortViewport } from '@/hooks/useIsMobile'
 import { useFxStore as useFx } from '@/store/useFxStore'
 
 /**
@@ -37,6 +38,8 @@ export default function GambleGame({ modifiers, onDone }: {
   onDone: (score: number) => void
 }) {
   const stateRef = useRef<GambleState | null>(null)
+  const short = useShortViewport()
+  const touch = useIsTouchPrimary()
   const [hint, setHint] = useState('')
   const [bankroll, setBankroll] = useState(0)
   const [round, setRound] = useState(1)
@@ -149,13 +152,14 @@ export default function GambleGame({ modifiers, onDone }: {
   }, [])
 
   return (
-    <div className="p-5 space-y-3">
-      {/* 庄家的区间牌 */}
-      <div className="rounded-lg border-2 border-gold-700/40 bg-ocean-800/60 p-4 text-center">
+    <div className={short ? 'p-2 space-y-1.5' : 'p-5 space-y-3'}>
+      {/* 庄家的区间牌。横屏 390px 高时压低上下留白与字号，
+          保证「见好就收」也在首屏内，而不是要滚动才找得到。 */}
+      <div className={`rounded-lg border-2 border-gold-700/40 bg-ocean-800/60 ${short ? 'p-2' : 'p-4'} text-center`}>
         <p className="text-xs font-serif text-gold-600 mb-1">
           {revealed ? '庄家开牌' : '庄家报了区间（点数在此范围内）'}
         </p>
-        <div className="text-3xl font-serif text-gold-200 tracking-widest">
+        <div className={`${short ? 'text-2xl' : 'text-3xl'} font-serif text-gold-200 tracking-widest`}>
           <span ref={rangeRef}>{'--'}</span>
         </div>
         <div className="flex items-center justify-center gap-4 mt-2 text-xs font-serif">
@@ -181,8 +185,9 @@ export default function GambleGame({ modifiers, onDone }: {
       <div className="grid grid-cols-3 gap-2">
         <button
           tabIndex={-1}
+          data-testid="gamble-bet-high"
           onClick={() => { const s = stateRef.current; if (s && !s.revealed) bet(s, 'high') }}
-          className="py-3 rounded-lg border border-gold-700/40 bg-ocean-800/60 hover:bg-gold-700/30 press transition-all"
+          className={`${short ? 'py-2' : 'py-3'} rounded-lg border border-gold-700/40 bg-ocean-800/60 hover:bg-gold-700/30 press transition-all`}
         >
           <div className="text-lg text-gold-200">押大 ↑</div>
           <div className="text-xs font-serif text-gold-500 mt-0.5">赢 {GAMBLE_STAKE} 枚</div>
@@ -190,7 +195,7 @@ export default function GambleGame({ modifiers, onDone }: {
         <button
           tabIndex={-1}
           onClick={() => { const s = stateRef.current; if (s && !s.revealed) bet(s, 'low') }}
-          className="py-3 rounded-lg border border-gold-700/40 bg-ocean-800/60 hover:bg-gold-700/30 press transition-all"
+          className={`${short ? 'py-2' : 'py-3'} rounded-lg border border-gold-700/40 bg-ocean-800/60 hover:bg-gold-700/30 press transition-all`}
         >
           <div className="text-lg text-gold-200">押小 ↓</div>
           <div className="text-xs font-serif text-gold-500 mt-0.5">赢 {GAMBLE_STAKE} 枚</div>
@@ -198,7 +203,7 @@ export default function GambleGame({ modifiers, onDone }: {
         <button
           tabIndex={-1}
           onClick={() => { const s = stateRef.current; if (s && !s.revealed) { skipGambleRound(s); setRevealed(true); scheduleNext(s) } }}
-          className="py-3 rounded-lg border border-gold-700/40 bg-ocean-800/60 hover:bg-gold-700/30 press transition-all"
+          className={`${short ? 'py-2' : 'py-3'} rounded-lg border border-gold-700/40 bg-ocean-800/60 hover:bg-gold-700/30 press transition-all`}
         >
           <div className="text-lg text-gold-200">不押 ←→</div>
           <div className="text-xs font-serif text-gold-500 mt-0.5">观望一手</div>
@@ -211,7 +216,7 @@ export default function GambleGame({ modifiers, onDone }: {
         className="w-full flex items-center justify-center gap-1.5 py-2 text-xs font-serif text-gold-300 bg-ocean-800/60 hover:bg-gold-700/25 rounded-lg press transition-all"
       >
         <Coins size={12} aria-hidden="true" />
-        见好就收（空格）· 带着 {bankroll} 枚筹码
+        {touch ? '见好就收' : '见好就收（空格）'} · 带着 {bankroll} 枚筹码
       </button>
     </div>
   )

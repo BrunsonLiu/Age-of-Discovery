@@ -14,7 +14,7 @@ import {
 import { arrowToDir, useMiniGameLoop } from '@/hooks/useMiniGameLoop'
 import { useFxStore as useFx } from '@/store/useFxStore'
 import TouchKeyPad from '@/components/ui/TouchKeyPad'
-import { useIsTouchPrimary } from '@/hooks/useIsMobile'
+import { useIsTouchPrimary, useShortViewport } from '@/hooks/useIsMobile'
 
 /**
  * 瞭望：灯号记忆序列。
@@ -40,6 +40,7 @@ export default function LookoutGame({ modifiers, onDone }: {
 
   /** 触屏：复现阶段需要一套方向键 */
   const isTouch = useIsTouchPrimary()
+  const short = useShortViewport()
 
   useEffect(() => {
     stateRef.current = createLookoutState()
@@ -130,19 +131,19 @@ export default function LookoutGame({ modifiers, onDone }: {
   const showInput = phase === 'input'
 
   return (
-    <div className="p-5 space-y-4">
+    <div className={short ? 'p-2 space-y-2' : 'p-5 space-y-4'}>
       {/* 信号灯塔 */}
       <div>
-        <div className="flex items-center justify-between text-xs font-serif text-gold-600 mb-2">
+        <div className={`flex items-center justify-between text-xs font-serif text-gold-600 ${short ? 'mb-1' : 'mb-2'}`}>
           <span>瞭望信号灯</span>
           <span>第 <span ref={seqTextRef} className="text-gold-400">{LOOKOUT_START_LEN}</span> 盏</span>
         </div>
-        <div className="grid grid-cols-4 gap-2">
+        <div className={`grid grid-cols-4 ${short ? 'gap-1.5' : 'gap-2'}`}>
           {ESCAPE_DIRS.map((dir, i) => (
             <div
               key={dir}
               ref={el => { lampRefs.current[i] = el }}
-              className="h-16 rounded-lg border-2 border-gold-700/40 bg-ocean-800/60 flex flex-col items-center justify-center transition-none"
+              className={`${short ? 'h-12' : 'h-16'} rounded-lg border-2 border-gold-700/40 bg-ocean-800/60 flex flex-col items-center justify-center transition-none`}
               style={{ opacity: '0.28' }}
             >
               <span className="text-xl text-gold-300">{ESCAPE_DIR_KEY[dir]}</span>
@@ -156,7 +157,7 @@ export default function LookoutGame({ modifiers, onDone }: {
 
       {/* 复现进度 */}
       <div>
-        <div className="flex items-center justify-between text-xs font-serif text-gold-600 mb-1.5">
+        <div className={`flex items-center justify-between text-xs font-serif text-gold-600 ${short ? 'mb-1' : 'mb-1.5'}`}>
           <span>你的复现</span>
           <span className="text-gold-400">第 {round} 轮</span>
         </div>
@@ -165,7 +166,7 @@ export default function LookoutGame({ modifiers, onDone }: {
             <div
               key={i}
               ref={el => { slotRefs.current[i] = el }}
-              className="w-6 h-6 rounded border-2"
+              className={`${short ? 'w-5 h-5' : 'w-6 h-6'} rounded border-2`}
               style={{ background: 'rgba(15,32,48,0.6)', borderColor: 'rgba(201,169,110,0.3)' }}
             />
           ))}
@@ -184,14 +185,19 @@ export default function LookoutGame({ modifiers, onDone }: {
 
       <p className="text-gold-300 text-xs font-serif text-center h-4">
         {showInput
-          ? hint || '按方向键复现灯号'
+          ? hint || (isTouch ? '点下方对应方向复现' : '按方向键复现灯号')
           : phase === 'lead' ? '准备……'
           : phase === 'roundOver' ? hint || '看仔细'
           : '看仔细'}
       </p>
-      <p className="text-xs font-serif text-gold-600 text-center">
-        {showInput ? '方向键或 WASD · 顺序不能错' : '灯号亮起时不要按键'}
-      </p>
+      {/* 短视口只留一句 hint：方向键在屏内比重复说明重要 */}
+      {!short && (
+        <p className="text-xs font-serif text-gold-600 text-center">
+          {showInput
+            ? (isTouch ? '点亮的方向键 · 顺序不能错' : '方向键或 WASD · 顺序不能错')
+            : '灯号亮起时不要按键'}
+        </p>
+      )}
 
       {/* 触屏：复现阶段给一套方向键。
           没有它，瞭望（记灯号）在手机上完全没法玩——它是纯键盘玩法。 */}
