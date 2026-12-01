@@ -72,3 +72,31 @@ for (const tier of ['orphan', 'pattern']) {
   for (const r of g) console.log(`  ${r.rel}   <- ${r.where}`);
 }
 console.log(`\n合计 ${rows.length} 个文件：literal ${byTier('literal').length} / pattern ${byTier('pattern').length} / orphan ${byTier('orphan').length}`);
+
+/*
+ * ---- 第四档：unused-const ----
+ *
+ * 上面前三档判的是"这个文件有没有被 src 提到"。但资源清单里最隐蔽的一类
+ * 根本不会变成 orphan：**键定义了、路径拼好了、文件也在，就是没有人读那个键**。
+ *
+ * 2026-12-01 手工抓到三张：`FX_ASSETS.spray` / `.clouds` / `.smokePuff` ——
+ * 合计 676KB，全是**被替换掉的旧方案**（WeatherFx 的注释里就写着"不再用
+ * weather_clouds 平铺"），素材和键都没跟着清。它们藏在文件名的 `literal` 档里，
+ * 所以前三档永远是绿的 —— 量尺量错了东西。
+ *
+ * 判据：对 `data/envAssets.ts` 里每个 `key: `${BASE}assets/...`` 形式的键，
+ * 检查**除定义文件之外**的 src 里有没有 `ASSETS.key` 这样的读取。
+ */
+{
+  const envPath = path.join(SRC, 'data', 'envAssets.ts');
+  const envTxt = fs.readFileSync(envPath, 'utf8');
+  const others = chunks.filter((c) => c.f !== envPath).map((c) => c.txt).join('\n');
+  // 抓 `key: `${BASE}assets/xxx.yyy`` 这一种写法（本项目的资源清单都用它）
+  const keys = [...envTxt.matchAll(/(\w+):\s*`\$\{BASE\}assets\/([^`]+)`/g)]
+    .map((m) => ({ key: m[1], file: m[2] }));
+  const unused = keys.filter(({ key }) =>
+    !new RegExp(`(?:FX_ASSETS|BG_ASSETS|ENV_ASSETS)\\.${key}\\b`).test(others));
+  console.log(`\n[unused-const] ${unused.length}   （清单里定义了、但没有人读那个键）`);
+  for (const u of unused) console.log(`  ${u.key}  ->  assets/${u.file}`);
+  if (unused.length > 0) process.exitCode = 1;
+}

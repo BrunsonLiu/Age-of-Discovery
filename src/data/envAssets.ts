@@ -26,16 +26,26 @@
 
 const BASE = (import.meta.env?.BASE_URL as string | undefined) || '/'
 
+/*
+ * 【2026-12-01：删了三个没人读的键】
+ *
+ * `spray`（fx_spray.webp，356KB）、`clouds`（weather_clouds.webp，192KB）、
+ * `smokePuff`（fx_smoke_puff.webp，128KB）——三张 676KB 的贴图躺在 public 里，
+ * 每次构建都跟着 dist 发出去，而 `FX_ASSETS.<key>` 全项目零读取。
+ * 它们都是**被替换掉的旧方案**（WeatherFx 的注释里就写着"为什么不再用
+ * weather_clouds 平铺""fx_spray 用 repeat-x 的那版已删"），
+ * 只是素材和键没跟着清 —— 素材没有去处，就不该留在发布目录里。
+ *
+ * 同类问题现在由 `scripts/audit-asset-refs.mjs` 的 `unused-const` 一档盯着：
+ * 键定义了、路径拼好了，但没有人 `FX_ASSETS.xxx`。
+ */
 export const FX_ASSETS = {
   rain: `${BASE}assets/fx/fx_rain.webp`,
   fog: `${BASE}assets/fx/fx_fog.webp`,
-  spray: `${BASE}assets/fx/fx_spray.webp`,
-  clouds: `${BASE}assets/fx/weather_clouds.webp`,
   bowWave: `${BASE}assets/fx/fx_bow_wave.webp`,
   cannonFlash: `${BASE}assets/fx/fx_cannon_flash.webp`,
   waterSpout: `${BASE}assets/fx/fx_water_spout.webp`,
   hullBurst: `${BASE}assets/fx/fx_hull_burst.webp`,
-  smokePuff: `${BASE}assets/fx/fx_smoke_puff.webp`,
 } as const
 
 export const BG_ASSETS = {

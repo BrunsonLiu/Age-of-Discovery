@@ -1407,6 +1407,57 @@ const helpSrc = readFileSync(join(process.cwd(), 'src', 'components', 'intro', '
 }
 assert(!/花 80 金币买/.test(helpSrc), '帮助里的情报价不许写死 80')
 assert(/\$\{achievements\.length\} 项成就/.test(helpSrc), '帮助里的成就数来自 achievements.length')
+/* ============ 资源清单里的每个键都必须有人读 ============ */
+/*
+ * 【为什么钉】`FX_ASSETS` 里曾经有三个键没人读：`spray`（fx_spray.webp 356KB）、
+ * `clouds`（weather_clouds.webp 192KB）、`smokePuff`（fx_smoke_puff.webp 128KB）。
+ * 三张 676KB 的贴图每次构建都跟着 dist 发出去，而三处读取点零命中 ——
+ * 它们都是**被替换掉的旧方案**（WeatherFx 的注释里就写着"不再用 weather_clouds 平铺"），
+ * 只是素材和键没跟着清。
+ *
+ * 而 `scripts/audit-asset-refs.mjs` 原来的三档（literal/pattern/orphan）判的是
+ * "文件名有没有在 src 里出现过"—— 键定义那一行就算命中，所以这类问题它永远绿。
+ * 现在加了第四档 unused-const。
+ */
+{
+  const envSrc = readFileSync(join(process.cwd(), 'src', 'data', 'envAssets.ts'), 'utf8')
+  const envCode = envSrc.replace(/\/\*[\s\S]*?\*\//g, '')
+  const keys = [...envCode.matchAll(/(\w+):\s*`\$\{BASE\}assets\//g)].map(m => m[1])
+  assert(keys.length >= 6, `资源清单里至少 6 个键（实际 ${keys.length}）`)
+  const srcFiles: string[] = []
+  const walkSrc = (dir: string) => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const p = join(dir, e.name)
+      if (e.isDirectory()) walkSrc(p)
+      else if (/\.(ts|tsx)$/.test(e.name) && !p.endsWith(join('data', 'envAssets.ts'))) srcFiles.push(p)
+    }
+  }
+  walkSrc(join(process.cwd(), 'src'))
+  const others = srcFiles.map(f => readFileSync(f, 'utf8')).join('\n')
+  for (const k of keys) {
+    assert(new RegExp(`(?:FX_ASSETS|BG_ASSETS|ENV_ASSETS)\\.${k}\\b`).test(others),
+      `资源清单的键 ${k} 有人读（没有人读的键 = 素材白带在 dist 里）`)
+  }
+}
+
+/* ============ 审计脚本必须有去处 ============ */
+/*
+ * 项目里有四个审计脚本（素材引用 / 死字段 / 事件链 / 场景键覆盖），
+ * 但一直只在注释里被提过 —— **没人跑**。写了不跑等于没写：
+ * 2026-12-01 那三张没人读的贴图就是这么躺了几轮的。
+ * 现在收进 `npm run audit`；这条判据保证命令还在、脚本还在。
+ */
+{
+  const pkg = JSON.parse(readFileSync(join(process.cwd(), 'package.json'), 'utf8')) as { scripts: Record<string, string> }
+  assert(typeof pkg.scripts.audit === 'string', 'package.json 里有 audit 命令')
+  for (const f of ['audit-asset-refs.mjs', 'audit-dead-fields.mjs', 'audit-event-chain.mjs']) {
+    assert(pkg.scripts.audit.includes(f), `audit 命令跑 ${f}`)
+    assert(existsSync(join(process.cwd(), 'scripts', f)), `scripts/${f} 还在`)
+  }
+  const arSrc = readFileSync(join(process.cwd(), 'scripts', 'audit-asset-refs.mjs'), 'utf8')
+  assert(/unused-const/.test(arSrc), '素材审计有 unused-const 一档（键定义了没人读）')
+}
+
 /* ============ 帮助里"走私赚钱，兄弟会引为知己"必须有实现 ============ */
 /*
  * 【为什么钉】帮助页那句「同一个行为，两副面孔：击退海盗，王室赏识你、
