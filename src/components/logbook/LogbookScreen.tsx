@@ -415,7 +415,13 @@ function TaskPage() {
                 data-testid={`task-locked-${t.id}`}
                 className="flex items-center gap-2.5 rounded-sm border border-gold-700/15 bg-black/10 px-3 py-2"
               >
-                <span className="shrink-0 rounded-sm border border-gold-700/30 px-1.5 py-px text-[12px] font-serif text-gold-600">
+                {/*
+                  320：这一行只有 256px，类型签 38 + 「第 30 天 · 在塞维利亚接」132
+                  把标题压到 76px —— 实测「新大陆的烟叶」「东印度的账本」
+                  「送一船生丝去满剌加」都被截成半句。类型签是三者里最轻的信息
+                  （标题与奖励已经说明是什么单），窄屏让它让位给标题；360 以上照常显示。
+                */}
+                <span className="hidden shrink-0 rounded-sm border border-gold-700/30 px-1.5 py-px text-[12px] font-serif text-gold-600 min-[360px]:inline-block">
                   {TYPE_LABEL[t.type] ?? t.type}
                 </span>
                 <h3 className="min-w-0 truncate font-serif text-[13px] text-gold-500">{t.title}</h3>

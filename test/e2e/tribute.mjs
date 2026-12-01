@@ -15,7 +15,10 @@ try { puppeteer = (await import('puppeteer-core')).default }
 catch { puppeteer = (await import('file:///C:/Users/Brunson/.workbuddy/binaries/node/workspace/node_modules/puppeteer-core/lib/puppeteer/puppeteer-core.js')).default }
 
 const EDGE = process.env.EDGE_PATH ?? 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
-const BASE = process.env.GAME_URL ?? 'http://127.0.0.1:5181/Age-of-Discovery/'
+// 默认跟其余 100+ 条 e2e 一样打 5174（dev）。
+// 原来默认 5181 —— 那是 scene-missing-prod 用的 dist 静态服务器，
+// 谁都没有常驻它，`npm run test:e2e:tribute` 一跑就是 ERR_CONNECTION_REFUSED。
+const BASE = process.env.GAME_URL ?? 'http://localhost:5174/Age-of-Discovery/'
 const SHOTS = '.workbuddy/shots'
 
 let pass = 0

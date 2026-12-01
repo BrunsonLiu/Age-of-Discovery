@@ -61,14 +61,19 @@ export default function VoyageNextCard() {
             const p = ports.find(x => x.id === suggest.id)
             if (p) setCenter([p.latitude, p.longitude])
           }}
-          className="mt-2 w-full flex items-center justify-between gap-2 rounded-sm border border-gold-700/25 bg-gold-700/12 px-2 py-1.5 press text-left hover:bg-gold-700/25 transition-colors"
+          className="mt-2 w-full flex flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-sm border border-gold-700/25 bg-gold-700/12 px-2 py-1.5 press text-left hover:bg-gold-700/25 transition-colors"
           title="在地图上定位这个港口"
         >
-          <span className="flex items-center gap-1 text-gold-100 font-serif text-[13px] min-w-0">
+          {/*
+            320：这一行只有 ~232px，右侧「2917 海里 · 约 12 天 ▸」占掉 140，
+            港名只剩 95px —— 「下一站：埃尔米纳」被截成「下一站：埃尔…」。
+            窄屏让港名独占一行，里程换到第二行右对齐；360 以上仍是一行。
+          */}
+          <span className="flex min-w-0 basis-full items-center gap-1 text-gold-100 font-serif text-[13px] min-[360px]:basis-auto">
             <MapPin size={12} aria-hidden="true" className="shrink-0" />
             <span className="truncate">下一站：{suggest.nameCn}</span>
           </span>
-          <span className="flex items-center gap-1 text-gold-400 font-serif text-[12px] shrink-0">
+          <span className="ml-auto flex shrink-0 items-center gap-1 text-gold-400 font-serif text-[12px]">
             {/* 里程为空 = 航线几何还没就绪（见 useVoyageNext）：宁可空着也不给错的 */}
             {suggest.distanceNm == null
               ? ''
