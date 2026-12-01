@@ -466,7 +466,7 @@ export default function FleetPanel() {
                     <span className={`flex items-center gap-1 ${
                       att.tone === 'good' ? 'text-safe-400' : att.tone === 'bad' ? 'text-danger-400' : 'text-gold-500'
                     }`}>
-                      <span aria-hidden>{'★'.repeat(att.level)}{'☆'.repeat(Math.max(0, 3 - att.level + 1))}</span>
+                      <span aria-hidden>{'★'.repeat(att.level)}{'☆'.repeat(Math.max(0, 5 - att.level))}</span>
                       {att.label} <span className="font-mono text-xs">({rep > 0 ? '+' : ''}{rep})</span>
                     </span>
                   </div>

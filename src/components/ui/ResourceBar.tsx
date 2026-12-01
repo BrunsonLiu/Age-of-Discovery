@@ -77,11 +77,11 @@ export default function ResourceBar({
       */}
       <span
         aria-hidden={hint ? undefined : true}
-        className={`hidden sm:block shrink-0 w-[5.5rem] text-right text-[12px] font-serif truncate ${hintColor}`}
+        className={`block shrink-0 w-[5.5rem] text-right text-[12px] font-serif truncate ${hintColor}`}
       >
         {hint ?? ''}
       </span>
-      <span className="text-[12px] text-gold-400 font-mono tabular-nums w-[4.5rem] text-right shrink-0">
+      <span className="text-[13px] sm:text-[15px] text-gold-400 font-mono tabular-nums w-[4.5rem] text-right shrink-0">
         {value}/{maxValue}
       </span>
     </div>

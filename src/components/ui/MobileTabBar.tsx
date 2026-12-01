@@ -43,7 +43,7 @@ interface Item {
  * 两行而非一行：十个入口一行排开需要 ~520px，横向滚动会把「港口」「贸易」
  * 这类高频入口推到屏幕外——玩家找不到，就等于没有。
  *
- * 高度固定在 ~76px（两行 × 38px），不随按钮数变化。
+ * 高度固定在 ~87px（两行 × 40px + 间距与安全区），不随按钮数变化。
  */
 export default function MobileTabBar({
   buttons, activePanel, onToggle, showHelp, onToggleHelp,
@@ -58,7 +58,7 @@ export default function MobileTabBar({
       aria-pressed={it.active}
       title={it.disabled ? '还在海上，靠岸后才能上岸' : it.label}
       data-testid={it.key === 'view' ? 'view-mode-switch' : undefined}
-      className={`relative flex flex-col items-center justify-center gap-1 py-2 rounded-md transition-all duration-200 active:scale-95 ${
+      className={`relative flex h-10 flex-col items-center justify-center gap-0.5 rounded-md px-0.5 py-0 transition-all duration-200 active:scale-95 ${
         it.disabled
           ? 'opacity-40 cursor-not-allowed text-gold-600'
           : it.active
@@ -67,7 +67,7 @@ export default function MobileTabBar({
       } ${it.emphasis && !it.disabled ? 'ring-1 ring-gold-500/45' : ''}`}
     >
       <span className="shrink-0 flex items-center justify-center">{it.icon}</span>
-      <span className="font-serif text-xs leading-none whitespace-nowrap">{it.label}</span>
+      <span className="font-serif text-xs leading-none whitespace-nowrap">{it.disabled ? '靠岸后上岸' : it.label}</span>
       {/* 新见闻的小圆点：移动端没有侧栏，这个信号不能只在桌面有 */}
       {it.badge != null && it.badge > 0 && (
         <span

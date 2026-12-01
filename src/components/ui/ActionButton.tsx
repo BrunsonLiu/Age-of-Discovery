@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useId, type ReactNode } from 'react'
 import { clsx } from 'clsx'
 
 interface ActionButtonProps {
@@ -6,6 +6,8 @@ interface ActionButtonProps {
   children: ReactNode
   variant?: 'primary' | 'danger' | 'secondary'
   disabled?: boolean
+  /** 禁用原因必须直接可见：触屏玩家拿不到 title，也不能靠猜灰色按钮。 */
+  disabledReason?: string
   className?: string
   /** 给 e2e / 审计用的稳定锚点（面板里常有同款按钮，按文字点很脆） */
   testId?: string
@@ -44,26 +46,37 @@ export default function ActionButton({
   children,
   variant = 'primary',
   disabled = false,
+  disabledReason,
   className = '',
   testId,
   icon,
 }: ActionButtonProps) {
+  const reasonId = useId()
   return (
-    <button
-      data-testid={testId}
-      onClick={onClick}
-      disabled={disabled}
-      className={clsx(
-        'inline-flex items-center gap-1.5 px-4 py-2 rounded text-[15px] leading-5',
-        'transition-all duration-200 ease-out',
-        'font-serif tracking-[0.04em]',
-        variantStyles[variant],
-        disabled && 'opacity-40 cursor-not-allowed pointer-events-none',
-        className,
+    <span className="inline-flex max-w-full flex-col items-start gap-1 align-middle">
+      <button
+        data-testid={testId}
+        onClick={onClick}
+        disabled={disabled}
+        aria-describedby={disabled && disabledReason ? reasonId : undefined}
+        title={disabled ? disabledReason : undefined}
+        className={clsx(
+          'inline-flex max-w-full items-center gap-1.5 px-4 py-2 rounded text-[15px] leading-5',
+          'transition-all duration-200 ease-out',
+          'font-serif tracking-[0.04em]',
+          variantStyles[variant],
+          disabled && 'opacity-40 cursor-not-allowed pointer-events-none',
+          className,
+        )}
+      >
+        {icon && <span className="flex-shrink-0">{icon}</span>}
+        {children}
+      </button>
+      {disabled && disabledReason && (
+        <span id={reasonId} className="font-serif text-[12px] leading-tight text-danger-200">
+          {disabledReason}
+        </span>
       )}
-    >
-      {icon && <span className="flex-shrink-0">{icon}</span>}
-      {children}
-    </button>
+    </span>
   )
 }

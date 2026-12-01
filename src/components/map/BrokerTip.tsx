@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { X, Anchor, PackageOpen, ChevronDown, ChevronUp } from 'lucide-react'
 import { useGameStore, selectBestDeal, selectCargoSale, selectDealTalentBonus, selectReturnLeg } from '@/store/useGameStore'
 import { useMapStore } from '@/store/useMapStore'
@@ -33,7 +33,7 @@ import { useIsMobile } from '@/hooks/useIsMobile'
  * （卡片底边 709px、底栏顶边 ~700px），点不到。底栏高度随折行变（42/64/三行），
  * 任何写死的 bottom 都会在某一档算错。改成按文档流往上叠，结构上不可能重叠。
  */
-export default function BrokerTip({ placement = 'float' }: { placement?: 'float' | 'stack' }) {
+export default function BrokerTip({ placement = 'float', fallback }: { placement?: 'float' | 'stack'; fallback?: ReactNode }) {
   const portId = useGameStore(s => s.fleet.currentPortId)
   const isSailing = useGameStore(s => s.fleet.isSailing)
   const gold = useGameStore(s => s.fleet.gold)
@@ -124,14 +124,14 @@ export default function BrokerTip({ placement = 'float' }: { placement?: 'float'
    */
   // 优先级：把手里的货换成钱 → 接一单新的 → 什么都没得做就指条回程
   const mode: 'sell' | 'buy' | 'return' | null = sale ? 'sell' : deal ? 'buy' : back ? 'return' : null
-  if (!mode) return null
+  if (!mode) return fallback ?? null
 
   const key = mode === 'sell'
     ? `sell:${portId}:${sale!.qty}:${sale!.total}`
     : mode === 'buy'
       ? `buy:${portId}:${deal!.goodId}:${deal!.toPortId}:${talentBonus ?? 0}`
       : `return:${portId}:${back!.toPortId}`
-  if (dismissed === key) return null
+  if (dismissed === key) return fallback ?? null
 
   const wrapper = placement === 'stack' ? 'px-2 pb-1.5' : 'absolute left-3 bottom-16 z-20'
 
@@ -218,7 +218,7 @@ export default function BrokerTip({ placement = 'float' }: { placement?: 'float'
   const summaryMain = mode === 'sell'
     ? `${sale!.items[0].goodName} × ${sale!.qty}`
     : mode === 'buy'
-      ? deal!.goodName
+      ? `${deal!.goodName} → ${deal!.toPortName}`
       : `回 ${back!.toPortName}`
   const summaryValue = mode === 'sell'
     ? `+${sale!.total} 金`
@@ -231,33 +231,35 @@ export default function BrokerTip({ placement = 'float' }: { placement?: 'float'
     return (
       <div className={`${wrapper} pointer-events-none`}>
         <div className="mx-auto rounded-lg overflow-hidden pointer-events-none" style={cardStyle} data-broker-compact="1">
-          <div className="flex items-center gap-2 pl-3 pr-1 py-1.5">
-            <span className="min-w-0 flex-1 flex items-baseline gap-1.5">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pl-2 pr-1 py-1.5 min-[360px]:flex-nowrap">
+            <span className="flex min-w-0 flex-1 basis-full items-baseline gap-1.5 min-[360px]:basis-auto">
               <span className="font-serif text-[13px] text-gold-200 truncate">{summaryMain}</span>
               <span className={`shrink-0 font-mono text-[13px] tabular-nums ${mode === 'return' ? 'text-gold-400' : 'text-safe-300'}`}>
                 {summaryValue}
               </span>
             </span>
-            <button type="button" onClick={action.run} className={`${btnClass} shrink-0`}>
-              {action.icon}
-              {action.label}
-            </button>
-            <button
-              type="button"
-              aria-label="展开这一单的细节"
-              onClick={() => setOpen(true)}
-              className="press pointer-events-auto p-2.5 text-gold-500 hover:text-gold-300 shrink-0"
-            >
-              <ChevronDown size={15} aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              aria-label="不必了"
-              onClick={() => setDismissed(key)}
-              className="press pointer-events-auto p-2.5 text-gold-600 hover:text-gold-300 shrink-0"
-            >
-              <X size={15} aria-hidden="true" />
-            </button>
+            <div className="flex w-full shrink-0 items-center justify-end gap-0.5 min-[360px]:w-auto">
+              <button type="button" onClick={action.run} className={`${btnClass} shrink-0`}>
+                {action.icon}
+                {action.label}
+              </button>
+              <button
+                type="button"
+                aria-label="展开这一单的细节"
+                onClick={() => setOpen(true)}
+                className="press pointer-events-auto p-2.5 text-gold-500 hover:text-gold-300 shrink-0"
+              >
+                <ChevronDown size={15} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                aria-label="不必了"
+                onClick={() => setDismissed(key)}
+                className="press pointer-events-auto p-2.5 text-gold-600 hover:text-gold-300 shrink-0"
+              >
+                <X size={15} aria-hidden="true" />
+              </button>
+            </div>
           </div>
         </div>
       </div>

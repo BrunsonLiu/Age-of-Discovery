@@ -236,7 +236,7 @@ export default function LogbookScreen() {
         <span className="hidden md:flex items-center gap-3 text-[12px] font-serif text-gold-600 tabular-nums shrink-0">
           <span>1–8 换面板</span>
           <span className="text-gold-600">·</span>
-          <span>Esc 回海图</span>
+          <span>Esc {backLabel}</span>
         </span>
       </div>
     </div>
@@ -897,7 +897,7 @@ function RivalPage() {
         />
         <div className="mt-2" />
         <div className="rounded-sm border border-gold-700/25 bg-black/20 overflow-hidden">
-          <div className="grid grid-cols-[minmax(0,1fr)_5.6rem_4.4rem_6.2rem_5rem] gap-4 px-3 py-1.5 border-b border-gold-700/20 text-xs font-serif text-gold-600">
+          <div className="hidden md:grid grid-cols-[minmax(0,1fr)_5.6rem_4.4rem_6.2rem_5rem] gap-4 px-3 py-1.5 border-b border-gold-700/20 text-xs font-serif text-gold-600">
             <span>船长</span>
             <span className="text-right pr-[26px]">金币</span>
             <span className="text-right pr-[26px]">声望</span>
@@ -911,15 +911,21 @@ function RivalPage() {
              * 正数 = 他比你多。你自己那一行没有"比你自己"，写一道撇。
              */
             const gap = b.gold - fleet.gold
+            const gapText = b.item.you ? '—' : gap === 0 ? '持平' : gap > 0 ? `+${gap}` : `${gap}`
             return (
               <div
                 key={b.item.key}
                 data-testid={`standing-${b.item.key}`}
                 data-you={b.item.you ? '1' : '0'}
-                className={`grid grid-cols-[minmax(0,1fr)_5.6rem_4.4rem_6.2rem_5rem] items-center gap-4 px-3 py-1.5 text-[13px] font-serif
+                className={`grid grid-cols-2 gap-x-3 gap-y-1 px-3 py-2 text-[13px] font-serif
+                  md:grid-cols-[minmax(0,1fr)_5.6rem_4.4rem_6.2rem_5rem] md:items-center md:gap-4 md:py-1.5
                   ${b.item.you ? 'bg-gold-700/15 border-l-2 border-l-gold-500' : 'border-l-2 border-l-transparent'}`}
               >
-                <span className={`truncate ${b.item.you ? 'text-gold-100' : 'text-gold-300'}`}>
+                <span
+                  data-field="name"
+                  data-value={b.item.name}
+                  className={`col-span-2 flex min-w-0 items-center md:col-span-1 md:truncate ${b.item.you ? 'text-gold-100' : 'text-gold-300'}`}
+                >
                   {b.item.you && <span className="text-gold-500 mr-1">▶</span>}
                   {b.item.name}
                 </span>
@@ -934,19 +940,22 @@ function RivalPage() {
                   于是「表头右边界 = 数字右边界」，名次仍在数字右侧。
                   ⚠️ 改名次格宽度（w-5）或间距（ml-1.5）时，这个 pr 必须同步改。
                 */}
-                <span className="text-right tabular-nums text-gold-200">
+                <span data-field="gold" data-value={b.gold} data-rank={b.goldRank} className="text-right tabular-nums text-gold-200">
+                  <span className="mr-1 text-gold-600 md:hidden">金币</span>
                   {b.gold}
                   <span className={`ml-1.5 inline-block w-5 text-right text-xs ${b.goldRank === 1 ? 'text-gold-300' : 'text-gold-600'}`}>
                     #{b.goldRank}
                   </span>
                 </span>
-                <span className="text-right tabular-nums text-gold-200">
+                <span data-field="fame" data-value={b.fame} data-rank={b.fameRank} className="text-right tabular-nums text-gold-200">
+                  <span className="mr-1 text-gold-600 md:hidden">声望</span>
                   {b.fame}
                   <span className={`ml-1.5 inline-block w-5 text-right text-xs ${b.fameRank === 1 ? 'text-gold-300' : 'text-gold-600'}`}>
                     #{b.fameRank}
                   </span>
                 </span>
-                <span className="text-right tabular-nums text-gold-200">
+                <span data-field="ports" data-value={b.ports} data-total={ports.length} data-rank={b.portsRank} className="text-right tabular-nums text-gold-200">
+                  <span className="mr-1 text-gold-600 md:hidden">探索</span>
                   {b.ports}/{ports.length}
                   <span className={`ml-1.5 inline-block w-5 text-right text-xs ${b.portsRank === 1 ? 'text-gold-300' : 'text-gold-600'}`}>
                     #{b.portsRank}
@@ -958,8 +967,9 @@ function RivalPage() {
                   实测右边缘四列都对齐（932/1037/1124/1239），所以不是对不齐，
                   是"同一行里有一个数字比别人小一号"。去掉 text-xs 即可。
                 */}
-                <span className={`text-right tabular-nums ${b.item.you ? 'text-gold-600' : gap > 0 ? 'text-gold-400' : 'text-gold-600'}`}>
-                  {b.item.you ? '—' : gap === 0 ? '持平' : gap > 0 ? `+${gap}` : `${gap}`}
+                <span data-field="gap" data-text={gapText} className={`text-right tabular-nums ${b.item.you ? 'text-gold-600' : gap > 0 ? 'text-gold-400' : 'text-gold-600'}`}>
+                  <span className="mr-1 text-gold-600 md:hidden">比你</span>
+                  {gapText}
                 </span>
               </div>
             )

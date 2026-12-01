@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Anchor, ChevronDown, Sailboat, Swords, Star, Waves } from 'lucide-react'
+import { Anchor, ChevronDown, Sailboat, Swords, Star, Waves, X } from 'lucide-react'
 import MiniGameGlyph from '@/components/ui/MiniGameGlyph'
 import { useGameStore } from '@/store/useGameStore'
 import { useFxStore as useFx } from '@/store/useFxStore'
 import { setMiniGameActive } from '@/utils/uiBus'
 import { useModalFocus } from '@/hooks/useModalFocus'
+import { useIsTouchPrimary, useShortViewport } from '@/hooks/useIsMobile'
 import {
   MINI_GAME_COPY,
   MINI_GAME_GRADE_COLOR,
@@ -34,6 +35,8 @@ interface MiniGameOverlayProps {
   enemyShip?: 'pirate' | 'navy'
   /** 结算回调：score 0..1 */
   onFinish: (score: number) => void
+  /** 放弃挑战，回到事件选项；不掷结果、不扣任何资源 */
+  onCancel: () => void
 }
 
 /** 从 store 读出经营状况 → 折算成小游戏加成 */
@@ -63,7 +66,9 @@ function useMiniGameContext(): MiniGameContext {
  * 各原型的实时逻辑与界面在 src/components/minigames/ 下各自独立，
  * 共享 useMiniGameLoop（ref + 60fps + DOM 直改，不触发 React 重渲染）。
  */
-export default function MiniGameOverlay({ gameId, onFinish, enemyShip }: MiniGameOverlayProps) {
+export default function MiniGameOverlay({ gameId, onFinish, onCancel, enemyShip }: MiniGameOverlayProps) {
+  const touch = useIsTouchPrimary()
+  const short = useShortViewport()
   const ctx = useMiniGameContext()
   const modifiers = useMemo(() => computeModifiers(ctx), [ctx])
 
@@ -100,10 +105,18 @@ export default function MiniGameOverlay({ gameId, onFinish, enemyShip }: MiniGam
     useFx.getState().cue(perf >= 0.6 ? 'milestone' : 'impact')
   }
 
-  /* ---------------- 开场：Enter / 空格 直接开始 ---------------- */
+  /* ---------------- 开场：Enter / 空格 开始，Esc 返回事件 ---------------- */
   useEffect(() => {
     if (phase !== 'intro') return
     const kd = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        onCancel()
+        return
+      }
+      // 按钮自己会响应 Enter/Space；这里只接管没有聚焦控件的全局快捷键，
+      // 否则键盘玩家 Tab 到「返回事件」后按 Enter 会反而开始挑战。
+      if (e.target instanceof HTMLElement && e.target.closest('button, a, input, select, textarea')) return
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault()
         startRun()
@@ -111,12 +124,13 @@ export default function MiniGameOverlay({ gameId, onFinish, enemyShip }: MiniGam
     }
     window.addEventListener('keydown', kd)
     return () => window.removeEventListener('keydown', kd)
-  }, [phase])
+  }, [phase, onCancel])
 
   /* ---------------- 结算屏：Enter 继续 ---------------- */
   useEffect(() => {
     if (phase !== 'done') return
     const kd = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLElement && e.target.closest('button, a, input, select, textarea')) return
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault()
         onFinish(score)
@@ -126,6 +140,18 @@ export default function MiniGameOverlay({ gameId, onFinish, enemyShip }: MiniGam
     return () => window.removeEventListener('keydown', kd)
   }, [phase, score, onFinish])
 
+  /* 游戏中也能用 Esc 返回事件；结算后不提供逃生口，避免玩完又放弃结果。 */
+  useEffect(() => {
+    if (phase !== 'running') return
+    const kd = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      onCancel()
+    }
+    window.addEventListener('keydown', kd)
+    return () => window.removeEventListener('keydown', kd)
+  }, [phase, onCancel])
+
   const grade = miniGameGrade(score)
 
   // 用 portal 挂到 body：小游戏是玩家正在操作的模态，必须压过一切图层
@@ -134,37 +160,49 @@ export default function MiniGameOverlay({ gameId, onFinish, enemyShip }: MiniGam
     <div
       ref={rootRef}
       tabIndex={-1}
-      className="fixed inset-0 flex items-start justify-center bg-black/80 backdrop-blur-sm p-3 md:p-4 overflow-y-auto outline-none"
+      className={`fixed inset-0 flex items-start justify-center bg-black/80 backdrop-blur-sm overflow-y-auto outline-none ${short ? 'p-1.5' : 'p-3 md:p-4'}`}
       style={{ zIndex: 200 }}
       role="dialog"
       aria-modal="true"
       aria-label="事件小游戏"
     >
-      <div className="my-auto w-[30rem] max-w-[94vw] border border-gold-700/40 rounded-xl shadow-2xl overflow-hidden animate-fade-in-scale"
+      <div className="my-auto w-full max-w-[30rem] border border-gold-700/40 rounded-xl shadow-2xl overflow-hidden animate-fade-in-scale"
         style={{ backgroundColor: '#14100b' }} data-testid="minigame-panel">
         {/* 标题栏 */}
-        <div className="px-4 py-3 border-b border-gold-700/30 bg-black/25 flex items-center justify-between">
-          <div>
+        <div className={`flex items-start gap-2 px-3 border-b border-gold-700/30 bg-black/25 sm:px-4 ${short ? 'py-1.5' : 'py-2.5 sm:py-3'}`}>
+          <div className="min-w-0 flex-1">
             <h2 className="pirate-title flex items-center gap-1.5 text-lg text-gold-300">
               <MiniGameGlyph icon={copy.icon} size={16} />
               {copy.title}
             </h2>
-            <p className="text-gold-500 font-serif text-xs mt-0.5">
+            <p className="text-gold-500 font-serif text-xs mt-0.5 leading-snug">
               {phase === 'intro' && copy.intro}
-              {phase === 'running' && copy.running}
+              {phase === 'running' && (touch ? copy.touchRunning : copy.running)}
               {phase === 'done' && copy.done}
             </p>
           </div>
+          {phase !== 'done' && (
+            <button
+              type="button"
+              onClick={onCancel}
+              data-testid="minigame-cancel"
+              aria-label="放弃挑战，返回事件选项"
+              title="返回事件选项（Esc）"
+              className="press -mr-1 -mt-1 grid h-8 w-8 shrink-0 place-items-center rounded text-gold-500 hover:bg-gold-700/25 hover:text-gold-200"
+            >
+              <X size={16} aria-hidden="true" />
+            </button>
+          )}
         </div>
 
         {/* ---------- 开始前 ---------- */}
         {phase === 'intro' && (
-          <div className="p-5 space-y-3">
-            {/* 唯一必读的一句：讲清这个游戏按什么键 */}
-            <div className="bg-black/25 border border-gold-700/20 rounded p-3 text-xs font-serif">
+          <div className="p-4 space-y-3 sm:p-5">
+            {/* 唯一必读的一句：键盘讲按键，触屏讲屏幕上该点哪里 */}
+            <div className="bg-black/25 border border-gold-700/20 rounded p-3 text-xs font-serif leading-relaxed">
               <p
                 className="text-gold-200"
-                dangerouslySetInnerHTML={{ __html: copy.brief }}
+                dangerouslySetInnerHTML={{ __html: touch ? copy.touchBrief : copy.brief }}
               />
             </div>
 
@@ -210,9 +248,9 @@ export default function MiniGameOverlay({ gameId, onFinish, enemyShip }: MiniGam
             <button
               onClick={startRun}
               data-testid="minigame-start"
-              className="w-full py-2.5 text-sm font-serif text-gold-100 bg-gold-700/70 hover:bg-gold-600/80 rounded-lg press transition-all"
+              className="w-full min-h-[40px] py-2.5 text-sm font-serif text-gold-100 bg-gold-700/70 hover:bg-gold-600/80 rounded-lg press transition-all"
             >
-              {copy.start}
+              {touch ? copy.touchStart : copy.start}
             </button>
           </div>
         )}
@@ -227,12 +265,22 @@ export default function MiniGameOverlay({ gameId, onFinish, enemyShip }: MiniGam
             {gameId === 'gamble' && <GambleGame modifiers={modifiers} onDone={finishRun} />}
             {gameId === 'haggle' && <HaggleGame modifiers={modifiers} onDone={finishRun} />}
             {gameId === 'cannon' && <CannonGame modifiers={modifiers} onDone={finishRun} enemyShip={enemyShip} />}
+            <div className="border-t border-gold-700/20 px-3 py-1.5 text-center">
+              <button
+                type="button"
+                onClick={onCancel}
+                data-testid="minigame-exit"
+                className="min-h-[32px] px-3 font-serif text-[12px] text-gold-500 hover:text-gold-200 press transition-colors"
+              >
+                退出挑战，返回事件选项
+              </button>
+            </div>
           </>
         )}
 
         {/* ---------- 结算 ---------- */}
         {phase === 'done' && (
-          <div className="p-5 space-y-4">
+          <div className="p-4 space-y-4 sm:p-5">
             <div className="text-center">
               {/* 结算评级图标：原来是 🌟 / 🌀 / ⚔️ 三个彩色 emoji，
                   30px 摆在结算页正中，是整局最显眼的一块彩色，
@@ -265,10 +313,10 @@ export default function MiniGameOverlay({ gameId, onFinish, enemyShip }: MiniGam
 
             <button
               onClick={() => onFinish(score)}
-              className="w-full flex items-center justify-center gap-1.5 py-2.5 text-sm font-serif text-gold-100 bg-gold-700/70 hover:bg-gold-600/80 rounded-lg press transition-all"
+              className="w-full min-h-[40px] flex items-center justify-center gap-1.5 py-2.5 text-sm font-serif text-gold-100 bg-gold-700/70 hover:bg-gold-600/80 rounded-lg press transition-all"
             >
               <Sailboat size={13} aria-hidden="true" />
-              看结果（Enter）
+              {touch ? '看结果' : '看结果（Enter）'}
             </button>
           </div>
         )}

@@ -1476,10 +1476,16 @@ interface GameCopy {
   done: string
   /** 开场白（可含 <b> 标签） */
   brief: string
+  /** 触屏设备的操作说明；不能出现键盘按键名 */
+  touchBrief: string
+  /** 触屏设备的运行提示 */
+  touchRunning: string
   /** 开场要点列表 */
   bullets: string[]
   /** 开始按钮 */
   start: string
+  /** 触屏设备的开始按钮 */
+  touchStart: string
   /** lucide 图标名（渲染侧查表，不在这层引入 React） */
   tag: string
 }
@@ -1492,8 +1498,11 @@ export const MINI_GAME_COPY: Record<MiniGameId, GameCopy> = {
     running: '指针进入绿区时按空格',
     done: '这一场操作结束了',
     brief: '一根指针在风压表上来回扫。指针钻进<span class="text-safe-200">绿区</span>的那一刻按 <span class="text-gold-200">空格</span>收帆——早了晚了都是破帆。',
+    touchBrief: '指针在风压表上来回扫。钻进<span class="text-safe-200">绿区</span>时点「收帆」——早了晚了都会扯裂船帆。',
+    touchRunning: '指针进入绿区时，点「收帆」',
     bullets: ['一共 5 轮，窗口一轮比一轮窄', '一轮 4.5 秒内不收帆，算失手', '收得越正中间，评分越高'],
     start: '起帆迎风（Enter）',
+    touchStart: '起帆迎风',
     tag: '收帆',
   },
   boarding: {
@@ -1503,8 +1512,11 @@ export const MINI_GAME_COPY: Record<MiniGameId, GameCopy> = {
     running: '按 1 / 2 / 3 推回去',
     done: '这一场操作结束了',
     brief: '海盗从三条跳板爬上来。哪条跳板有人，就按对应的 <span class="text-gold-200">1 / 2 / 3</span> 把他推回海里。',
+    touchBrief: '海盗从三条跳板爬上来。哪条跳板有人，就点对应的<span class="text-gold-200">跳板</span>把他推回海里。',
+    touchRunning: '点有海盗的跳板，把他们推回去',
     bullets: ['共 8 波登船者，越到后面越快', '进度条见红就要爬上来——那一瞬间推他', '推空（那条跳板上正没人）会扣分'],
     start: '短兵相接（Enter）',
+    touchStart: '短兵相接',
     tag: '接舷',
   },
   escape: {
@@ -1514,8 +1526,11 @@ export const MINI_GAME_COPY: Record<MiniGameId, GameCopy> = {
     running: '箭头亮起就按对应方向',
     done: '这一场操作结束了',
     brief: '袭击者会从<span class="text-gold-200">四个方向</span>扑来。箭头亮起的那一刻，按下对应的 <span class="text-gold-200">方向键</span>格挡开。',
+    touchBrief: '袭击者会从<span class="text-gold-200">四个方向</span>扑来。箭头亮起时，点对应的<span class="text-gold-200">方向按钮</span>格挡开。',
+    touchRunning: '箭头亮起就点对应方向',
     bullets: ['一共 8 次袭击', '按错方向或来不及反应，都会被击中', '按得越早，评分越高'],
     start: '拔腿就跑（Enter）',
+    touchStart: '拔腿就跑',
     tag: '逃脱',
   },
   lookout: {
@@ -1525,8 +1540,11 @@ export const MINI_GAME_COPY: Record<MiniGameId, GameCopy> = {
     running: '按顺序复现刚才的灯号',
     done: '这一场操作结束了',
     brief: '瞭望员打出一串<span class="text-gold-200">灯号</span>。你必须用方向键按<span class="text-gold-200">同样的顺序</span>复现一遍。',
+    touchBrief: '瞭望员打出一串<span class="text-gold-200">灯号</span>。灯号亮完后，点方向按钮按<span class="text-gold-200">同样的顺序</span>复现。',
+    touchRunning: '按顺序点方向，复现刚才的灯号',
     bullets: ['序列一轮比一轮长', '顺序错一个，这轮就作废', '灯亮着的时候别急着按'],
     start: '登上桅杆（Enter）',
+    touchStart: '登上桅杆',
     tag: '瞭望',
   },
   gamble: {
@@ -1542,8 +1560,11 @@ export const MINI_GAME_COPY: Record<MiniGameId, GameCopy> = {
      * 原来 brief 写"每手押注 20 金、押错赔 20 金"，玩家会以为金币在动。
      */
     brief: '水手们把朗姆酒配额当彩头，庄家摇一个点数，只告诉你<span class="text-gold-200">大概的范围</span>。你押大还是押小——也可以不押，或者见好就收。',
+    touchBrief: '水手们把朗姆酒配额当彩头。庄家只告诉你点数的<span class="text-gold-200">大概范围</span>，你点「押大」或「押小」，也可以不押或见好就收。',
+    touchRunning: '点押大、押小，或见好就收',
     bullets: ['共 6 手，每手押 20 枚筹码（彩头，不进你的钱袋）', '押错赔 20 枚，押对赚 20 枚', '随时可以收手，把筹码收回去'],
     start: '坐上赌桌（Enter）',
+    touchStart: '坐上赌桌',
     tag: '对赌',
   },
   haggle: {
@@ -1558,8 +1579,11 @@ export const MINI_GAME_COPY: Record<MiniGameId, GameCopy> = {
      * 什么价，结算都是 +30 金；谈崩才是 -30）。所以界面与细则里一概不带"金"。
      */
     brief: '对方每轮压价。你决定<span class="text-gold-200">加价</span>、<span class="text-gold-200">成交</span>还是<span class="text-gold-200">收手</span>——价码越过他心里那道<span class="ink-bad">上限</span>，他就会拂袖而去。标尺上的数是刻度，不是你到手的钱。',
+    touchBrief: '对方每轮压价。点<span class="text-gold-200">加价</span>、<span class="text-gold-200">成交</span>或<span class="text-gold-200">收手</span>——价码越过他的<span class="ink-bad">上限</span>就会谈崩。标尺上的数只是刻度。',
+    touchRunning: '点加价、成交或收手',
     bullets: ['共 8 轮谈判，每轮对方压价 6~12 点', '每次加价 +12 点，但越过危险线风险陡增', '收手会让对方多让一步'],
     start: '摊开价单（Enter）',
+    touchStart: '摊开价单',
     tag: '议价',
   },
   cannon: {
@@ -1569,8 +1593,11 @@ export const MINI_GAME_COPY: Record<MiniGameId, GameCopy> = {
     running: '空格开火 · ↓ 架盾',
     done: '这一场操作结束了',
     brief: '瞄准标在敌舰上方来回扫，扫到<span class="text-gold-200">正中间</span>时按 <span class="text-gold-200">空格</span>开火。每一轮开火之后，对方的炮弹必然砸回来——来袭标<span class="ink-bad">越过中线</span>再按 <span class="text-gold-200">↓</span> 架盾，架早了只挡掉三成。',
+    touchBrief: '瞄准标扫到敌舰<span class="text-gold-200">正中间</span>时点「开火」。每轮开火后敌弹必来，来袭标<span class="ink-bad">越过中线</span>再点「架盾」；架早了只能挡住一部分。',
+    touchRunning: '点开火；敌弹越过中线后点架盾',
     bullets: ['一共三轮齐射，轮轮有来有回', '标尺越正，炮越狠：命中 / 擦弹 / 落水三档', '等炮弹越过中线再架盾，才算及时'],
     start: '炮弹上膛（Enter）',
+    touchStart: '炮弹上膛',
     tag: '炮战',
   },
 }

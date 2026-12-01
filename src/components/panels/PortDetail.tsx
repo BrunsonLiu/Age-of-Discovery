@@ -152,6 +152,11 @@ export default function PortDetail() {
   const supplyCostNow = supplyCost(GAME_BALANCE.SUPPLY_TOTAL_COST, crewRoster.some(m => m.id === 'navigator'), serviceMul)
   // 到手多少也要同一个函数：厨子多给一半粮，面板上写的份量就是实际增加的份量
   const supplyGot = supplyAmounts(GAME_BALANCE.SUPPLY_AMOUNT, { hasCook: crewRoster.some(m => m.id === 'cook') })
+  const feastDisabledReason = fleet.gold < GAME_BALANCE.FEAST_COST
+    ? '金币不足'
+    : fleet.food < GAME_BALANCE.FEAST_FOOD || fleet.water < GAME_BALANCE.FEAST_WATER
+      ? '粮水不足'
+      : undefined
 
   const handleRepair = (shipId: number) => {
     const ship = fleet.ships.find(s => s.id === shipId)
@@ -546,7 +551,12 @@ export default function PortDetail() {
                       </span>
                     </span>
                     {damage > 0 ? (
-                      <ActionButton onClick={() => handleRepair(ship.id)} disabled={fleet.gold < cost} variant="secondary">
+                      <ActionButton
+                        onClick={() => handleRepair(ship.id)}
+                        disabled={fleet.gold < cost}
+                        disabledReason="金币不足"
+                        variant="secondary"
+                      >
                         {cost} 金
                       </ActionButton>
                     ) : (
@@ -568,7 +578,12 @@ export default function PortDetail() {
                   <EffectChip icon={Utensils} label="食物" value={supplyGot.food} />
                   <EffectChip icon={Droplets} label="淡水" value={supplyGot.water} />
                 </span>
-                <ActionButton onClick={handleSupply} disabled={fleet.gold < supplyCostNow} variant="secondary">
+                <ActionButton
+                  onClick={handleSupply}
+                  disabled={fleet.gold < supplyCostNow}
+                  disabledReason="金币不足"
+                  variant="secondary"
+                >
                   {supplyCostNow} 金
                 </ActionButton>
               </div>
@@ -607,7 +622,8 @@ export default function PortDetail() {
                     </span>
                     <ActionButton
                       onClick={handleFeast}
-                      disabled={fleet.gold < GAME_BALANCE.FEAST_COST || fleet.food < GAME_BALANCE.FEAST_FOOD || fleet.water < GAME_BALANCE.FEAST_WATER}
+                      disabled={feastDisabledReason != null}
+                      disabledReason={feastDisabledReason}
                       variant="secondary"
                     >
                       {GAME_BALANCE.FEAST_COST} 金
@@ -690,7 +706,12 @@ export default function PortDetail() {
                 <div key={ship.id} className="flex items-center justify-between text-[13px] mb-1">
                   <span className="text-gold-400 font-serif">{ship.name} ({ship.crew}/{ship.maxCrew})</span>
                   {ship.crew < ship.maxCrew ? (
-                    <ActionButton onClick={() => handleRecruit(ship.id)} disabled={fleet.gold < RECRUIT_COST} variant="secondary">
+                    <ActionButton
+                      onClick={() => handleRecruit(ship.id)}
+                      disabled={fleet.gold < RECRUIT_COST}
+                      disabledReason="金币不足"
+                      variant="secondary"
+                    >
                       +{GAME_BALANCE.DEFAULT_RECRUIT_COUNT}人 · {RECRUIT_COST} 金
                     </ActionButton>
                   ) : (
@@ -742,6 +763,7 @@ export default function PortDetail() {
                             <ActionButton
                               onClick={() => recruitOfficer(o.id)}
                               disabled={fleet.gold < o.hireCost}
+                              disabledReason="金币不足"
                               variant="secondary"
                             >
                               {o.hireCost} 金
@@ -798,6 +820,7 @@ export default function PortDetail() {
                             <ActionButton
                               onClick={() => recruitCrewMember(c.id)}
                               disabled={fleet.gold < c.hireCost}
+                              disabledReason="金币不足"
                               variant="secondary"
                             >
                               {c.hireCost} 金
@@ -817,15 +840,16 @@ export default function PortDetail() {
           {isAtPort && portTasks.length > 0 && (
             <div className="border-t border-gold-700/60 pt-3">
               <h4 className="text-gold-600 font-serif text-[12px] tracking-[0.16em] mb-2 flex items-center gap-1">
-                <Heart size={12} /> 可接任务
+                <ScrollText size={12} /> 可接任务
               </h4>
               {portTasks.slice(0, 3).map(task => (
                 <div key={task.id} className="inlay--flat rounded p-1.5 mb-1">
                   <div className="flex items-center justify-between">
                     <span className="text-gold-200 text-[13px] font-serif">{task.title}</span>
                     <button
+                      type="button"
                       onClick={() => acceptTask(task.id)}
-                      className="text-gold-400 hover:text-gold-300 text-[13px] font-serif transition-colors"
+                      className="inline-flex min-h-[32px] shrink-0 items-center rounded px-2 text-gold-400 hover:bg-gold-700/20 hover:text-gold-300 text-[13px] font-serif transition-colors"
                     >
                       接受
                     </button>

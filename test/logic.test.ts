@@ -16327,7 +16327,8 @@ console.log('== 启动屏：主包到达之前必须已经有画面（纯 CSS，
    * 那不像"慢"，像"坏了"。这一屏不减少任何字节，只把空窗填掉。
    *
    * 判据必须盯住三件事，否则它随时会变成"又一个拖慢首屏的东西"：
-   *   ① 样式**内联**在 index.html 里（引用 index.css 就等于要等 20KB 的包）；
+   *   ① 样式由 `<head>` 直接引用 public/boot.css，且出现在主脚本之前
+   *      （引用 index.css 就等于要等 20KB 的包）；
    *   ② **零外部资源**（不许 url(...)、不许中文字体 —— 那正是要等的东西）；
    *   ③ 动画只用 transform / opacity（合成器线程；主线程在解析 199KB 主包时也照滑）。
    * 还有一条前提：main.tsx 必须是 createRoot（它会清空容器子节点），
@@ -16336,10 +16337,14 @@ console.log('== 启动屏：主包到达之前必须已经有画面（纯 CSS，
   const html = readFileSync(join(process.cwd(), 'index.html'), 'utf8')
   assert(/<div id="root">[\s\S]{0,200}?id="boot-splash"/.test(html),
     '启动屏在 #root 里（createRoot 首帧会把它清掉，不需要任何 JS）')
-  const styleBlock = html.match(/<style>([\s\S]*?)<\/style>/)
-  assert(!!styleBlock && /boot-splash/.test(styleBlock[1]),
-    '启动屏样式内联在 index.html（不能等 index.css）')
-  const css = styleBlock![1]
+  const bootLink = html.match(/<link rel="stylesheet" href="\/boot\.css"\s*\/?>/)
+  assert(!!bootLink, '启动屏样式由 <head> 直接引用 public/boot.css（不能等 index.css）')
+  const bootLinkAt = bootLink ? html.indexOf(bootLink[0]) : -1
+  const mainScriptAt = html.indexOf('<script type="module"')
+  assert(bootLinkAt > 0 && mainScriptAt > bootLinkAt,
+    '启动屏样式必须在主脚本之前（先有画面，再等 React）')
+  const css = readFileSync(join(process.cwd(), 'public', 'boot.css'), 'utf8')
+  assert(/boot-splash/.test(css), 'public/boot.css 里确实有启动屏样式')
   assert(!/url\(/.test(css), '启动屏样式里不许有 url(...)（图片/字体都要等网络）')
   assert(!/Noto Serif SC|Crimson Text|Pirata One/.test(css),
     '启动屏不许用自托管中文字体（它正是首屏要等的东西，用了就等于没这一屏）')

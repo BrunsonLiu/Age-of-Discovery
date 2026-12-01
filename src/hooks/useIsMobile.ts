@@ -101,6 +101,32 @@ export function useWideViewport(): boolean {
 }
 
 /**
+ * 当前是不是矮视口（手机横屏）。
+ *
+ * 底部仪表在竖屏可以排三行，但 844×390 的横屏如果仍排三行，
+ * 光底栏就吃掉 119px；再叠情境带与导航，地图只剩 164px。
+ * 结构级布局必须像 useIsMobile 一样用 JS 切换，不能只靠 CSS 藏内容。
+ */
+export function useShortViewport(): boolean {
+  const [short, setShort] = useState(() => {
+    if (typeof window === 'undefined') return false
+    return window.innerHeight < SHORT_VIEWPORT
+  })
+  useEffect(() => {
+    const mq = window.matchMedia(`(max-height: ${SHORT_VIEWPORT - 1}px)`)
+    const onChange = () => setShort(mq.matches)
+    onChange()
+    if (typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', onChange)
+      return () => mq.removeEventListener('change', onChange)
+    }
+    mq.addListener(onChange)
+    return () => mq.removeListener(onChange)
+  }, [])
+  return short
+}
+
+/**
  * 是否是"触屏为主的设备"。
  *
  * 用途：操舵挑战这类实时键盘操作必须给触屏玩家一个虚拟摇杆，

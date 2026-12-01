@@ -128,8 +128,8 @@ export default function FullScreenPanel({
         "页签是回海图的附属" —— 而它们一个是导航、一个是退出，关系相反。
         现在页签紧跟标题（同属"这一层"），中间留空，退出单独顶到最右。
       */}
-      <header className="relative shrink-0 h-14 md:h-16 flex items-center justify-between gap-4 px-5 md:px-10">
-        <div className="flex items-center gap-3 md:gap-4 min-w-0">
+      <header className="relative shrink-0 px-4 py-2 md:h-16 md:flex md:items-center md:justify-between md:gap-4 md:px-10 md:py-0">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 pr-12 md:flex-1 md:flex-nowrap md:gap-4 md:pr-0">
           <h1 className="pirate-title text-xl md:text-[26px] text-gold-300 leading-none truncate">{title}</h1>
           {subtitle && (
             <>
@@ -140,16 +140,14 @@ export default function FullScreenPanel({
           {tabs && tabs.length > 1 && (
             <span aria-hidden="true" className="hidden md:block w-px h-4 bg-gold-700/30 shrink-0" />
           )}
-          <div className="flex items-center gap-2 md:gap-4 shrink-0">
           {/*
             【面板页签】整屏面板会把侧栏卸载掉，所以「从贸易切到港口」原本是
             Esc → 回海图 → 点港口 三步。这四块在玩家心里是同一件事
             （"我要处理这个港"），页签把三步压成一次点击。
-            页签的选中态用"底部一道金线"而不是整块亮底 —— 它是一排标签，
-            不是一排按钮；亮底会让顶栏出现两块高亮，抢走标题的分量。
+            手机独占第二行：标题与退出保持第一行，四个页签不再和标题抢宽度。
           */}
           {tabs && tabs.length > 1 && (
-            <nav aria-label="面板切换" className="flex items-end gap-0.5 md:gap-1" data-testid="dock-tabs">
+            <nav aria-label="面板切换" className="flex basis-full items-end gap-0.5 md:basis-auto md:gap-1" data-testid="dock-tabs">
               {tabs.map(t => {
                 const on = t.key === activeTab
                 return (
@@ -159,7 +157,7 @@ export default function FullScreenPanel({
                     onClick={() => onTab?.(t.key)}
                     aria-current={on ? 'page' : undefined}
                     data-testid={`dock-tab-${t.key}`}
-                    className={`relative px-2 md:px-3 pb-2 pt-3 font-serif text-[13px] leading-none transition-colors ${
+                    className={`relative min-h-[32px] flex-1 px-2 pb-2 pt-3 font-serif text-[13px] leading-none transition-colors md:flex-none md:px-3 ${
                       on ? 'text-gold-200' : 'text-gold-600 hover:text-gold-300'
                     }`}
                   >
@@ -175,17 +173,16 @@ export default function FullScreenPanel({
               })}
             </nav>
           )}
-          </div>
         </div>
         <button
           onClick={onClose}
-            data-testid={`${testId}-close`}
-            className="shrink-0 flex items-center gap-1.5 px-3 py-2.5 rounded-sm plate-btn
-              text-gold-300 hover:text-gold-100 font-serif text-sm press transition-colors"
-            title={`${backLabel}（Esc）`}
-          >
-            <X size={14} />
-            <span className="hidden sm:inline">{backLabel}</span>
+          data-testid={`${testId}-close`}
+          className="absolute right-4 top-2 md:static flex min-h-[32px] shrink-0 items-center gap-1.5 px-3 py-2 rounded-sm plate-btn
+            text-gold-300 hover:text-gold-100 font-serif text-sm press transition-colors"
+          title={`${backLabel}（Esc）`}
+        >
+          <X size={14} aria-hidden="true" />
+          <span className="hidden sm:inline">{backLabel}</span>
         </button>
       </header>
       {/*
@@ -231,7 +228,7 @@ export default function FullScreenPanel({
         左侧是这一屏的"能做什么"，右侧是键盘提示 —— 这一条同时解决两件事：
         下半屏有了边界（不再是纯黑），以及玩家不必记住 1-8 / Esc。
       */}
-      <div className="relative shrink-0 h-9 md:h-10 flex items-center justify-between gap-3 px-5 md:px-10 border-t border-gold-700/25 bg-black/25">
+      <div className="relative shrink-0 min-h-[36px] md:min-h-[40px] flex items-center justify-between gap-3 px-5 md:px-10 py-1 md:py-0 border-t border-gold-700/25 bg-black/25">
         {/*
           【暂停徽标，不覆盖脚注】
           第一版把脚注整句换成了"海面已暂停"，结果面板自己的说明被顶掉了 ——
@@ -256,7 +253,8 @@ export default function FullScreenPanel({
               ⏸ 海面暂停
             </span>
           )}
-          <span className="truncate">{footer}</span>
+          {/* 手机页脚允许换两行；桌面空间足够时才单行截断。 */}
+          <span className="min-w-0 text-[12px] leading-snug md:truncate">{footer}</span>
         </span>
         <span className="hidden md:flex items-center gap-3 text-[12px] font-serif text-gold-600 tabular-nums shrink-0">
           <span>1–8 换面板</span>

@@ -70,23 +70,28 @@ const readBoard = () => page.evaluate(() => {
   const rows = [...document.querySelectorAll('[data-testid^="standing-"]')]
     .filter(el => /^standing-/.test(el.getAttribute('data-testid')))
   return rows.map(el => {
-    const c = [...el.children]
-    const num = (t) => {
-      const m = (t || '').match(/^(\d+)\s*#\s*(\d+)$/)
-      return m ? { value: Number(m[1]), rank: Number(m[2]) } : null
+    // 响应式重排后 children 下标不再稳定；字段自己带 data-field，才是真正的契约。
+    const field = (name) => el.querySelector(`[data-field="${name}"]`)
+    const num = (name) => {
+      const node = field(name)
+      const value = Number(node?.getAttribute('data-value'))
+      const rank = Number(node?.getAttribute('data-rank'))
+      return Number.isFinite(value) && Number.isFinite(rank) ? { value, rank } : null
     }
-    const port = (t) => {
-      const m = (t || '').match(/^(\d+)\s*\/\s*(\d+)\s*#\s*(\d+)$/)
-      return m ? { value: Number(m[1]), total: Number(m[2]), rank: Number(m[3]) } : null
-    }
+    const portNode = field('ports')
+    const portValue = Number(portNode?.getAttribute('data-value'))
+    const portTotal = Number(portNode?.getAttribute('data-total'))
+    const portRank = Number(portNode?.getAttribute('data-rank'))
     return {
       key: el.getAttribute('data-testid').replace('standing-', ''),
       you: el.getAttribute('data-you') === '1',
-      name: (c[0]?.textContent || '').trim(),
-      gold: num(c[1]?.textContent),
-      fame: num(c[2]?.textContent),
-      ports: port(c[3]?.textContent),
-      gap: (c[4]?.textContent || '').trim(),
+      name: field('name')?.getAttribute('data-value') || '',
+      gold: num('gold'),
+      fame: num('fame'),
+      ports: Number.isFinite(portValue) && Number.isFinite(portTotal) && Number.isFinite(portRank)
+        ? { value: portValue, total: portTotal, rank: portRank }
+        : null,
+      gap: field('gap')?.getAttribute('data-text') || '',
     }
   })
 })

@@ -435,11 +435,48 @@ if (inviteShown) {
   await page.click('[data-testid="harbor-invite-close"]').catch(() => {})
 }
 
-console.log('=== 移动端 390×844 ===')
-await page.setViewport({ width: 390, height: 844 })
+console.log('=== 移动端 390×844 · 一条情境带 ===')
+await setup()
+await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true })
 await sleep(700)
+const band = await page.evaluate(() => {
+  const root = document.querySelector('[data-testid="mobile-context-band"]')
+  const bar = document.querySelector('[data-testid="mobile-bottom-bar"]')
+  const r = root?.getBoundingClientRect()
+  const br = bar?.getBoundingClientRect()
+  const fixed = bar?.closest('div.fixed')?.getBoundingClientRect()
+  return {
+    height: r?.height ?? 0,
+    barTop: br?.top ?? null,
+    fixedHeight: fixed?.height ?? null,
+    broker: !!root?.querySelector('[data-broker-compact]'),
+    hint: !!root?.querySelector('[data-testid="next-port-hint"]'),
+    controls: !!root?.querySelector('[data-testid="voyage-controls"]'),
+    scrollWidth: document.documentElement.scrollWidth,
+    clientWidth: document.documentElement.clientWidth,
+  }
+})
+const contextCount = Number(band.broker) + Number(band.hint) + Number(band.controls)
+check(contextCount === 1, `同一时刻只有一条情境带（掮客=${band.broker} / 下一站=${band.hint} / 航行=${band.controls}）`)
+check(band.height > 0 && band.height <= 64, `情境带保持紧凑（${band.height.toFixed(0)}px ≤ 64px）`)
+check(band.barTop !== null && band.height > 0, '紧凑底栏仍在（不是只保留了情境带）')
+check(band.fixedHeight !== null && band.fixedHeight / 844 < 0.4,
+  `底部容器低于屏幕 40%（${((band.fixedHeight ?? 0) / 844 * 100).toFixed(0)}%）`)
+check(band.scrollWidth === band.clientWidth,
+  `页面没有横向溢出（${band.scrollWidth} vs ${band.clientWidth}）`)
+
+// 有掮客推荐时先把它收起来，验证 fallback 的「下一站」仍然可达且不被底栏压住。
+if (band.broker) {
+  await page.evaluate(() => {
+    const b = [...document.querySelectorAll('[data-testid="mobile-context-band"] button')]
+      .find(x => x.getAttribute('aria-label') === '不必了')
+    b?.click()
+  })
+  await page.waitForSelector('[data-testid="mobile-context-band"] [data-testid="next-port-hint"]', { timeout: 5000 })
+}
 const mob = await page.evaluate(() => {
-  const el = document.querySelector('[data-testid="next-port-hint"]')
+  const root = document.querySelector('[data-testid="mobile-context-band"]')
+  const el = root?.querySelector('[data-testid="next-port-hint"]')
   if (!el) return null
   const r = el.getBoundingClientRect()
   const locate = el.querySelector('[data-testid="next-port-locate"]')
@@ -448,35 +485,21 @@ const mob = await page.evaluate(() => {
     const h = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2)
     return !!h && (h === locate || locate.contains(h))
   })() : false
-  // 顶栏是 .wood-beam、底栏是 .wood-beam--foot（两份共用材质定义但类名不同）。
-  // 按 top 取最下面那条，不能靠 DOM 顺序：顶栏在结构里排得更靠后。
-  const bottomBar = [...document.querySelectorAll('.wood-beam, .wood-beam--foot')]
-    .map(x => x.getBoundingClientRect())
-    .sort((a, b) => b.top - a.top)[0]
-  // 从常驻条往上找它所在的 fixed 容器，别用「所有 fixed 里最高的」——
-  // 那会命中 fixed inset-0 的全屏遮罩层，量出 100% 的假数字
-  const fixedBottom = el.closest('div.fixed')?.getBoundingClientRect()
+  const bar = document.querySelector('[data-testid="mobile-bottom-bar"]')?.getBoundingClientRect()
   return {
     text: (el.textContent || '').replace(/\s+/g, ' ').trim(),
-    rect: { top: r.top, bottom: r.bottom, left: r.left, right: r.right, height: r.height },
+    rect: { top: r.top, bottom: r.bottom, height: r.height },
     hit,
-    barTop: bottomBar?.top ?? null,
-    fixedHeight: fixedBottom?.height ?? null,
-    scrollWidth: document.documentElement.scrollWidth,
-    clientWidth: document.documentElement.clientWidth,
+    barTop: bar?.top ?? null,
   }
 })
-check(!!mob, '移动端也有常驻指引（不是桌面专属）')
+check(!!mob, '没有掮客推荐时回退到常驻「下一站」')
 check(!!mob && mob.rect.top > 400, `移动端排在底部文档流里（top=${mob?.rect.top.toFixed(0)}）`)
 check(!!mob && mob.rect.height <= 40, `移动端只占一行（${mob?.rect.height.toFixed(0)}px）`)
 check(!!mob && !/海里|天/.test(mob.text), '移动端收起细账，只留「航路 · 下一站」')
 check(!!mob && mob.hit, '移动端「定位」按钮真实可点（未被底栏/抽屉压住）')
 check(!!mob && mob.barTop !== null && mob.rect.bottom <= mob.barTop + 1,
   `常驻条不压住底栏（bottom=${mob?.rect.bottom.toFixed(0)} / 底栏顶=${mob?.barTop?.toFixed(0)}）`)
-check(!!mob && mob.fixedHeight !== null && mob.fixedHeight / 844 < 0.55,
-  `底部容器总高未吃掉半屏（${((mob?.fixedHeight ?? 0) / 844 * 100).toFixed(0)}%）`)
-check(!!mob && mob.scrollWidth === mob.clientWidth,
-  `页面没有横向溢出（${mob?.scrollWidth} vs ${mob?.clientWidth}）`)
 
 check(errors.length === 0, `无运行时错误（${errors.length} 条：${errors.slice(0, 2).join(' | ')}）`)
 

@@ -8,6 +8,9 @@
          不写 maximum-scale/user-scalable：允许玩家放大，禁缩放是无障碍问题。 -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>大航海时代 - Age of Discovery</title>
+    <!-- 启动屏样式单独放 public：必须在主 CSS 包之前到，但不走 HTML 内联样式代理。
+         1KB 的文件由浏览器提前请求，React/CSS 包到达后 #root 被清空，启动屏自动消失。 -->
+    <link rel="stylesheet" href="/boot.css" />
     <!--
       字体：
         Pirata One    标题（手写风）
@@ -27,16 +30,17 @@
   </head>
   <body>
     <!--
-      ============ 启动屏（纯 CSS，样式内联） ============
+      ============ 启动屏（纯 CSS，样式在 boot.css） ============
 
       【为什么要有它】实测（slow4g，400KB/s + 300ms RTT，`test/e2e/_first-paint`）：
         开场卡出现 1379ms、地图可看 4490ms
       而开场卡是 React 挂上之后才有的 —— 也就是说**前 1.4 秒是一片深蓝色的空屏**。
       那不是"慢"，是"看起来像坏了"：玩家第一件事是判断这游戏有没有反应。
 
-      【为什么样式内联、且不用任何外部资源】
+      【为什么样式单独成文件、且只依赖它自己】
       这段必须在 **CSS 包（20KB）和主包（199KB）到达之前**就画出来，
       所以不能引用 index.css、不能引用字体、不能引用图片：
+        · 启动屏样式只有 1KB，放在 public/boot.css，由 <head> 直接阻塞加载
         · 图形手写内联 SVG（罗盘玫瑰，和开场卡同一个母题）
         · 文字只用固定存在的 Georgia 系统衬线（英文副标题，躲开中文字体）
         · 动画只用 transform / opacity（合成器线程，主线程在跑 JS 也照滑）
@@ -45,30 +49,6 @@
       所以把它放在 `#root` 里面，React 挂上的那一帧自动消失 —— 不需要任何 JS。
       万一 JS 整个挂了，它就一直留着（比白屏或报错更好）。
     -->
-    <style>
-      #boot-splash {
-        position: fixed; inset: 0; z-index: 99999;
-        display: flex; flex-direction: column; align-items: center; justify-content: center;
-        gap: 14px; background: radial-gradient(circle at 50% 42%, #1d3044 0%, #101c2a 62%, #0a121c 100%);
-      }
-      #boot-splash svg { width: 68px; height: 68px; opacity: 0.92; animation: bootBreath 2.4s ease-in-out infinite; }
-      #boot-splash .boot-sub {
-        font-family: Georgia, 'Times New Roman', serif;
-        font-size: 12px; letter-spacing: 0.42em; text-indent: 0.42em;
-        color: #c9a96e; opacity: 0.72;
-      }
-      #boot-splash .boot-bar { width: 132px; height: 1px; background: rgba(201, 169, 110, 0.18); overflow: hidden; }
-      #boot-splash .boot-bar i {
-        display: block; width: 100%; height: 1px; background: #c9a96e;
-        transform-origin: left center; animation: bootSweep 1.15s ease-in-out infinite;
-      }
-      @keyframes bootSweep { 0% { transform: scaleX(0.08); } 55% { transform: scaleX(0.85); } 100% { transform: scaleX(0.08); } }
-      @keyframes bootBreath { 0%, 100% { opacity: 0.72; } 50% { opacity: 1; } }
-      @media (prefers-reduced-motion: reduce) {
-        #boot-splash svg, #boot-splash .boot-bar i { animation: none; }
-        #boot-splash .boot-bar i { transform: scaleX(0.6); }
-      }
-    </style>
     <div id="root">
       <div id="boot-splash" aria-hidden="true">
         <svg viewBox="0 0 100 100" role="img">

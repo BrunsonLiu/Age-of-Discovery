@@ -173,10 +173,21 @@ export default function EventCard() {
   /** 小游戏结束：带着表现分结算 */
   const handleMiniGameFinish = (perf: number) => {
     if (!miniGame) return
-    const choice = currentEvent.choices[miniGame.choice]
+    // 必须从过滤后的列表取：choiceIndex 指向的是玩家看见的那个选项。
+    // 直接读 currentEvent.choices 会在取向隐藏了前置选项时结算成另一条结局。
+    const choice = choices[miniGame.choice]
     setPerformance(perf)
     setMiniGame(null)
     if (choice) resolveOutcome(choice.outcomes, perf)
+  }
+
+  /** 放弃挑战：回到同一张事件卡，不掷结果、不写日志、不扣资源 */
+  const handleMiniGameCancel = () => {
+    setMiniGame(null)
+    setChoiceIndex(null)
+    setPerformance(null)
+    setTraitNote(null)
+    setOutcome(null)
   }
 
   const handleContinue = () => {
@@ -247,14 +258,12 @@ export default function EventCard() {
           加宽到 34rem(544) 后正文 460px：描述 2 行、得失 1~2 行，
           卡片整体矮 60~80px，两边的空白也窄了。上限仍是 92vw（手机照旧占满）。
         */}
-        <div className={`my-auto w-[34rem] max-w-[92vw] bg-gradient-to-b ${cardBg} animate-fade-in-scale overflow-hidden`}
+        <div className={`relative my-auto w-[34rem] max-w-[calc(100vw-1rem)] border-[10px] min-[380px]:border-[16px] sm:border-[22px] border-solid bg-gradient-to-b ${cardBg} animate-fade-in-scale overflow-hidden`}
           style={{
             animationDelay: '0.05s',
             // 金质华丽边框（F2）：border-image 九宫格切片随卡片伸缩。
             // 用治愈版切片源（ui_frame_gold_slice）——原图的船徽/贝壳在上下边条带正中，
             // 9-slice 横向拉伸时会被拉长铺进内容区盖住选项按钮，治愈版已把中央填平。
-            borderWidth: '22px',
-            borderStyle: 'solid',
             borderImage: `url(${UI_ASSETS.frameGoldSlice}) ${UI_ASSETS.frameGoldSliceSize} / 22px / 0 stretch`,
           }}
         >
@@ -281,7 +290,7 @@ export default function EventCard() {
             onError={e => { (e.currentTarget as HTMLImageElement).style.display = 'none' }}
           />
 
-          <div className="p-5 pt-3">
+          <div className="p-3 pt-2 sm:p-5 sm:pt-3">
             <div className="flex flex-col items-center mb-3">
               {/* 类型徽章：原来是一枚裸图标（34px）飘在插图和缎带之间，
                   上下都没有依托，看着像漏排。加一个暗底圆盘当"章"，
@@ -408,7 +417,12 @@ export default function EventCard() {
 
       {/* 小游戏覆盖层：选中有 miniGame 的选项后弹出，玩完才结算 */}
       {miniGame && (
-        <MiniGameOverlay gameId={miniGame.id} enemyShip={miniGame.enemyShip} onFinish={handleMiniGameFinish} />
+        <MiniGameOverlay
+          gameId={miniGame.id}
+          enemyShip={miniGame.enemyShip}
+          onFinish={handleMiniGameFinish}
+          onCancel={handleMiniGameCancel}
+        />
       )}
     </>
   )

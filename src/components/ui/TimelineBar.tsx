@@ -75,9 +75,9 @@ export default function TimelineBar() {
         差别全在"看不见的地方"，玩家不看帮助就不知道自己是什么模式。
         这块小标是唯一常驻的交代，点一下直接打开帮助里的模式说明（那里能换玩法）。
 
-        为什么手机端藏起来：390px 宽的顶栏已经装了 年份(56) + 事件名(130) + 声望(74)
-        + 两处 gap + padding ≈ 340px，再塞 56px 会把时间轴轨道压成 0。移动端玩家
-        目前只能在「帮助」里看到当前模式——这是已知局限，不是漏做。
+        手机端也要看得见：事件名与终年年份已经在窄屏让位，390px 下仍有轨道空间。
+        藏起徽标会让移动玩家只能去「帮助」里查自己是什么模式——那是把身份说明
+        变成了需要主动搜索的隐藏项。
       */}
       {gameMode === 'visitor' && (
         <button
@@ -85,7 +85,7 @@ export default function TimelineBar() {
           data-testid="visitor-badge"
           title="参观模式：不会被逼着做任何事。点这里看说明或换个玩法"
           className="inline-flex items-center shrink-0 rounded border border-gold-600/55
-            px-1.5 py-0.5 text-gold-200 font-serif text-[12px] leading-none
+            min-h-[32px] px-2 py-1 text-gold-200 font-serif text-[12px] leading-none
             hover:bg-gold-700/30 press transition-colors"
         >
           参观

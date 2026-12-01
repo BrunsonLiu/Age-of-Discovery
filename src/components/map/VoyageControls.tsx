@@ -44,9 +44,12 @@ export default function VoyageControls({ placement = 'float' }: { placement?: 'f
   const canMess = fleetFood >= GAME_BALANCE.MESS_FOOD && fleetWater >= GAME_BALANCE.MESS_WATER
 
   return (
-    <div className={placement === 'stack' ? 'px-2 pb-1.5' : 'absolute left-3 bottom-16 z-20'}>
+    <div
+      data-testid="voyage-controls"
+      className={placement === 'stack' ? 'px-2 pb-1.5' : 'absolute left-3 bottom-16 z-20'}
+    >
       <div
-        className="mx-auto flex w-fit items-center gap-1 rounded-lg px-1.5 py-1"
+        className="mx-auto flex w-fit max-w-full flex-wrap items-center gap-1 rounded-lg px-1.5 py-1"
         style={{
           background: 'linear-gradient(180deg, #3a2b17 0%, #241a0e 100%)',
           border: '1px solid rgba(201,169,110,0.34)',
@@ -57,7 +60,7 @@ export default function VoyageControls({ placement = 'float' }: { placement?: 'f
           type="button"
           onClick={openStancePicker}
           title={`当前方针：${profile.name}——${profile.hint}`}
-          className="press flex items-center gap-1 rounded px-1.5 py-1 font-serif text-xs text-gold-200 hover:bg-gold-700/25"
+          className="press flex min-h-[32px] items-center gap-1 rounded px-1.5 py-1 font-serif text-xs text-gold-200 hover:bg-gold-700/25"
         >
           <Gauge size={12} aria-hidden="true" />
           <span className="text-gold-400">{profile.icon}</span>
@@ -68,7 +71,7 @@ export default function VoyageControls({ placement = 'float' }: { placement?: 'f
           type="button"
           onClick={requestHelm}
           title="亲手掌舵：评级决定这一段能少走多少海里"
-          className="press flex items-center gap-1 rounded px-1.5 py-1 font-serif text-xs text-gold-200 hover:bg-gold-700/25"
+          className="press flex min-h-[32px] items-center gap-1 rounded px-1.5 py-1 font-serif text-xs text-gold-200 hover:bg-gold-700/25"
         >
           <Anchor size={12} aria-hidden="true" />
           亲手掌舵
@@ -89,7 +92,7 @@ export default function VoyageControls({ placement = 'float' }: { placement?: 'f
             : canMess
               ? `加餐：粮 ${GAME_BALANCE.MESS_FOOD} + 水 ${GAME_BALANCE.MESS_WATER} → 士气 +${GAME_BALANCE.MESS_MORALE}（每天一次）`
               : `粮或水不够了（需要粮 ${GAME_BALANCE.MESS_FOOD}、水 ${GAME_BALANCE.MESS_WATER}）`}
-          className={`press flex items-center gap-1 rounded px-1.5 py-1 font-serif text-xs ${
+          className={`press flex min-h-[32px] items-center gap-1 rounded px-1.5 py-1 font-serif text-xs ${
             messUsed || !canMess
               ? 'text-gold-500/60 cursor-not-allowed'
               : 'text-gold-200 hover:bg-gold-700/25'
@@ -99,6 +102,11 @@ export default function VoyageControls({ placement = 'float' }: { placement?: 'f
           {messUsed ? '今日已加餐' : '加餐'}
         </button>
       </div>
+      {!messUsed && !canMess && (
+        <p className="mt-1 text-center font-serif text-[12px] leading-tight text-danger-200">
+          粮水不足：加餐需粮 {GAME_BALANCE.MESS_FOOD}、水 {GAME_BALANCE.MESS_WATER}
+        </p>
+      )}
     </div>
   )
 }

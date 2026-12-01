@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { Anchor, Navigation, Coins, RotateCcw, Pause, Sailboat, Shield, Package, Skull } from 'lucide-react'
+import { Anchor, Navigation, Coins, RotateCcw, Pause, Sailboat, Shield, Package, Skull, SlidersHorizontal, X } from 'lucide-react'
 import { useGameStore } from '@/store/useGameStore'
 import { useMapStore } from '@/store/useMapStore'
 import { ports } from '@/data/ports'
@@ -11,6 +11,7 @@ import SoundToggle from '@/components/ui/SoundToggle'
 import QualityToggle from '@/components/ui/QualityToggle'
 import ShipCard from '@/components/ui/ShipCard'
 import { durabilityColor, loadColor } from '@/utils/shipVitals'
+import { useShortViewport, useWideViewport } from '@/hooks/useIsMobile'
 
 /**
  * 底栏里的一枚紧凑船况：图标 + 百分比 + 4px 宽的小条。
@@ -42,17 +43,27 @@ function ShipVital({ icon, pct, color, title }: {
   )
 }
 
-export default function BottomBar() {
+export default function BottomBar({ compact = false }: { compact?: boolean }) {
   // 船只详情浮层。常驻只留船图和船名，细节点开才出现（见 ShipCard 注释）
   const [showShipCard, setShowShipCard] = useState(false)
+  // 手机紧凑栏：图层、声音、重开收进工具抽屉，常用读数与速度仍一眼可见。
+  const [showUtilities, setShowUtilities] = useState(false)
+  // 横屏高度紧张：宽而矮时把三行仪表压成一行，别让底栏吃掉半个屏幕。
+  const shortViewport = useShortViewport()
+  const wideViewport = useWideViewport()
+  const landscape = compact && shortViewport && wideViewport
 
   // Esc 收起：浮层盖住底栏上方一块地图，键盘玩家得有个退路
   useEffect(() => {
-    if (!showShipCard) return
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setShowShipCard(false) }
+    if (!showShipCard && !showUtilities) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      setShowShipCard(false)
+      setShowUtilities(false)
+    }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [showShipCard])
+  }, [showShipCard, showUtilities])
   const fleet = useGameStore((s) => s.fleet)
   const currentRoute = useGameStore((s) => s.currentRoute)
   const routeProgress = useGameStore((s) => s.routeProgress)
@@ -133,6 +144,327 @@ export default function BottomBar() {
     { value: 3, label: '3x', icon: null },
     { value: 8, label: '8x', icon: null },
   ]
+
+  // 桌面与手机共用同一套控件，避免两边行为漂移。
+  const speedControl = (
+    <div
+      className="flex items-center rounded-sm overflow-hidden border border-gold-700/25"
+      style={{
+        background: 'rgba(0,0,0,0.26)',
+        boxShadow: 'inset 0 1px 3px rgba(0,0,0,0.6), inset 0 -1px 0 rgba(255,238,186,0.055)',
+      }}
+    >
+      {speedOptions.map(opt => (
+        <button
+          key={opt.value}
+          onClick={() => setSimSpeed(opt.value)}
+          className={`min-w-[32px] min-h-[32px] px-2 py-2 text-[13px] font-serif tabular-nums press transition-all ${
+            simSpeed === opt.value
+              ? 'bg-gold-700/50 text-gold-200'
+              : 'text-gold-500 hover:text-gold-300 hover:bg-gold-700/25'
+          }`}
+          title={opt.value === 0 ? '暂停' : `${opt.label}速度`}
+          aria-label={opt.value === 0 ? '暂停' : `${opt.label}速度`}
+          aria-pressed={simSpeed === opt.value}
+        >
+          {opt.icon || opt.label}
+        </button>
+      ))}
+    </div>
+  )
+
+  const dayControl = (
+    <button
+      onClick={advanceDay}
+      className="min-h-[32px] px-2.5 py-2 text-[13px] font-serif text-gold-500 hover:text-gold-300
+        rounded-sm border border-gold-700/25 press transition-all"
+      style={{
+        background: 'rgba(0,0,0,0.26)',
+        boxShadow: 'inset 0 1px 3px rgba(0,0,0,0.6), inset 0 -1px 0 rgba(255,238,186,0.055)',
+      }}
+      title="跳过一天"
+      aria-label="跳过一天"
+    >
+      +1天
+    </button>
+  )
+
+  const utilityButtons = (
+    <>
+      <button
+        onClick={toggleWindOverlay}
+        className={`p-2 min-w-[32px] min-h-[32px] flex items-center justify-center rounded press transition-all ${
+          showWindOverlay ? 'bg-gold-700/40 text-gold-200' : 'text-gold-400 hover:text-gold-200'
+        }`}
+        title="风向"
+        aria-label="风向"
+        aria-pressed={showWindOverlay}
+      >
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M9.59 4.59A2 2 0 1 1 11 8H2m10.59 11.41A2 2 0 1 0 14 16H2m15.73-8.27A2.5 2.5 0 1 1 19.5 12H2"/></svg>
+      </button>
+      <button
+        onClick={toggleCurrentOverlay}
+        className={`p-2 min-w-[32px] min-h-[32px] flex items-center justify-center rounded press transition-all ${
+          showCurrentOverlay ? 'bg-gold-700/40 text-gold-200' : 'text-gold-400 hover:text-gold-200'
+        }`}
+        title="洋流"
+        aria-label="洋流"
+        aria-pressed={showCurrentOverlay}
+      >
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M2 12c1.5-2 3.5-2 5 0s3.5 2 5 0 3.5-2 5 0 3.5 2 5 0M2 18c1.5-2 3.5-2 5 0s3.5 2 5 0 3.5-2 5 0 3.5-2 5 0M2 6c1.5-2 3.5-2 5 0s3.5 2 5 0 3.5-2 5 0 3.5-2 5 0"/></svg>
+      </button>
+      <button
+        onClick={togglePirateZones}
+        className={`p-2 min-w-[32px] min-h-[32px] flex items-center justify-center rounded press transition-all ${
+          showPirateZones ? 'bg-danger-700/40 text-danger-200' : 'text-gold-400 hover:text-gold-200'
+        }`}
+        title="海盗区域"
+        aria-label="海盗区域"
+        aria-pressed={showPirateZones}
+      >
+        <Skull size={15} aria-hidden="true" />
+      </button>
+      <button
+        onClick={toggleVoyageRings}
+        className={`p-2 min-w-[32px] min-h-[32px] flex items-center justify-center rounded press transition-all ${
+          showVoyageRings ? 'bg-gold-700/40 text-gold-200' : 'text-gold-400 hover:text-gold-200'
+        }`}
+        title="航程圈（几天能到多远；天数随缩放变）"
+        aria-label="航程圈"
+        aria-pressed={showVoyageRings}
+        data-testid="toggle-voyage-rings"
+      >
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+          <circle cx="12" cy="12" r="3" />
+          <circle cx="12" cy="12" r="7.5" strokeDasharray="3 3" />
+          <circle cx="12" cy="12" r="10.5" strokeDasharray="2 4" opacity="0.6" />
+        </svg>
+      </button>
+      <div className="hidden md:block w-px h-4 bg-gold-600/45" />
+      <SoundToggle popoverPlacement="top" />
+      <div className="hidden md:block w-px h-4 bg-gold-600/45" />
+      <QualityToggle />
+      <button
+        onClick={resetGame}
+        className="p-2 min-w-[32px] min-h-[32px] inline-flex items-center justify-center rounded text-gold-400 hover:text-gold-200 hover:bg-gold-700/30 press transition-all"
+        title="重新开始"
+        aria-label="重新开始"
+      >
+        <RotateCcw size={15} aria-hidden="true" />
+      </button>
+    </>
+  )
+
+  const utilitiesDrawer = showUtilities ? (
+    <div
+      data-testid="mobile-utilities"
+      className="absolute bottom-full left-0 right-0 z-30 mb-1 rounded-t-lg border border-gold-700/40 bg-[#1b1409]/98 px-3 py-2 shadow-[0_-8px_24px_rgba(0,0,0,0.55)]"
+    >
+      <div className="flex items-center justify-between">
+        <span className="font-serif text-[13px] text-gold-300">航行工具</span>
+        <button
+          type="button"
+          onClick={() => setShowUtilities(false)}
+          className="grid h-8 w-8 place-items-center rounded text-gold-500 hover:bg-gold-700/25 hover:text-gold-200"
+          aria-label="收起航行工具"
+        >
+          <X size={15} aria-hidden="true" />
+        </button>
+      </div>
+      <div className="mt-1 flex flex-wrap items-center gap-1">
+        {utilityButtons}
+      </div>
+    </div>
+  ) : null
+
+  const shipCardOverlay = showShipCard ? (
+    <div className="absolute bottom-full left-2 z-20 mb-1.5">
+      <ShipCard onClose={() => setShowShipCard(false)} />
+    </div>
+  ) : null
+
+  if (compact && landscape) {
+    return (
+      <div
+        data-testid="mobile-bottom-bar"
+        data-layout="landscape"
+        data-tut="bottombar"
+        className="wood-beam--foot relative flex items-center gap-1.5 px-2 py-1"
+        style={{
+          borderTop: '2px solid rgba(150, 117, 47, 0.65)',
+          boxShadow: 'inset 0 -1px 0 rgba(255, 238, 186, 0.16), 0 -2px 10px rgba(0, 0, 0, 0.55)',
+        }}
+      >
+        {flagship && (
+          <button
+            type="button"
+            onClick={() => { setShowShipCard(v => !v); setShowUtilities(false) }}
+            className="shrink-0 grid h-8 w-8 place-items-center rounded px-0.5 press transition-colors hover:bg-gold-700/20"
+            title={`${flagship.name} · 点击查看船只详情`}
+            aria-label={`查看 ${flagship.name} 的详情`}
+            aria-expanded={showShipCard}
+            data-testid="ship-card-toggle"
+          >
+            <img
+              src={shipSprite(flagship.type)}
+              alt=""
+              aria-hidden="true"
+              draggable={false}
+              className="h-7 w-auto object-contain drop-shadow-[0_1px_3px_rgba(0,0,0,0.6)] select-none"
+              onError={e => { (e.currentTarget as HTMLImageElement).style.display = 'none' }}
+            />
+          </button>
+        )}
+        <div className="flex min-w-0 flex-1 items-center gap-1.5">
+          {fleet.isSailing ? (
+            <>
+              <Navigation size={13} className="text-ocean-300 shrink-0" aria-hidden="true" />
+              <span className="truncate font-serif text-[13px] text-ocean-200">→ {destName}</span>
+              <span className="shrink-0 font-mono text-[12px] tabular-nums text-gold-400">{progressPct}%</span>
+              <span className="shrink-0 font-serif text-[12px] tabular-nums text-gold-500">约{daysLeft}天</span>
+            </>
+          ) : currentPort ? (
+            <>
+              <Anchor size={13} className="text-gold-400 shrink-0" aria-hidden="true" />
+              <span className="truncate font-serif text-[13px] text-gold-300">{currentPort.nameCn}</span>
+            </>
+          ) : (
+            <>
+              <Navigation size={13} className="text-gold-400 shrink-0" aria-hidden="true" />
+              <span className="truncate font-serif text-[13px] text-gold-300">点击地图设定航向</span>
+            </>
+          )}
+        </div>
+        <ResourceCluster />
+        <div className="flex shrink-0 items-center gap-1.5 font-serif text-[12px] tabular-nums">
+          <span className="text-gold-500">第{fleet.day}天</span>
+          <span className="flex items-center gap-0.5 text-gold-300" title="金币">
+            <Coins size={12} className="text-gold-500" aria-hidden="true" />
+            <span className="font-mono">{fleet.gold}</span>
+          </span>
+        </div>
+        {fleet.isSailing && (
+          <span className="hidden min-[760px]:inline shrink-0 rounded-sm border border-gold-700/25 bg-black/20 px-1.5 py-1 font-serif text-[12px] text-gold-400">
+            {stanceProfile.name}
+          </span>
+        )}
+        {speedControl}
+        {dayControl}
+        <button
+          type="button"
+          onClick={() => { setShowUtilities(v => !v); setShowShipCard(false) }}
+          className="grid h-8 w-8 place-items-center rounded border border-gold-700/25 bg-black/20 text-gold-400 hover:text-gold-200 press transition-colors"
+          title="航行工具"
+          aria-label="航行工具"
+          aria-expanded={showUtilities}
+          data-testid="mobile-utilities-toggle"
+        >
+          <SlidersHorizontal size={15} aria-hidden="true" />
+        </button>
+        {utilitiesDrawer}
+        {shipCardOverlay}
+      </div>
+    )
+  }
+
+  if (compact) {
+    return (
+      <div
+        data-testid="mobile-bottom-bar"
+        data-layout="portrait"
+        data-tut="bottombar"
+        className="wood-beam--foot relative px-2 py-1"
+        style={{
+          borderTop: '2px solid rgba(150, 117, 47, 0.65)',
+          boxShadow: 'inset 0 -1px 0 rgba(255, 238, 186, 0.16), 0 -2px 10px rgba(0, 0, 0, 0.55)',
+        }}
+      >
+        {/* 第一行：我在哪、这一趟走到哪儿 */}
+        <div className="flex items-center gap-2">
+          {flagship && (
+            <button
+              type="button"
+              onClick={() => setShowShipCard(v => !v)}
+              className="shrink-0 grid h-8 w-8 place-items-center rounded px-0.5 press transition-colors hover:bg-gold-700/20"
+              title={`${flagship.name} · 点击查看船只详情`}
+              aria-label={`查看 ${flagship.name} 的详情`}
+              aria-expanded={showShipCard}
+              data-testid="ship-card-toggle"
+            >
+              <img
+                src={shipSprite(flagship.type)}
+                alt=""
+                aria-hidden="true"
+                draggable={false}
+                className="h-7 w-auto object-contain drop-shadow-[0_1px_3px_rgba(0,0,0,0.6)] select-none"
+                onError={e => { (e.currentTarget as HTMLImageElement).style.display = 'none' }}
+              />
+            </button>
+          )}
+          <div className="flex min-w-0 flex-1 items-center gap-1.5">
+            {fleet.isSailing ? (
+              <>
+                <Navigation size={13} className="text-ocean-300 shrink-0" aria-hidden="true" />
+                <span className="truncate font-serif text-[13px] text-ocean-200">→ {destName}</span>
+                <span className="shrink-0 font-mono text-[12px] tabular-nums text-gold-400">{progressPct}%</span>
+                <span className="shrink-0 font-serif text-[12px] tabular-nums text-gold-500">约{daysLeft}天</span>
+              </>
+            ) : currentPort ? (
+              <>
+                <Anchor size={13} className="text-gold-400 shrink-0" aria-hidden="true" />
+                <span className="truncate font-serif text-[13px] text-gold-300">{currentPort.nameCn}</span>
+                <span className="shrink-0 font-serif text-[12px] text-gold-500">点地图出航</span>
+              </>
+            ) : (
+              <>
+                <Navigation size={13} className="text-gold-400 shrink-0" aria-hidden="true" />
+                <span className="truncate font-serif text-[13px] text-gold-300">点击地图设定航向</span>
+              </>
+            )}
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5 font-serif text-[12px] tabular-nums">
+            <span className="text-gold-500">第{fleet.day}天</span>
+            <span className="flex items-center gap-0.5 text-gold-300" title="金币">
+              <Coins size={12} className="text-gold-500" aria-hidden="true" />
+              <span className="font-mono">{fleet.gold}</span>
+            </span>
+          </div>
+        </div>
+
+        {/* 第二行：三条生死读数，永远不折行、不进抽屉 */}
+        <div className="mt-1 flex items-center justify-between gap-2">
+          <ResourceCluster />
+          {fleet.isSailing && (
+            <span className="shrink-0 rounded-sm border border-gold-700/25 bg-black/20 px-1.5 py-1 font-serif text-[12px] text-gold-400">
+              {stanceProfile.name}
+            </span>
+          )}
+        </div>
+
+        {/* 第三行：速度、跳日、工具抽屉 */}
+        <div className="mt-1 flex items-center justify-between gap-2">
+          {speedControl}
+          <div className="flex items-center gap-1.5">
+            {dayControl}
+            <button
+              type="button"
+              onClick={() => { setShowUtilities(v => !v); setShowShipCard(false) }}
+              className="grid h-8 w-8 place-items-center rounded border border-gold-700/25 bg-black/20 text-gold-400 hover:text-gold-200 press transition-colors"
+              title="航行工具"
+              aria-label="航行工具"
+              aria-expanded={showUtilities}
+              data-testid="mobile-utilities-toggle"
+            >
+              <SlidersHorizontal size={15} aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+
+        {utilitiesDrawer}
+        {shipCardOverlay}
+      </div>
+    )
+  }
 
   return (
     /*
@@ -286,44 +618,8 @@ export default function BottomBar() {
         {/* 这里原本还有一枚「🧭 段 N/M · 方针」的蓝色小牌。
             它和左边状态行里的「段N/M」、右边方针 chip 里的方针名**三重重复**，
             又是底栏唯一一块 sky 蓝，已删。 */}
-        <div
-          className="flex items-center rounded-sm overflow-hidden border border-gold-700/25"
-          style={{
-            background: 'rgba(0,0,0,0.26)',
-            boxShadow: 'inset 0 1px 3px rgba(0,0,0,0.6), inset 0 -1px 0 rgba(255,238,186,0.055)',
-          }}
-        >
-          {speedOptions.map(opt => (
-            <button
-              key={opt.value}
-              onClick={() => setSimSpeed(opt.value)}
-              className={`min-w-[34px] px-2 py-2.5 text-[13px] font-serif tabular-nums press transition-all ${
-                simSpeed === opt.value
-                  ? 'bg-gold-700/50 text-gold-200'
-                  : 'text-gold-500 hover:text-gold-300 hover:bg-gold-700/25'
-              }`}
-              title={opt.value === 0 ? '暂停' : `${opt.label}速度`}
-              aria-label={opt.value === 0 ? '暂停' : `${opt.label}速度`}
-              aria-pressed={simSpeed === opt.value}
-            >
-              {opt.icon || opt.label}
-            </button>
-          ))}
-        </div>
-        <button
-          onClick={advanceDay}
-          /* 与左边的速度组同一件衣服：控件是"沉进木头里的槽"，不是一块蓝牌 */
-          className="px-2 py-2.5 text-[13px] font-serif text-gold-500 hover:text-gold-300
-            rounded-sm border border-gold-700/25 press transition-all"
-          style={{
-            background: 'rgba(0,0,0,0.26)',
-            boxShadow: 'inset 0 1px 3px rgba(0,0,0,0.6), inset 0 -1px 0 rgba(255,238,186,0.055)',
-          }}
-          title="跳过一天"
-          aria-label="跳过一天"
-        >
-          +1天
-        </button>
+        {speedControl}
+        {dayControl}
       </div>
 
       {/*

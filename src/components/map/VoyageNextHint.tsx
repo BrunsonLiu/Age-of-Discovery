@@ -127,7 +127,7 @@ export default function VoyageNextHint({ placement = 'float' }: { placement?: 'f
       onClick={openDetail}
       data-testid="next-port-detail"
       title="打开冒险笔记，看这条航路的理由与奖励"
-      className="press shrink-0 flex items-center gap-0.5 rounded border border-gold-600/60
+      className="press min-h-[32px] shrink-0 flex items-center gap-0.5 rounded border border-gold-600/60
         px-2 py-1 font-serif text-[12px] text-gold-200 hover:bg-gold-700/35"
     >
       看航路
@@ -164,7 +164,7 @@ export default function VoyageNextHint({ placement = 'float' }: { placement?: 'f
       <div className="px-2 pb-1.5 pointer-events-auto">
         <div
           data-testid="next-port-hint"
-          className="flex items-center gap-2 pl-2.5 pr-1.5 py-1 rounded-lg"
+          className="flex items-center gap-2 pl-2.5 pr-1.5 py-0.5 rounded-lg"
           style={cardStyle}
         >
           <Anchor size={13} className="text-gold-300 shrink-0" aria-hidden="true" />
@@ -173,7 +173,7 @@ export default function VoyageNextHint({ placement = 'float' }: { placement?: 'f
             onClick={locate}
             data-testid="next-port-locate"
             title="在地图上定位这个港口，不会出航"
-            className="press min-w-0 flex-1 text-left font-serif text-[12px] text-gold-100 truncate"
+            className="press min-h-[32px] min-w-0 flex-1 text-left font-serif text-[12px] leading-tight text-gold-100"
           >
             航路 · 下一站：{suggest.nameCn}
           </button>

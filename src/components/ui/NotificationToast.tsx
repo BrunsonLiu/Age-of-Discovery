@@ -119,7 +119,7 @@ export default function NotificationToast() {
     <div
       className={`absolute flex flex-col gap-2 pointer-events-none ${
         isMobile
-          ? 'top-11 left-2 right-2 max-w-none'
+          ? 'top-[3.25rem] left-2 right-2 max-w-none'
           /* 固定 320 宽，不是 max-w：两条通知同时在场时，`max-w` 会让短标题那条
              缩成一小块，看起来像没对齐（实测"行情速报"比"发现新港口"窄一截）。 */
           : 'top-14 right-4 w-[320px]'
@@ -153,9 +153,9 @@ export default function NotificationToast() {
             <button
               onClick={() => handleDismiss(n.id)}
               aria-label="关闭通知"
-              className="text-gold-600 hover:text-gold-300 transition-colors shrink-0 mt-0.5 pointer-events-auto"
+              className="pointer-events-auto -my-1 -mr-1 grid h-8 w-8 shrink-0 place-items-center rounded text-gold-600 hover:bg-gold-700/25 hover:text-gold-300 transition-colors"
             >
-              <X size={14} />
+              <X size={14} aria-hidden="true" />
             </button>
           </div>
         )

@@ -11,6 +11,7 @@ import {
   tryReef,
 } from '@/utils/miniGame'
 import { useMiniGameLoop } from '@/hooks/useMiniGameLoop'
+import { useIsTouchPrimary } from '@/hooks/useIsMobile'
 import { useFxStore as useFx } from '@/store/useFxStore'
 
 /**
@@ -20,6 +21,7 @@ export default function StormGame({ modifiers, onDone }: {
   modifiers: MiniGameModifiers
   onDone: (score: number) => void
 }) {
+  const touch = useIsTouchPrimary()
   const stateRef = useRef<StormState | null>(null)
   const [hint, setHint] = useState('')
 
@@ -126,7 +128,7 @@ export default function StormGame({ modifiers, onDone }: {
       <p className="text-gold-300 text-xs font-serif text-center h-4">{hint}</p>
 
       <button
-        tabIndex={-1}
+        tabIndex={touch ? 0 : -1}
         onClick={() => {
           const s = stateRef.current
           if (!s) return
@@ -141,10 +143,10 @@ export default function StormGame({ modifiers, onDone }: {
             useFx.getState().cue('impact')
           }
         }}
-        className="w-full flex items-center justify-center gap-2 py-3 text-base font-serif text-gold-100 bg-gold-700/70 hover:bg-gold-600/80 rounded-lg press transition-all"
+        className="w-full flex min-h-[44px] items-center justify-center gap-2 py-3 text-base font-serif text-gold-100 bg-gold-700/70 hover:bg-gold-600/80 rounded-lg press transition-all"
       >
         <ChevronsDown size={15} aria-hidden="true" />
-        收帆（空格）
+        {touch ? '收帆' : '收帆（空格）'}
       </button>
     </div>
   )

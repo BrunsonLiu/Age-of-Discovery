@@ -332,6 +332,7 @@ export function AtlasView() {
   const logbook = useGameStore(s => s.logbook)
   const setActivePanel = useGameStore(s => s.setActivePanel)
   const setCenter = useMapStore(s => s.setCenter)
+  const closeRecords = useMapStore(s => s.closeRecords)
   const { detail, setDetail } = useDetail()
 
   const gotPorts = new Set(discoveredPorts)
@@ -436,6 +437,8 @@ export function AtlasView() {
                 if (gotLegends.has(lg.id)) {
                   setDetail(lg.line)
                   setCenter([lg.lat, lg.lng])
+                  setActivePanel(null)
+                  closeRecords()
                   return
                 }
                 /*
@@ -473,6 +476,7 @@ export function AtlasView() {
               onClick={() => {
                 setCenter([p.latitude, p.longitude])
                 setActivePanel(null)
+                closeRecords()
               }}
             />
           ))}
@@ -593,6 +597,7 @@ export function AtlasView() {
               }
               setCenter([r.lat, r.lng])
               setActivePanel(null)
+              closeRecords()
             }}
           />
         ))}

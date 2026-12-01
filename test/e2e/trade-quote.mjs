@@ -209,6 +209,17 @@ check(mismatched.length === 0,
  * 滚轮到一半发现滚的是内层，外面永远不动。
  * 现在：面板 26rem（416px）、去掉内层滚动、正文区放到 76vh。
  */
+// 先滚到正文底部：整屏面板允许纵向滚动，判据应是「最后一行可达且完整」，
+// 而不是要求所有商品在任何视口高度下都不滚动。
+await page.evaluate(() => {
+  const panel = document.querySelector('[data-testid="trade-panel"]')
+  const scroller = panel && [...panel.querySelectorAll('*')].find(el => {
+    const cs = getComputedStyle(el)
+    return /(auto|scroll)/.test(cs.overflowY) && el.scrollHeight > el.clientHeight + 4
+  })
+  if (scroller) scroller.scrollTop = scroller.scrollHeight
+})
+await sleep(150)
 const layout = await page.evaluate(() => {
   const panel = document.querySelector('[data-testid="trade-panel"]')
   const rows = [...document.querySelectorAll('[data-testid="trade-buy-row"]')]
@@ -234,7 +245,7 @@ const layout = await page.evaluate(() => {
 check(layout.panelW >= 400, `贸易面板加宽到 ≥400px（实际 ${layout.panelW}）`)
 check(layout.rows >= 5, `买入行至少 5 个（${layout.rows}）`)
 check(layout.lastInside,
-  `最后一行整行在面板内（行底 ${layout.lastBottom} ≤ 面板底 ${layout.panelBottom}）`)
+  `滚动到底后最后一行整行在面板内（行底 ${layout.lastBottom} ≤ 面板底 ${layout.panelBottom}）`)
 check(layout.scrollers <= 1, `最多一层滚动容器（实际 ${layout.scrollers} 层 —— 两层会让滚轮失灵）`)
 
 /*
@@ -280,7 +291,7 @@ const noDeal = await page.evaluate(() => ({
   label: document.querySelector('[data-testid="trade-third-label"]')?.textContent?.trim() ?? null,
   hint: !!document.querySelector('[data-testid="trade-hold-full"]'),
 }))
-check(noDeal.label === '船舱货值', `没有掮客单时第三格改叫「船舱货值」（实际 ${noDeal.label}）`)
+check(noDeal.label === '船舱件数', `没有掮客单时第三格改叫「船舱件数」（实际 ${noDeal.label}）`)
 check(noDeal.hint === false, '不满舱时不显示"货舱已满"')
 
 await page.screenshot({ path: `${SHOTS}/trade-quote-final.png` })

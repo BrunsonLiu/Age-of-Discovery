@@ -185,6 +185,90 @@ console.log('\n=== 移动端布局（390×844）===')
   await page.screenshot({ path: `${SHOTS}/mobile-main.png` })
 }
 
+// --- 底部只保留一条情境带 + 紧凑仪表 + 两行导航 ---
+{
+  await page.evaluate(async () => {
+    const m = await import('/Age-of-Discovery/src/utils/dialogue.ts').catch(() => import('/src/utils/dialogue.ts'))
+    window.__gameStore.setState({ dialogueSeen: m.DIALOGUE_SCRIPTS.map(x => x.id) })
+    const d = window.__dialogueStore
+    for (let i = 0; i < 20 && d?.getState?.().scriptId; i++) d.getState().skip()
+  })
+  await sleep(400)
+  const band = await page.evaluate(() => {
+    const root = document.querySelector('[data-testid="mobile-context-band"]')
+    const bar = document.querySelector('[data-testid="mobile-bottom-bar"]')
+    const r = root?.getBoundingClientRect()
+    const br = bar?.getBoundingClientRect()
+    const fixed = bar?.closest('div.fixed')?.getBoundingClientRect()
+    return {
+      broker: !!root?.querySelector('[data-broker-compact]'),
+      hint: !!root?.querySelector('[data-testid="next-port-hint"]'),
+      controls: !!root?.querySelector('[data-testid="voyage-controls"]'),
+      height: r?.height ?? 0,
+      bottom: r?.bottom ?? 0,
+      barTop: br?.top ?? 0,
+      fixedHeight: fixed?.height ?? 0,
+      vh: innerHeight,
+    }
+  })
+  const count = Number(band.broker) + Number(band.hint) + Number(band.controls)
+  check(count === 1, `主屏只有一条情境带（掮客=${band.broker} / 下一站=${band.hint} / 航行=${band.controls}）`)
+  check(band.height > 0 && band.height <= 64, `情境带不超过 64px（实测 ${band.height.toFixed(0)}px）`)
+  check(band.bottom <= band.barTop + 1, `情境带不压住紧凑底栏（${band.bottom.toFixed(0)} ≤ ${band.barTop.toFixed(0)}）`)
+  check(band.fixedHeight / band.vh < 0.4,
+    `底部容器低于 40% 屏高（实测 ${(band.fixedHeight / band.vh * 100).toFixed(0)}%）`)
+
+  // 工具抽屉：真实鼠标点开，按钮逐个验命中与 32px 热区。
+  const togglePt = await page.evaluate(() => {
+    const b = document.querySelector('[data-testid="mobile-utilities-toggle"]')
+    if (!b) return null
+    const r = b.getBoundingClientRect()
+    const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2, hit: !!hit && (hit === b || b.contains(hit)) }
+  })
+  check(!!togglePt?.hit, '「航行工具」按钮中心真实命中自己')
+  if (togglePt?.hit) {
+    await page.mouse.click(togglePt.x, togglePt.y)
+    await page.waitForSelector('[data-testid="mobile-utilities"]', { timeout: 4000 })
+    const drawer = await page.evaluate(() => {
+      const root = document.querySelector('[data-testid="mobile-utilities"]')
+      const r = root.getBoundingClientRect()
+      const buttons = [...root.querySelectorAll('button')].filter(b => {
+        const q = b.getBoundingClientRect()
+        return q.width > 0 && q.height > 0
+      }).map(b => {
+        const q = b.getBoundingClientRect()
+        const hit = document.elementFromPoint(q.x + q.width / 2, q.y + q.height / 2)
+        return {
+          label: b.getAttribute('aria-label'),
+          w: q.width, h: q.height,
+          hit: !!hit && (hit === b || b.contains(hit)),
+          inView: q.left >= 0 && q.right <= innerWidth && q.top >= 0 && q.bottom <= innerHeight,
+        }
+      })
+      return { rect: { x: r.x, y: r.y, w: r.width, h: r.height }, buttons }
+    })
+    check(drawer.rect.x >= 0 && drawer.rect.y >= 0 && drawer.rect.x + drawer.rect.w <= VW + 1,
+      `工具抽屉完整落在视口内（${drawer.rect.w.toFixed(0)}×${drawer.rect.h.toFixed(0)}）`)
+    check(drawer.buttons.every(b => b.w >= 32 && b.h >= 32),
+      `抽屉按钮热区全部 ≥32px（${drawer.buttons.map(b => b.label).join('、')}）`)
+    check(drawer.buttons.every(b => b.hit && b.inView),
+      `抽屉按钮全部真实命中且未被裁切（${drawer.buttons.filter(b => !b.hit || !b.inView).map(b => b.label).join('、') || '无'}）`)
+
+    await page.click('[aria-label="配乐音量"]')
+    await sleep(120)
+    const volume = await page.evaluate(() => {
+      const input = document.querySelector('input[aria-label="配乐音量"]')
+      const r = input.getBoundingClientRect()
+      const p = input.parentElement.getBoundingClientRect()
+      return { h: r.height, inView: p.left >= 0 && p.right <= innerWidth && p.top >= 0 && p.bottom <= innerHeight }
+    })
+    check(volume.h >= 24 && volume.inView, `音量条热区 ≥24px 且浮层不越界（${volume.h.toFixed(0)}px）`)
+    await page.click('[aria-label="收起航行工具"]')
+    await page.screenshot({ path: `${SHOTS}/mobile-utilities.png` })
+  }
+}
+
 // --- 罗盘与天候徽章不能叠在一起 ---
 // 桌面端两者是上下排列（罗盘 96px 在 top-14，徽章在 156px）。
 // 照搬到手机窄屏就会把徽章压在罗盘盘面上，指针和方位字母全被盖住——
@@ -337,6 +421,43 @@ console.log('\n=== 移动端布局（390×844）===')
   const skipBtns = await page.$$eval('button', els => els.map(e => e.textContent?.trim() ?? '').filter(t => t.includes('交给水手')))
   check(skipBtns.length >= 1, '操舵界面有「交给水手」的退路')
   await page.screenshot({ path: `${SHOTS}/mobile-helm.png` })
+}
+
+// --- 横屏 844×390：底栏必须压成一行，不能吃掉半个屏幕 ---
+{
+  await page.evaluate(() => {
+    const s = window.__gameStore.getState()
+    window.__gameStore.setState({
+      gamePhase: 'playing', gameMode: 'captain', currentEvent: null,
+      activePanel: null, showHelp: false, pendingHelm: null, pendingSegment: null,
+      fleet: { ...s.fleet, currentPortId: 1, isSailing: false },
+    })
+    window.__mapStore.setState({ viewMode: 'chart', recordsOpen: false })
+  })
+  await page.setViewport({ width: 844, height: 390, isMobile: true, hasTouch: true })
+  await sleep(700)
+  const land = await page.evaluate(() => {
+    const bar = document.querySelector('[data-testid="mobile-bottom-bar"]')
+    const tab = document.querySelector('[data-testid="mobile-tab-bar"]')
+    const br = bar?.getBoundingClientRect()
+    const fixed = bar?.closest('div.fixed')?.getBoundingClientRect()
+    return {
+      layout: bar?.getAttribute('data-layout'),
+      barHeight: br?.height ?? 0,
+      rows: tab?.getAttribute('data-rows'),
+      fixedHeight: fixed?.height ?? 0,
+      vh: innerHeight,
+      scrollW: document.documentElement.scrollWidth,
+      clientW: document.documentElement.clientWidth,
+    }
+  })
+  check(land.layout === 'landscape', `横屏底栏切到单行布局（实际 ${land.layout}）`)
+  check(land.barHeight <= 56, `横屏底栏高度 ≤56px（实测 ${land.barHeight.toFixed(0)}px）`)
+  check(land.rows === '1', '横屏主导航保持单行')
+  check(land.fixedHeight / land.vh < 0.45,
+    `横屏底部容器低于 45% 屏高（实测 ${(land.fixedHeight / land.vh * 100).toFixed(0)}%）`)
+  check(land.scrollW === land.clientW, `横屏无横向溢出（${land.scrollW}/${land.clientW}）`)
+  await page.screenshot({ path: `${SHOTS}/mobile-landscape.png` })
 }
 
 console.log(`\n移动端实测：${pass} 通过 / ${fail} 失败`)

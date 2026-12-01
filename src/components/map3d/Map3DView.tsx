@@ -349,7 +349,6 @@ export default function Map3DView() {  const mountRef = useRef<HTMLDivElement>(n
   const [epoch, setEpoch] = useState(0)
   /** 操作提示要按设备改写（手机没有滚轮）；手势本身两条路径都支持 */
   const isMobile = useIsMobile()
-  const [errorMsg, setErrorMsg] = useState('')
 
   useEffect(() => {
     const mount = mountRef.current
@@ -3068,8 +3067,9 @@ export default function Map3DView() {  const mountRef = useRef<HTMLDivElement>(n
     }
 
     boot().catch(err => {
+      // 技术细节留在控制台；玩家只需要知道可以重试或回 2D，不要看 URL / WebGL 报错。
       console.error('[Map3DView]', (err as Error)?.stack ?? err)
-      if (!disposed) { setErrorMsg(String(err?.message ?? err)); setPhase('error') }
+      if (!disposed) setPhase('error')
     })
 
     return () => {
@@ -3099,24 +3099,63 @@ export default function Map3DView() {  const mountRef = useRef<HTMLDivElement>(n
           className="absolute inset-0 z-10 flex items-center justify-center text-[#e8d4a8] font-serif"
           style={{ letterSpacing: 2, background: 'linear-gradient(180deg,#16212e 0%,#0d1620 100%)' }}
         >
-          <div className="text-center px-6">
+          <div className="max-w-md text-center px-6">
             <Anchor size={32} className="mx-auto mb-3 text-gold-600" strokeWidth={1.2} aria-hidden="true" />
             <div className="text-sm">画面被系统收走了（显存被回收或显卡重置）</div>
-            <div className="mt-1 text-[12px] text-[#c9b48a]">重建一次就能回来；也可以先切回 2D 海图继续玩</div>
-            <button
-              type="button"
-              onClick={() => { setPhase('loading'); setEpoch((n) => n + 1) }}
-              className="mt-4 px-5 py-2 rounded border border-gold-600/60 bg-gold-700/25 text-sm
-                text-[#f0dfb4] hover:bg-gold-700/40 press"
-            >
-              重建画面
-            </button>
+            <div className="mt-1 text-[12px] leading-relaxed text-[#c9b48a]">航程不会丢失。可以重建立体海图，也可以先回到 2D 海图继续航行。</div>
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
+              <button
+                type="button"
+                data-testid="map3d-rebuild"
+                onClick={() => { setPhase('loading'); setEpoch((n) => n + 1) }}
+                className="min-h-8 px-5 py-2 rounded border border-gold-600/60 bg-gold-700/25 text-sm
+                  text-[#f0dfb4] hover:bg-gold-700/40 press"
+              >
+                重建画面
+              </button>
+              <button
+                type="button"
+                data-testid="map3d-use-2d"
+                onClick={() => useMapStore.getState().setRenderMode('2d')}
+                className="min-h-8 px-5 py-2 rounded border border-[#8b6f3e]/70 bg-[#1b1408]/80 text-sm
+                  text-[#e8d4a8] hover:bg-[#2a1f0c] press"
+              >
+                切回 2D 海图
+              </button>
+            </div>
           </div>
         </div>
       )}
       {phase === 'error' && (
-        <div className="absolute inset-0 z-10 flex items-center justify-center text-danger-200 font-serif text-sm">
-          立体海图加载失败：{errorMsg}
+        <div
+          data-testid="map3d-load-error"
+          className="absolute inset-0 z-10 flex items-center justify-center bg-[#0d1620] px-6 text-center text-[#e8d4a8] font-serif"
+        >
+          <div className="max-w-md">
+            <Anchor size={32} className="mx-auto mb-3 text-gold-600" strokeWidth={1.2} aria-hidden="true" />
+            <div className="text-base">立体海图暂时无法装配</div>
+            <div className="mt-2 text-[13px] leading-relaxed text-[#c9b48a]">
+              可能是显卡能力或临时资源不足。航程与存档不会丢失；可以重试，也能先回到 2D 海图继续航行。
+            </div>
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+              <button
+                type="button"
+                data-testid="map3d-retry"
+                onClick={() => { setPhase('loading'); setEpoch((n) => n + 1) }}
+                className="min-h-8 rounded border border-gold-600/60 bg-gold-700/25 px-4 py-2 text-sm text-[#f0dfb4] transition-colors hover:bg-gold-700/40 press"
+              >
+                重试立体海图
+              </button>
+              <button
+                type="button"
+                data-testid="map3d-use-2d"
+                onClick={() => useMapStore.getState().setRenderMode('2d')}
+                className="min-h-8 rounded border border-[#8b6f3e]/70 bg-[#1b1408]/80 px-4 py-2 text-sm text-[#e8d4a8] transition-colors hover:bg-[#2a1f0c] press"
+              >
+                切回 2D 海图
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

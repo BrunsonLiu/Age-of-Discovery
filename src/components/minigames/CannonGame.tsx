@@ -15,6 +15,7 @@ import {
   fireCannon,
 } from '@/utils/miniGame'
 import { useMiniGameLoop } from '@/hooks/useMiniGameLoop'
+import { useIsTouchPrimary, useShortViewport } from '@/hooks/useIsMobile'
 import { useFxStore as useFx } from '@/store/useFxStore'
 import { useGameStore } from '@/store/useGameStore'
 import { FX_ASSETS } from '@/data/envAssets'
@@ -52,8 +53,10 @@ export default function CannonGame({ modifiers, onDone, enemyShip = 'navy' }: {
   modifiers: MiniGameModifiers
   onDone: (score: number) => void
 }) {
+  const touch = useIsTouchPrimary()
+  const short = useShortViewport()
   const stateRef = useRef<CannonState | null>(null)
-  const [hint, setHint] = useState('标尺掠过敌舰时，按空格开火')
+  const [hint, setHint] = useState(touch ? '标尺掠过敌舰时，点「开火」' : '标尺掠过敌舰时，按空格开火')
   const [log, setLog] = useState<string[]>([])
 
   // 己方旗舰精灵（事件卡背后就是玩家的船）
@@ -329,10 +332,10 @@ export default function CannonGame({ modifiers, onDone, enemyShip = 'navy' }: {
   const ownSprite = flagship ? shipSprite(flagship.type) : SHIP_SPRITES.galleon
 
   return (
-    <div className="p-5 space-y-3">
+    <div className={short ? 'p-2 space-y-1.5' : 'p-5 space-y-3'}>
       {/* HUD：轮次 / 命中统计 / 受创条 */}
-      <div className="flex items-center justify-between text-xs font-serif">
-        <span className="text-gold-500 w-28 shrink-0">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 text-xs font-serif sm:flex sm:justify-between">
+        <span className="text-gold-500 sm:w-28 sm:shrink-0">
           第 <span ref={volleyRef} data-testid="cannon-volley" className="text-gold-200">1</span>/{CANNON_VOLLEYS} 轮齐射
         </span>
         <div className="flex items-center gap-1" data-testid="cannon-dots">
@@ -345,7 +348,7 @@ export default function CannonGame({ modifiers, onDone, enemyShip = 'navy' }: {
             />
           ))}
         </div>
-        <span className="text-gold-500">
+        <span className="col-span-2 text-gold-500 sm:col-span-1">
           命中 <span ref={hitsRef} data-testid="cannon-hits" className="ink-good">0</span>
           {' · '}擦弹 <span ref={grazesRef} data-testid="cannon-grazes" className="text-gold-300">0</span>
           {' · '}落水 <span ref={missesRef} data-testid="cannon-misses" className="text-danger-400">0</span>
@@ -356,7 +359,7 @@ export default function CannonGame({ modifiers, onDone, enemyShip = 'navy' }: {
       <div
         ref={sceneRef}
         data-testid="cannon-scene"
-        className="relative h-56 rounded-lg border border-gold-700/30 overflow-hidden bg-gradient-to-b from-ocean-800 via-ocean-900 to-ocean-950"
+        className={`relative ${short ? 'h-36' : 'h-56'} rounded-lg border border-gold-700/30 overflow-hidden bg-gradient-to-b from-ocean-800 via-ocean-900 to-ocean-950`}
       >
         {/* 瞄准轨（上） */}
         <div
@@ -384,12 +387,12 @@ export default function CannonGame({ modifiers, onDone, enemyShip = 'navy' }: {
         </div>
 
         {/* 敌舰：弓朝左（对着我们） */}
-        <div className="absolute left-1/2 top-9 -translate-x-1/2 w-32 h-32 flex items-center justify-center pointer-events-none">
+        <div className={`absolute left-1/2 -translate-x-1/2 ${short ? 'top-2 w-24 h-24' : 'top-9 w-32 h-32'} flex items-center justify-center pointer-events-none`}>
           <img
             src={CANNON_ENEMY_SPRITE[enemyShip]}
             alt="敌舰"
             draggable={false}
-            className="w-32 h-32 select-none"
+            className={`${short ? 'w-24 h-24' : 'w-32 h-32'} select-none`}
             style={{ transform: 'rotate(-90deg)' }}
           />
         </div>
@@ -425,12 +428,12 @@ export default function CannonGame({ modifiers, onDone, enemyShip = 'navy' }: {
         </div>
 
         {/* 己方旗舰：弓朝右 */}
-        <div ref={ownShipRef} className="absolute left-1 bottom-8 w-40 h-40 flex items-end justify-center pointer-events-none">
+        <div ref={ownShipRef} className={`absolute left-1 ${short ? 'bottom-2 w-28 h-28' : 'bottom-8 w-40 h-40'} flex items-end justify-center pointer-events-none`}>
           <img
             src={ownSprite}
             alt="己舰"
             draggable={false}
-            className="w-36 h-36 select-none"
+            className={`${short ? 'w-28 h-28' : 'w-36 h-36'} select-none`}
             style={{ transform: 'rotate(90deg)' }}
           />
         <span
@@ -471,36 +474,41 @@ export default function CannonGame({ modifiers, onDone, enemyShip = 'navy' }: {
       {/* 操作按钮（键盘等价） */}
       <div className="grid grid-cols-2 gap-2">
         <button
-          tabIndex={-1}
+          tabIndex={touch ? 0 : -1}
           ref={fireBtnRef}
           data-testid="cannon-fire"
           onClick={doFire}
-          className="flex items-center justify-center gap-1.5 py-2.5 rounded-lg border border-gold-700/40 bg-ocean-800/60 hover:bg-gold-700/30 press transition-[opacity,transform] font-serif text-sm text-gold-200"
+          className="flex min-h-[40px] items-center justify-center gap-1.5 px-2 py-2.5 rounded-lg border border-gold-700/40 bg-ocean-800/60 hover:bg-gold-700/30 press transition-[opacity,transform] font-serif text-sm text-gold-200"
         >
           <Bomb size={13} aria-hidden="true" />
-          开火（空格）
+          {touch ? '开火' : '开火（空格）'}
         </button>
         <button
-          tabIndex={-1}
+          tabIndex={touch ? 0 : -1}
           ref={braceBtnRef}
           data-testid="cannon-brace"
           onClick={doBrace}
-          className="flex items-center justify-center gap-1.5 py-2.5 rounded-lg border border-gold-700/40 bg-ocean-800/60 hover:bg-gold-700/30 press transition-[opacity,transform] font-serif text-sm text-gold-200"
+          className="flex min-h-[40px] items-center justify-center gap-1.5 px-2 py-2.5 rounded-lg border border-gold-700/40 bg-ocean-800/60 hover:bg-gold-700/30 press transition-[opacity,transform] font-serif text-sm text-gold-200"
         >
           <Shield size={13} aria-hidden="true" />
-          架盾（↓）
+          {touch ? '架盾' : '架盾（↓）'}
         </button>
       </div>
 
       <p className="text-gold-300 text-xs font-serif text-center h-4" data-testid="cannon-hint">{hint}</p>
 
-      {/* 逐轮账目 */}
-      <div className="text-xs font-serif text-gold-600 space-y-0.5 min-h-[2.2em]" data-testid="cannon-log">
-        {log.map((line, i) => <div key={i}>{line}</div>)}
-      </div>
-      <p className="text-xs font-serif text-gold-600 text-center">
-        标尺压在敌舰正中开火 · 来袭标越过中线再架盾
-      </p>
+      {/* 横屏高度优先：逐轮账目与重复说明让位给战场和两颗操作按钮。
+          结果仍会在 hint / 横幅里即时反馈，信息没有消失，只是不长期占位。 */}
+      {!short && (
+        <>
+          <div className="text-xs font-serif text-gold-600 space-y-0.5 min-h-[2.2em]" data-testid="cannon-log">
+            {log.map((line, i) => <div key={i}>{line}</div>)}
+          </div>
+          <p className="text-xs font-serif text-gold-600 text-center">
+            标尺压在敌舰正中开火 · 来袭标越过中线再架盾
+          </p>
+        </>
+      )}
     </div>
   )
 }

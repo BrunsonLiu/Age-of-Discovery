@@ -49,25 +49,59 @@ import { Compass, Map as MapIcon, Sailboat } from 'lucide-react'
  */
 const SHALLOW_OPACITY = [0.045, 0.046, 0.047, 0.048, 0.049, 0.050, 0.051, 0.052, 0.053, 0.055, 0.056, 0.058]
 
-class MapErrorBoundary extends Component<{ children: React.ReactNode }, { hasError: boolean; error: string }> {
-  constructor(props: { children: React.ReactNode }) {
+class MapErrorBoundary extends Component<{
+  children: React.ReactNode
+  onRetry?: () => void
+  onSwitchTo2D?: () => void
+}, { hasError: boolean; error: string }> {
+  constructor(props: { children: React.ReactNode; onRetry?: () => void; onSwitchTo2D?: () => void }) {
     super(props)
     this.state = { hasError: false, error: '' }
   }
   static getDerivedStateFromError(error: Error) {
+    // 原始 message 只留在控制台供排查，不直接抛给玩家看。
     return { hasError: true, error: error.message }
   }
   componentDidCatch(error: Error, info: { componentStack?: string | null }) {
     console.error('[MapErrorBoundary]', error.message, info.componentStack)
   }
+  private retry = () => {
+    this.setState({ hasError: false, error: '' })
+    this.props.onRetry?.()
+  }
   render() {
     if (this.state.hasError) {
       return (
-        <div className="h-full w-full flex items-center justify-center bg-ocean-900 text-gold-400 font-serif">
-          <div className="text-center">
+        <div
+          data-testid="map-error"
+          className="h-full w-full flex items-center justify-center bg-ocean-900 px-6 text-center text-gold-400 font-serif"
+        >
+          <div className="max-w-md">
             <MapIcon size={36} className="mx-auto mb-3 text-gold-600" strokeWidth={1.2} aria-hidden="true" />
-            <p>地图加载失败</p>
-            <p className="text-xs text-gold-700 mt-1">{this.state.error}</p>
+            <p className="text-base">海图暂时没能展开</p>
+            <p className="mt-2 text-[13px] leading-relaxed text-[#c9b48a]">
+              航程与存档不会丢失。可以重新装载海图；若立体海图无法启动，也能先回到 2D 海图继续航行。
+            </p>
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+              <button
+                type="button"
+                data-testid="map-error-retry"
+                onClick={this.retry}
+                className="min-h-8 rounded border border-gold-600/60 bg-gold-700/25 px-4 py-2 text-sm text-[#f0dfb4] transition-colors hover:bg-gold-700/40 press"
+              >
+                重新装载海图
+              </button>
+              {this.props.onSwitchTo2D && (
+                <button
+                  type="button"
+                  data-testid="map-error-use-2d"
+                  onClick={this.props.onSwitchTo2D}
+                  className="min-h-8 rounded border border-[#8b6f3e]/70 bg-[#1b1408]/80 px-4 py-2 text-sm text-[#e8d4a8] transition-colors hover:bg-[#2a1f0c] press"
+                >
+                  切回 2D 海图
+                </button>
+              )}
+            </div>
           </div>
         </div>
       )
@@ -88,8 +122,26 @@ class MapErrorBoundary extends Component<{ children: React.ReactNode }, { hasErr
  */
 const DEFAULT_CENTER: [number, number] = [25, -20]
 
-/** 2.5D 立体海图：懒加载，three.js 单独成 chunk，不进主包 */
-const Map3DView = lazy(() => import('@/components/map3d/Map3DView'))
+/**
+ * 2.5D 立体海图：懒加载，three.js 单独成 chunk，不进主包。
+ *
+ * 父层用 `key` 让本组件在重试时重新挂载：动态 import 失败后 React.lazy 会缓存
+ * 那个 rejected promise，仅重置 ErrorBoundary 只会立刻再失败一次。换一个 lazy
+ * 实例才会真的重新发起 import，玩家的「重新装载海图」才不是假按钮。
+ */
+function LazyMap3DView() {
+  const [Map3DView] = useState(() => lazy(() => import('@/components/map3d/Map3DView')))
+  return (
+    <Suspense fallback={(
+      <div className="absolute inset-0 z-10 flex items-center justify-center text-[#e8d4a8] font-serif"
+           style={{ letterSpacing: 3, background: 'linear-gradient(180deg,#16212e 0%,#0d1620 100%)' }}>
+        装配立体海图...
+      </div>
+    )}>
+      <Map3DView />
+    </Suspense>
+  )
+}
 
 /**
  * 给陆地铺一层羊皮纸纹理。
@@ -322,6 +374,8 @@ export default function MapView() {
   )
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState(false)
+  // 3D chunk / 组件装配失败后的重试代数；只影响懒加载实例，不碰玩家存档。
+  const [map3dEpoch, setMap3dEpoch] = useState(0)
   /**
    * land.geojson 是否已经到手。
    *
@@ -468,14 +522,14 @@ export default function MapView() {
       {renderMode === '3d' ? (
         // 懒加载：three.js 有 500KB，静态 import 会把它拖进主包、
         // 让首屏下载量涨一大截。2.5D 是可选视图，不该为此买单。
-        <Suspense fallback={(
-          <div className="absolute inset-0 z-10 flex items-center justify-center text-[#e8d4a8] font-serif"
-               style={{ letterSpacing: 3, background: 'linear-gradient(180deg,#16212e 0%,#0d1620 100%)' }}>
-            装配立体海图...
-          </div>
-        )}>
-          <Map3DView />
-        </Suspense>
+        // 边界同时兜住「chunk 下载失败」与「组件渲染抛错」：这两种失败发生在
+        // Map3DView 自己的 boot().catch 之外，不能只靠内部 loading 状态机。
+        <MapErrorBoundary
+          onRetry={() => setMap3dEpoch((n) => n + 1)}
+          onSwitchTo2D={() => setRenderMode('2d')}
+        >
+          <LazyMap3DView key={map3dEpoch} />
+        </MapErrorBoundary>
       ) : (
         <>
           {!mapReady && (

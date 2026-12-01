@@ -32,6 +32,13 @@ function BuyRow({ portId, pg, fleet, usedCapacity, totalCapacity, onBuy, recomme
   const stock = useGameStore(s => s.marketStock[`${portId}:${pg.goodId}`] ?? pg.stock)
   const good = goods.find(g => g.id === pg.goodId)
   if (!good || buyPrice == null) return null
+  const disabledReason = (qty: number) => {
+    if (fleet.gold < buyPrice * qty) return '金币不足'
+    if (usedCapacity + qty > totalCapacity) return '货舱已满'
+    if (stock < qty) return '库存不足'
+    return undefined
+  }
+  const firstDisabled = [1, 5, 10].find(qty => disabledReason(qty) != null)
 
   // 颜色 = 可行动的市场信号：绿 = 全港最低价，红 = 全港最高价
   const TONE_CLASS = { cheap: 'text-safe-400', expensive: 'text-danger-400', normal: 'text-gold-400' }
@@ -104,7 +111,7 @@ function BuyRow({ portId, pg, fleet, usedCapacity, totalCapacity, onBuy, recomme
         {buyPrice}
       </span>
 
-      <div className="flex gap-1 justify-end">
+      <div className="flex flex-col items-end gap-1">
         {/*
          * 三个数量按钮必须等宽：ActionButton 是 px-4 + 自适应宽度，
          * "+1" 比 "+10" 窄 8px，三个并排时右边缘参差，整排读起来是"没对齐的三个东西"。
@@ -123,7 +130,9 @@ function BuyRow({ portId, pg, fleet, usedCapacity, totalCapacity, onBuy, recomme
             key={qty}
             type="button"
             onClick={() => onBuy(pg.goodId, qty)}
-            disabled={fleet.gold < buyPrice * qty || usedCapacity + qty > totalCapacity || stock < qty}
+            disabled={disabledReason(qty) != null}
+            title={disabledReason(qty)}
+            aria-label={`买入 ${qty} 件${disabledReason(qty) ? `，${disabledReason(qty)}` : ''}`}
             className="w-9 sm:w-11 h-8 rounded-sm border border-gold-700/35 bg-black/20
               text-[12px] font-serif text-gold-400 tabular-nums
               hover:border-gold-500/65 hover:text-gold-100 hover:bg-gold-700/25
@@ -133,6 +142,11 @@ function BuyRow({ portId, pg, fleet, usedCapacity, totalCapacity, onBuy, recomme
             +{qty}
           </button>
         ))}
+        {firstDisabled != null && (
+          <span className="font-serif text-[12px] leading-tight text-danger-200">
+            {firstDisabled} 件：{disabledReason(firstDisabled)}
+          </span>
+        )}
       </div>
     </div>
   )
@@ -185,14 +199,16 @@ function SellRow({ portId, item, onSell }: {
         {sellPrice}
       </span>
 
-      <div className="flex gap-1 justify-end">
+      <div className="flex flex-col items-end gap-1">
         {[1, 5, 10].map(qty => (
           <button
             key={qty}
             type="button"
             onClick={() => onSell(item.goodId, qty)}
             disabled={item.quantity < qty}
-            className="w-9 sm:w-11 h-7 rounded-sm border border-gold-700/35 bg-black/20
+            title={item.quantity < qty ? `船上只有 ${item.quantity} 件` : undefined}
+            aria-label={`卖出 ${qty} 件${item.quantity < qty ? `，船上只有 ${item.quantity} 件` : ''}`}
+            className="w-9 sm:w-11 h-8 rounded-sm border border-gold-700/35 bg-black/20
               text-[12px] font-serif text-gold-400 tabular-nums
               hover:border-gold-500/65 hover:text-gold-100 hover:bg-gold-700/25
               disabled:opacity-30 disabled:cursor-not-allowed
@@ -201,6 +217,11 @@ function SellRow({ portId, item, onSell }: {
             -{qty}
           </button>
         ))}
+        {item.quantity < 10 && (
+          <span className="font-serif text-[12px] leading-tight text-danger-200">
+            船上只有 {item.quantity} 件
+          </span>
+        )}
       </div>
     </div>
   )
@@ -382,7 +403,7 @@ export default function TradePanel() {
               className="text-[12px] tracking-[0.1em] text-gold-600 font-serif truncate"
               data-testid="trade-third-label"
             >
-              {tab === 'buy' && deal ? '掮客这一单' : '船舱货值'}
+              {tab === 'buy' && deal ? '掮客这一单' : '船舱件数'}
             </div>
             <div className="mt-0.5 truncate">
               {tab === 'buy' && deal ? (

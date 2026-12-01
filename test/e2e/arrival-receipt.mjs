@@ -286,29 +286,50 @@ check(!!rumorName2 && !!r2 && r2.text.includes(rumorName2) && r2.latestHint.incl
 check(!!r2 && r2.unreadAttr === r2.realUnread, `第 2 趟未读数仍与实际一致（${r2?.unreadAttr}/${r2?.realUnread}）`)
 console.log(`  · 注：两趟线索都指向「${rumorName2}」，是 pickRumor 确定性取模的既有行为`)
 
-console.log('=== 移动端 390×844 · 保持一行，不叠内容 ===')
-await page.setViewport({ width: 390, height: 844 })
-await sleep(350)
+console.log('=== 移动端 390×844 · 一条情境带，不叠内容 ===')
+await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true })
+await sleep(500)
 const mob = await page.evaluate(() => {
-  const el = document.querySelector('[data-testid="next-port-hint"]')
-  const bar = [...document.querySelectorAll('.wood-beam--foot')]
-    .sort((a, b) => b.getBoundingClientRect().top - a.getBoundingClientRect().top)[0]
-  const r = el?.getBoundingClientRect()
+  const root = document.querySelector('[data-testid="mobile-context-band"]')
+  const bar = document.querySelector('[data-testid="mobile-bottom-bar"]')
+  const r = root?.getBoundingClientRect()
+  const br = bar?.getBoundingClientRect()
+  const fixed = bar?.closest('div.fixed')?.getBoundingClientRect()
   return {
     hasReceipt: !!document.querySelector('[data-testid="arrival-receipt"]'),
-    text: (el?.textContent || '').replace(/\s+/g, ' ').trim(),
+    broker: !!root?.querySelector('[data-broker-compact]'),
+    hint: !!root?.querySelector('[data-testid="next-port-hint"]'),
+    controls: !!root?.querySelector('[data-testid="voyage-controls"]'),
     height: r?.height ?? 0,
-    barTop: bar?.getBoundingClientRect().top ?? null,
     bottom: r?.bottom ?? null,
+    barTop: br?.top ?? null,
+    fixedHeight: fixed?.height ?? null,
     scrollWidth: document.documentElement.scrollWidth,
     clientWidth: document.documentElement.clientWidth,
   }
 })
+const mobileContextCount = Number(mob.broker) + Number(mob.hint) + Number(mob.controls)
 check(!mob.hasReceipt, '移动端不叠第二块内容（底栏「日志」标签已有未读徽标）')
-check(/航路 · 下一站：/.test(mob.text), `移动端仍是「航路 · 下一站」（${mob.text.slice(0, 40)}）`)
-check(mob.height <= 40, `移动端仍只占一行（${mob.height.toFixed(0)}px）`)
-check(mob.barTop === null || mob.bottom <= mob.barTop + 1, '移动端没有压住底栏')
+check(mobileContextCount === 1, `移动端只有一条情境带（掮客=${mob.broker} / 下一站=${mob.hint} / 航行=${mob.controls}）`)
+check(mob.height > 0 && mob.height <= 64, `移动端情境带保持紧凑（${mob.height.toFixed(0)}px）`)
+check(mob.fixedHeight !== null && mob.fixedHeight / 844 < 0.4,
+  `移动端底部容器低于 40% 屏高（${((mob.fixedHeight ?? 0) / 844 * 100).toFixed(0)}%）`)
+check(mob.barTop !== null && mob.bottom !== null && mob.bottom <= mob.barTop + 1,
+  `移动端情境带不压住底栏（${mob.bottom?.toFixed(0)} ≤ ${mob.barTop?.toFixed(0)}）`)
 check(mob.scrollWidth === mob.clientWidth, `移动端无横向溢出（${mob.scrollWidth}/${mob.clientWidth}）`)
+
+if (mob.broker) {
+  await page.evaluate(() => {
+    const b = [...document.querySelectorAll('[data-testid="mobile-context-band"] button')]
+      .find(x => x.getAttribute('aria-label') === '不必了')
+    b?.click()
+  })
+  await page.waitForSelector('[data-testid="mobile-context-band"] [data-testid="next-port-hint"]', { timeout: 5000 })
+}
+const mobileHint = await page.evaluate(() =>
+  (document.querySelector('[data-testid="mobile-context-band"] [data-testid="next-port-hint"]')?.textContent || '')
+    .replace(/\s+/g, ' ').trim())
+check(/航路 · 下一站：/.test(mobileHint), `无推荐时移动端回退到「航路 · 下一站」（${mobileHint.slice(0, 40)}）`)
 
 console.log('=== 运行时错误 ===')
 check(errors.length === 0, `无运行时错误（${errors.length} 条：${errors.slice(0, 2).join(' | ')}）`)

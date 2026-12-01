@@ -15,6 +15,8 @@ import {
   type SupplyLevel,
 } from '@/utils/voyage'
 import { STANCES } from '@/utils/segment'
+import { GAME_BALANCE } from '@/data/gameConfig'
+import { portServiceMul, supplyAmounts, supplyCost } from '@/utils/crewPerks'
 
 /**
  * 常驻资源条（粮 / 水 / 士气）。
@@ -227,6 +229,8 @@ function ResourceChip({
 
 export default function ResourceCluster() {
   const fleet = useGameStore((s) => s.fleet)
+  const crewRoster = useGameStore((s) => s.crewRoster)
+  const factionRep = useGameStore((s) => s.factionRep)
   const stance = useGameStore((s) => s.stance)
   const officers = useGameStore((s) => s.officers)
   const currentRoute = useGameStore((s) => s.currentRoute)
@@ -277,6 +281,17 @@ export default function ResourceCluster() {
 
   const stanceName = STANCES[stance].name
   const supplyNote = sailing ? `（${stanceName} ×${STANCES[stance].supplyMul}）` : '（港内自给）'
+  const supplyGot = supplyAmounts(GAME_BALANCE.SUPPLY_AMOUNT, {
+    hasCook: crewRoster.some(m => m.id === 'cook'),
+  })
+  const supplyPrice = supplyCost(
+    GAME_BALANCE.SUPPLY_TOTAL_COST,
+    crewRoster.some(m => m.id === 'navigator'),
+    portServiceMul(fleet.currentPortId, factionRep.crown ?? 0),
+  )
+  const supplyTip = fleet.currentPortId
+    ? `点击打开港口补给（+${supplyGot.food} 食物 +${supplyGot.water} 淡水，${supplyPrice} 金币）`
+    : '海上无法补给；靠岸后点击这里查看本港实际份量与价格'
 
   const foodTip = [
     `食物 ${fleet.food} 份`,
@@ -287,7 +302,7 @@ export default function ResourceCluster() {
       ? foodLevel === 'critical' && foodDays < needDays
         ? `到目的港还需 ${needDays} 天 · 差 ${Math.ceil(needDays - foodDays)} 天，必须补给`
         : `到目的港还需 ${needDays} 天 · 余量充足`
-      : '点击打开港口补给（+20 食物 +20 淡水，60 金币）',
+      : supplyTip,
   ].join('\n')
 
   const waterTip = [
@@ -299,7 +314,7 @@ export default function ResourceCluster() {
       ? waterLevel === 'critical' && waterDays < needDays
         ? `到目的港还需 ${needDays} 天 · 差 ${Math.ceil(needDays - waterDays)} 天，必须补给`
         : `到目的港还需 ${needDays} 天 · 余量充足`
-      : '点击打开港口补给（+20 食物 +20 淡水，60 金币）',
+      : supplyTip,
   ].join('\n')
 
   const moraleTip = [
@@ -353,7 +368,16 @@ export default function ResourceCluster() {
         needDays={0}
         tip={moraleTip}
         onClick={() => {
-          if (fleet.currentPortId) setSelectedPortId(fleet.currentPortId)
+          if (fleet.currentPortId) {
+            setSelectedPortId(fleet.currentPortId)
+            return
+          }
+          addNotification({
+            id: `no-rest-${Date.now()}`,
+            type: 'warning',
+            title: '海上无处休整',
+            message: '士气只能在港口休整，或靠事件与航行中的加餐回升。',
+          })
         }}
       />
     </div>

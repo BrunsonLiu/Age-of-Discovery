@@ -872,11 +872,17 @@ export default function MainMap() {
 
       {isMobile ? (
         <div className="fixed bottom-0 left-0 right-0" style={{ zIndex: Z.BOTTOM_BAR }}>
-          {/* 中长期目标排在最上面：眼前一单（掮客卡）在下，航路方向在上 */}
-          {viewMode !== 'harbor' && <VoyageNextHint placement="stack" />}
-          {viewMode !== 'harbor' && <VoyageControls placement="stack" />}
-          {viewMode !== 'harbor' && <BrokerTip placement="stack" />}
-          <BottomBar />
+          {/*
+           * 手机只保留一条情境操作带：航行时是方针/掌舵/加餐，停泊时是掮客推荐；
+           * 没有推荐才退回「下一站」。下一站与掮客卡同时常驻会各占一行，
+           * 实测让底部叠到 392px。现在两条互斥，地图多出约 90px 可视高度。
+           */}
+          <div data-testid="mobile-context-band">
+            {chartUiVisible && (fleet.isSailing
+              ? <VoyageControls placement="stack" />
+              : <BrokerTip placement="stack" fallback={<VoyageNextHint placement="stack" />} />)}
+          </div>
+          <BottomBar compact />
           <MobileTabBar
             buttons={panelButtons.map(b => ({
               type: b.type,

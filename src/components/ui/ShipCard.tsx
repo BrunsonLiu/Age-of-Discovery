@@ -79,7 +79,7 @@ export default function ShipCard({ onClose }: { onClose: () => void }) {
         </div>
         <button
           onClick={onClose}
-          className="shrink-0 p-1 rounded text-gold-600 hover:text-gold-200 hover:bg-gold-700/30 transition-colors"
+          className="grid h-8 w-8 shrink-0 place-items-center rounded text-gold-600 hover:text-gold-200 hover:bg-gold-700/30 transition-colors"
           aria-label="关闭船只详情"
         >
           <X size={14} />

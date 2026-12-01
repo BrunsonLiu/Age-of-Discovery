@@ -10,7 +10,7 @@ import { getBgmLevel, setBgmLevel } from '@/utils/bgm'
  * 音量条为 BGM 专用比例（0~100%），与总开关独立：
  * 玩家可能想静音环境音但仍想听配乐，反之亦然。
  */
-export default function SoundToggle() {
+export default function SoundToggle({ popoverPlacement = 'left' }: { popoverPlacement?: 'left' | 'top' }) {
   const [enabled, setEnabled] = useState(isAmbienceEnabled())
   const [bgm, setBgm] = useState(getBgmLevel())
   const [open, setOpen] = useState(false)
@@ -31,7 +31,11 @@ export default function SoundToggle() {
   return (
     <div className="relative flex items-center gap-1">
       {open && (
-        <div className="absolute right-full mr-1.5 top-1/2 -translate-y-1/2 flex items-center gap-1.5 px-2 py-1 rounded bg-ink-900/90 border border-gold-700/40 backdrop-blur-sm">
+        <div className={`absolute flex items-center gap-1.5 px-2 py-1 rounded bg-ink-900/95 border border-gold-700/40 backdrop-blur-sm ${
+          popoverPlacement === 'top'
+            ? 'bottom-full right-0 mb-1.5'
+            : 'right-full top-1/2 -translate-y-1/2 mr-1.5'
+        }`}>
           <Music4 size={11} className="text-gold-400 shrink-0" aria-hidden="true" />
           <input
             type="range"
@@ -39,7 +43,7 @@ export default function SoundToggle() {
             max={100}
             value={Math.round(bgm * 100)}
             onChange={(e) => changeBgm(Number(e.target.value) / 100)}
-            className="w-16 h-1 accent-gold-400 cursor-pointer"
+            className="w-16 h-6 accent-gold-400 cursor-pointer"
             aria-label="配乐音量"
             title={`配乐音量 ${Math.round(bgm * 100)}%`}
           />

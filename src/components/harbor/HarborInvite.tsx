@@ -74,25 +74,25 @@ export default function HarborInvite() {
 
   return (
     <div
-      className="fixed top-[6.5rem] left-1/2 z-[62] flex items-center gap-3 pl-3 pr-2 py-2 rounded-lg
-        border border-gold-500/55 bg-[#241a10]/95 shadow-[0_8px_28px_rgba(0,0,0,0.7)]"
+      className="fixed top-[6.5rem] left-1/2 z-[62] flex w-[calc(100%-1rem)] max-w-md items-center gap-2 sm:gap-3 rounded-lg
+        border border-gold-500/55 bg-[#241a10]/95 p-2 sm:pl-3 sm:pr-2 shadow-[0_8px_28px_rgba(0,0,0,0.7)]"
       style={style}
       data-testid="harbor-invite"
       role="status"
     >
       <Anchor size={16} className="text-gold-300 shrink-0" aria-hidden="true" />
-      <div className="min-w-0">
-        <p className="text-gold-100 font-serif text-[13px] leading-tight whitespace-nowrap">
+      <div className="min-w-0 flex-1">
+        <p className="text-gold-100 font-serif text-[13px] leading-tight">
           已靠岸 · {port.nameCn}
         </p>
-        <p className="text-gold-400 font-serif text-[12px] leading-tight mt-0.5 whitespace-nowrap">
+        <p className="hidden sm:block text-gold-400 font-serif text-[12px] leading-tight mt-0.5">
           这趟带回的一页见闻已收进日志
         </p>
       </div>
       <button
         onClick={() => { setActivePanel(null); setViewMode('harbor') }}
         data-testid="harbor-invite-enter"
-        className="inline-flex items-center gap-1 shrink-0 px-2.5 py-1.5 rounded
+        className="inline-flex min-h-[32px] shrink-0 items-center gap-1 rounded px-2.5 py-1.5
           border border-gold-500/60 bg-gold-700/30 hover:bg-gold-700/50
           text-gold-100 font-serif text-[13px] press transition-colors"
       >
@@ -103,7 +103,7 @@ export default function HarborInvite() {
         onClick={() => setVisible(false)}
         aria-label="收起靠岸提示"
         data-testid="harbor-invite-close"
-        className="shrink-0 p-1 rounded text-gold-500 hover:text-gold-200 hover:bg-gold-700/25 press transition-colors"
+        className="grid h-8 w-8 shrink-0 place-items-center rounded text-gold-500 hover:text-gold-200 hover:bg-gold-700/25 press transition-colors"
       >
         <X size={13} aria-hidden="true" />
       </button>
