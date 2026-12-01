@@ -144,6 +144,26 @@ export function supplyAmounts(
   }
 }
 
+/**
+ * 「船上的人」的展示顺序：**要到危险线的人排最前**，其余保持上船顺序。
+ *
+ * 【为什么需要】这一栏原来直接用 store 里的数组（= 上船先后）。但忠诚 ≤ 25
+ * 的人这趟就可能走，而他可能排在第五个、要滚动才看得到；玩家先看到的是
+ * 三个忠诚 80 的老伙计，然后某天发现人少了一个 —— 读起来像 bug。
+ * 排序规则一旦看不见，界面就没有可解释性。
+ *
+ * 只把危险的人提上来、不打乱其余次序：资历仍是一条能读的线
+ * （每一行旁边就写着"第 N 天上船"）。
+ *
+ * @param roster 任意带 loyalty 的列表（CrewMember）
+ */
+export function sortCrewByRisk<T extends { loyalty: number }>(roster: readonly T[]): T[] {
+  const risky: T[] = []
+  const rest: T[] = []
+  for (const m of roster) (m.loyalty <= GAME_BALANCE.CREW_LOYALTY_RISK ? risky : rest).push(m)
+  return risky.length === 0 ? [...roster] : [...risky, ...rest]
+}
+
 /** 翻译官：事件里的派系好感 +50% */
 export const INTERPRETER_FACTION_MUL = 1.5
 

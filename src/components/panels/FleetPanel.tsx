@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Ship, Utensils, Droplets, Heart, Anchor, Wind, Skull, Map, ChevronRight, Star, Users, Sailboat, Tag, Globe, Award, Crown } from 'lucide-react'
 import { useGameStore } from '@/store/useGameStore'
 import { useMapStore } from '@/store/useMapStore'
@@ -10,6 +10,7 @@ import { CREW_CHAR_MAP } from '@/data/crewChars'
 import ScrollFade from '@/components/ui/ScrollFade'
 import { crewPortrait } from '@/data/portraits'
 import { FACTIONS, factionAttitude, nextPerks, ownedPerks } from '@/data/factions'
+import { sortCrewByRisk } from '@/utils/crewPerks'
 import { currentTitle } from '@/data/titles'
 import { shipSprite } from '@/data/shipSprites'
 import { dailyDistanceNm, daysForDistance, effectiveFleetSpeed } from '@/utils/navigation'
@@ -41,6 +42,12 @@ export default function FleetPanel() {
   const weather = useGameStore(s => s.weather)
   const factionRep = useGameStore(s => s.factionRep)
   const crewRoster = useGameStore(s => s.crewRoster)
+  /*
+   * 「船上的人」的排序：**要到危险线的人排最前**（见 utils/crewPerks.sortCrewByRisk）。
+   * 排序规则看不见的时候界面读起来像 bug：人某天少了一个，
+   * 而他那一行原本排在列表第五个、要滚动才看得到。
+   */
+  const crewSorted = useMemo(() => sortCrewByRisk(crewRoster), [crewRoster])
   const notoriety = useGameStore(s => s.notoriety)
   const [selectedRouteId, setSelectedRouteId] = useState<number | null>(null)
   const [previewId, setPreviewId] = useState<number | null>(null)
@@ -256,7 +263,7 @@ export default function FleetPanel() {
                 <span className="text-gold-500 flex items-center gap-1"><Users size={11} /> 船上的人</span>
                 <span className="text-gold-400 text-xs">忠诚低会离船</span>
               </div>
-              {crewRoster.map(m => {
+              {crewSorted.map(m => {
                 const def = CREW_CHAR_MAP.get(m.id)
                 if (!def) return null
                 const portrait = crewPortrait(m.id)

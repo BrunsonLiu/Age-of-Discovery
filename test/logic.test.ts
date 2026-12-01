@@ -416,6 +416,34 @@ assert(none.durabilityChange === -40 && none.moraleChange === 20 && none.crewCha
   assert(/小数舍去/.test(byId.bulwark.effect) && /小数舍去/.test(byId.surgeon.effect),
     '两条"降低 X%"的天赋在说明里写明"整数结算，小数舍去"')
   assert(/四舍五入/.test(byId.leader.effect), '增益那条写明"四舍五入"')
+  /*
+   * ==== 「船上的人」的排序：要到危险线的人必须排最前 ====
+   *
+   * 【为什么钉】这一栏原来是 store 数组的原序（= 上船先后）。忠诚 ≤ 25 的人
+   * 这趟就可能走，却可能排在第五个、要滚动才看得到 —— 玩家先看到三个忠诚 80
+   * 的老伙计，然后某天发现人少了一个。排序规则看不见，界面就没有可解释性。
+   */
+  {
+    const { sortCrewByRisk } = await import('../src/utils/crewPerks')
+    const mk = (id: string, loyalty: number) => ({ id, loyalty })
+    assert(sortCrewByRisk([]).length === 0, '空名单排序后仍是空')
+    const safe = [mk('a', 80), mk('b', 60), mk('c', 90)]
+    assert(sortCrewByRisk(safe).map(m => m.id).join('') === 'abc', '没人到危险线时保持上船顺序')
+    const mixed = [mk('a', 80), mk('b', 12), mk('c', 74), mk('d', 25)]
+    const got = sortCrewByRisk(mixed).map(m => m.id).join('')
+    assert(got === 'bdac', `危险的人提到最前、其余保序（期望 bdac，实际 ${got}）`)
+    const boundary = [mk('x', 26), mk('y', GAME_BALANCE.CREW_LOYALTY_RISK)]
+    assert(sortCrewByRisk(boundary)[0].id === 'y', '忠诚正好等于危险线（25）也算危险')
+    /* 原数组不许被改（排序函数不该有副作用） */
+    const src = [mk('p', 10), mk('q', 90)]
+    sortCrewByRisk(src)
+    assert(src[0].id === 'p', '排序不修改传入的数组')
+    /* 界面真的用了它，否则上面只是测了个没人调的函数 */
+    const fleetSrc2 = readFileSync(join(process.cwd(), 'src', 'components', 'panels', 'FleetPanel.tsx'), 'utf8')
+    const fleetCode2 = fleetSrc2.replace(/\/\*[\s\S]*?\*\//g, '')
+    assert(/sortCrewByRisk\(crewRoster\)/.test(fleetCode2), '舰队面板用 sortCrewByRisk 排「船上的人」')
+  }
+
   /* 三条天赋都必须真的比不带天赋更有利，且方向正确 */
   for (const [id, field, sign] of [['bulwark', 'durabilityChange', -1], ['surgeon', 'crewChange', -1], ['leader', 'moraleChange', 1]] as const) {
     const base = applyTraitToOutcome(zero({}), null) as Record<string, number>
