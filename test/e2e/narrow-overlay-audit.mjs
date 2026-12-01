@@ -33,7 +33,7 @@ async function resetToPlaying(width, height) {
       gamePhase: 'playing', gameMode: 'captain', tutorialStep: -1,
       currentEvent: null, activePanel: null, showHelp: false,
       pendingVoyage: null, pendingHelm: null, pendingSegment: null,
-      fleet: { ...s.fleet, gold: 0, currentPortId: 1, isSailing: false },
+      fleet: { ...s.fleet, gold: 500, currentPortId: 1, isSailing: false },
     })
     window.__mapStore.setState({ viewMode: 'chart', renderMode: '2d', recordsOpen: false })
     for (let i = 0; i < 20 && window.__dialogueStore?.getState?.().scriptId; i++) {
@@ -135,7 +135,36 @@ for (const vp of [
   console.log(`\n===== ${vp.name} =====`)
   await resetToPlaying(vp.width, vp.height)
 
-  await page.evaluate(() => window.__gameStore.getState().setActivePanel('trade'))
+  // 主屏掮客卡：最窄发布宽度下也不能把目的地截掉，更不能把底部容器顶过预算。
+  const broker = await page.evaluate(() => {
+    const card = document.querySelector('[data-broker-compact]')
+    if (!card) return null
+    const band = document.querySelector('[data-testid="mobile-context-band"]')
+    const bar = document.querySelector('[data-testid="mobile-bottom-bar"]')
+    const fixed = bar?.closest('div.fixed')
+    const main = document.querySelector('[data-testid="broker-summary-main"]')
+    return {
+      bandH: band?.getBoundingClientRect().height ?? 0,
+      fixedH: fixed?.getBoundingClientRect().height ?? 0,
+      clipped: !!main && main.scrollWidth > main.clientWidth + 1,
+      text: (main?.textContent || '').trim(),
+      doc: document.documentElement.scrollWidth,
+    }
+  })
+  if (broker) {
+    check(broker.bandH > 0 && broker.bandH <= 64, `掮客情境带保持紧凑（${broker.bandH.toFixed(0)}px ≤ 64px）`)
+    check(broker.fixedH > 0 && broker.fixedH / vp.height < (vp.height < 520 ? 0.45 : 0.4),
+      `底部容器未超预算（${((broker.fixedH ?? 0) / vp.height * 100).toFixed(0)}%）`)
+    check(!broker.clipped && /→|回/.test(broker.text), `掮客摘要保留目的地（「${broker.text}」）`)
+    check(broker.doc === vp.width, `掮客卡没有横向溢出（${broker.doc}/${vp.width}）`)
+  }
+
+  // 贸易/港口要看「钱不够」时的禁用原因，从这里起把金币清零。
+  await page.evaluate(() => {
+    const s = window.__gameStore.getState()
+    window.__gameStore.setState({ fleet: { ...s.fleet, gold: 0 } })
+    window.__gameStore.getState().setActivePanel('trade')
+  })
   await page.waitForSelector('[data-testid="trade-panel"]', { visible: true, timeout: 10000 })
   await audit('贸易面板', `narrow-${vp.name}-trade.png`)
   await clickTestId('trade-panel-close')

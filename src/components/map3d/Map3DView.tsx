@@ -1658,7 +1658,7 @@ export default function Map3DView() {  const mountRef = useRef<HTMLDivElement>(n
       // 注意：这里**不能**调 computeLineDistances()——
       // 它内部要读 geometry.attributes.instanceStart.count，
       // 而 LineGeometry 还没 setPositions 过，那个属性是 undefined，直接抛错。
-      // 距离属性在每次 setPositions 之后再算（见 tick 里���。
+      // 距离属性在每次 setPositions 之后再算（见 tick 里）。
       scene.add(routeLine)
       disposables.push(routeGeo, routeMat)
 

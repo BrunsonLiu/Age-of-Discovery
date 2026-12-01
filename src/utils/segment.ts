@@ -358,7 +358,7 @@ export interface LedgerInput {
 
 export interface StanceLedger {
   stance: StanceProfile
-  /** 这一程要走的��数 */
+  /** 这一程要走的天数 */
   days: number
   food: number
   water: number

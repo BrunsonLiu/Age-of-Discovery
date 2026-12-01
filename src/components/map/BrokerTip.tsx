@@ -153,7 +153,7 @@ export default function BrokerTip({ placement = 'float', fallback }: { placement
    * 2026-11-07 实测：3D 视图里一件海上遗物正好投影到左下角，
    * 它的点击被掮客卡的标题行「掮客递来一单」吃掉，巡检报「被遮挡 1」。
    *
-   * ��条卡自己的文字（标题、货名、金额）**点了没有任何反应**，
+   * 浮条自己的文字（标题、货名、金额）**点了没有任何反应**，
    * 让它吃掉点击只会挡住玩家真正想点的东西（地图上的实物）。
    * 所以规则与通知浮窗一致（见 components/ui/NotificationToast.tsx：
    * 「通知是纯展示，绝不能挡住玩家的点击」）：
@@ -231,14 +231,20 @@ export default function BrokerTip({ placement = 'float', fallback }: { placement
     return (
       <div className={`${wrapper} pointer-events-none`}>
         <div className="mx-auto rounded-lg overflow-hidden pointer-events-none" style={cardStyle} data-broker-compact="1">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pl-2 pr-1 py-1.5 min-[360px]:flex-nowrap">
-            <span className="flex min-w-0 flex-1 basis-full items-baseline gap-1.5 min-[360px]:basis-auto">
-              <span className="font-serif text-[13px] text-gold-200 truncate">{summaryMain}</span>
-              <span className={`shrink-0 font-mono text-[13px] tabular-nums ${mode === 'return' ? 'text-gold-400' : 'text-safe-300'}`}>
+          <div className="flex items-center gap-x-2 pl-2 pr-1 py-1.5">
+            {/*
+              摘要永远是上下两行：卡片 maxWidth 是 320，无论视口 320 还是 844，
+              摘要列都只有约 105px。实测压成一行会把目的地截成「丝绸 → …」，
+              玩家点「买进并起航」却不知道要去哪。两行分别是货名/目的地与收益，
+              卡片高度约 52~58px；把摘要与按钮再拆成两行才会涨到 ~90px，吃掉地图高度。
+            */}
+            <span className="flex min-w-0 flex-1 flex-col items-start gap-0.5">
+              <span data-testid="broker-summary-main" className="min-w-0 font-serif text-[13px] leading-tight text-gold-200">{summaryMain}</span>
+              <span data-testid="broker-summary-value" className={`shrink-0 font-mono text-[13px] tabular-nums ${mode === 'return' ? 'text-gold-400' : 'text-safe-300'}`}>
                 {summaryValue}
               </span>
             </span>
-            <div className="flex w-full shrink-0 items-center justify-end gap-0.5 min-[360px]:w-auto">
+            <div className="flex shrink-0 items-center justify-end gap-0.5">
               <button type="button" onClick={action.run} className={`${btnClass} shrink-0`}>
                 {action.icon}
                 {action.label}

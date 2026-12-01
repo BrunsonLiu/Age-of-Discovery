@@ -111,37 +111,37 @@ function BuyRow({ portId, pg, fleet, usedCapacity, totalCapacity, onBuy, recomme
         {buyPrice}
       </span>
 
-      <div className="flex flex-col items-end gap-1">
+      <div className="flex min-w-0 flex-col items-end gap-1">
         {/*
-         * 三个数量按钮必须等宽：ActionButton 是 px-4 + 自适应宽度，
-         * "+1" 比 "+10" 窄 8px，三个并排时右边缘参差，整排读起来是"没对齐的三个东西"。
-         * 宽度固定（w-9/w-11）、高度 h-8（32px，触屏硬底线）+ !px-0 把内边距让给宽度。
+         * 三个数量按钮横排，不再竖着叠。
+         *
+         * 【为什么】竖排时每行被撑到 100+px，390px 的账本一屏只能看见三件货，
+         * 而「横向扫一列比价」正是这张表存在的理由。三个 w-9 按钮 + 两道 4px
+         * 间隔 = 116px，刚好放进 7.5rem(120px) 的按钮列；sm 档 w-11 三个 = 140px，
+         * 也刚好放进 9.5rem(152px)。一行 32px 高，行高回到 60~70px。
+         *
+         * 等宽保持不变：+1 / +5 / +10 三个按钮右边缘仍然对齐。
+         * 默认仍是平面小牌（描边 + 暗字），hover/focus 才亮起来。
          */}
-        {/*
-          【行内操作要比行内数据轻】
-          这六个数字（库存 / 单价）才是玩家在比的东西，而原来每行放三块
-          **凸起铜牌**：一屏十八块亮牌，视线先被按钮吸走，账本读成了按钮墙。
-          凸起的语义是"这是这一屏最重要的事"，可它在这里只是"把这一行买下来"。
-          默认改成平面小牌（描边 + 暗字），hover/focus 才亮起来 ——
-          可发现性没丢（有描边、有 hover），但读表时它是背景。
-        */}
-        {[1, 5, 10].map(qty => (
-          <button
-            key={qty}
-            type="button"
-            onClick={() => onBuy(pg.goodId, qty)}
-            disabled={disabledReason(qty) != null}
-            title={disabledReason(qty)}
-            aria-label={`买入 ${qty} 件${disabledReason(qty) ? `，${disabledReason(qty)}` : ''}`}
-            className="w-9 sm:w-11 h-8 rounded-sm border border-gold-700/35 bg-black/20
-              text-[12px] font-serif text-gold-400 tabular-nums
-              hover:border-gold-500/65 hover:text-gold-100 hover:bg-gold-700/25
-              disabled:opacity-30 disabled:cursor-not-allowed
-              transition-colors press"
-          >
-            +{qty}
-          </button>
-        ))}
+        <div className="flex items-center gap-1">
+          {[1, 5, 10].map(qty => (
+            <button
+              key={qty}
+              type="button"
+              onClick={() => onBuy(pg.goodId, qty)}
+              disabled={disabledReason(qty) != null}
+              title={disabledReason(qty)}
+              aria-label={`买入 ${qty} 件${disabledReason(qty) ? `，${disabledReason(qty)}` : ''}`}
+              className="w-9 sm:w-11 h-8 rounded-sm border border-gold-700/35 bg-black/20
+                text-[12px] font-serif text-gold-400 tabular-nums
+                hover:border-gold-500/65 hover:text-gold-100 hover:bg-gold-700/25
+                disabled:opacity-30 disabled:cursor-not-allowed
+                transition-colors press"
+            >
+              +{qty}
+            </button>
+          ))}
+        </div>
         {firstDisabled != null && (
           <span className="font-serif text-[12px] leading-tight text-danger-200">
             {firstDisabled} 件：{disabledReason(firstDisabled)}
@@ -199,24 +199,26 @@ function SellRow({ portId, item, onSell }: {
         {sellPrice}
       </span>
 
-      <div className="flex flex-col items-end gap-1">
-        {[1, 5, 10].map(qty => (
-          <button
-            key={qty}
-            type="button"
-            onClick={() => onSell(item.goodId, qty)}
-            disabled={item.quantity < qty}
-            title={item.quantity < qty ? `船上只有 ${item.quantity} 件` : undefined}
-            aria-label={`卖出 ${qty} 件${item.quantity < qty ? `，船上只有 ${item.quantity} 件` : ''}`}
-            className="w-9 sm:w-11 h-8 rounded-sm border border-gold-700/35 bg-black/20
-              text-[12px] font-serif text-gold-400 tabular-nums
-              hover:border-gold-500/65 hover:text-gold-100 hover:bg-gold-700/25
-              disabled:opacity-30 disabled:cursor-not-allowed
-              transition-colors press"
-          >
-            -{qty}
-          </button>
-        ))}
+      <div className="flex min-w-0 flex-col items-end gap-1">
+        <div className="flex items-center gap-1">
+          {[1, 5, 10].map(qty => (
+            <button
+              key={qty}
+              type="button"
+              onClick={() => onSell(item.goodId, qty)}
+              disabled={item.quantity < qty}
+              title={item.quantity < qty ? `船上只有 ${item.quantity} 件` : undefined}
+              aria-label={`卖出 ${qty} 件${item.quantity < qty ? `，船上只有 ${item.quantity} 件` : ''}`}
+              className="w-9 sm:w-11 h-8 rounded-sm border border-gold-700/35 bg-black/20
+                text-[12px] font-serif text-gold-400 tabular-nums
+                hover:border-gold-500/65 hover:text-gold-100 hover:bg-gold-700/25
+                disabled:opacity-30 disabled:cursor-not-allowed
+                transition-colors press"
+            >
+              -{qty}
+            </button>
+          ))}
+        </div>
         {item.quantity < 10 && (
           <span className="font-serif text-[12px] leading-tight text-danger-200">
             船上只有 {item.quantity} 件

@@ -235,6 +235,7 @@ const layout = await page.evaluate(() => {
   return {
     panelW: Math.round(pr?.width || 0),
     rows: rows.length,
+    rowHeight: Math.round(rows[0]?.getBoundingClientRect().height || 0),
     scrollers: scrollers.length,
     // 最后一行是否整行落在面板内（不贴着裁切线）
     lastInside: !!lr && !!pr && lr.bottom <= pr.bottom + 1 && lr.top >= pr.top,
@@ -244,6 +245,8 @@ const layout = await page.evaluate(() => {
 })
 check(layout.panelW >= 400, `贸易面板加宽到 ≥400px（实际 ${layout.panelW}）`)
 check(layout.rows >= 5, `买入行至少 5 个（${layout.rows}）`)
+check(layout.rowHeight > 0 && layout.rowHeight <= 90,
+  `买入行保持账本密度（行高 ${layout.rowHeight}px ≤ 90px；数量按钮横排，不再把行撑成三倍高）`)
 check(layout.lastInside,
   `滚动到底后最后一行整行在面板内（行底 ${layout.lastBottom} ≤ 面板底 ${layout.panelBottom}）`)
 check(layout.scrollers <= 1, `最多一层滚动容器（实际 ${layout.scrollers} 层 —— 两层会让滚轮失灵）`)

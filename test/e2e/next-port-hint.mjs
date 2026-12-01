@@ -465,6 +465,21 @@ check(band.fixedHeight !== null && band.fixedHeight / 844 < 0.4,
 check(band.scrollWidth === band.clientWidth,
   `页面没有横向溢出（${band.scrollWidth} vs ${band.clientWidth}）`)
 
+if (band.broker) {
+  const summary = await page.evaluate(() => {
+    const main = document.querySelector('[data-testid="broker-summary-main"]')
+    const value = document.querySelector('[data-testid="broker-summary-value"]')
+    return {
+      text: (main?.textContent || '').trim(),
+      mainClipped: !!main && main.scrollWidth > main.clientWidth + 1,
+      valueClipped: !!value && value.scrollWidth > value.clientWidth + 1,
+    }
+  })
+  check(summary.text.length >= 3 && /→|回/.test(summary.text), `掮客摘要写出货名与目的地（「${summary.text}」）`)
+  check(!summary.mainClipped, '掮客摘要主行没有被截断（390 档改为上下两行）')
+  check(!summary.valueClipped, '掮客摘要收益没有被截断')
+}
+
 // 有掮客推荐时先把它收起来，验证 fallback 的「下一站」仍然可达且不被底栏压住。
 if (band.broker) {
   await page.evaluate(() => {
