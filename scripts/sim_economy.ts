@@ -37,7 +37,7 @@ const baseState = {
   completedTasks: [], activeTasks: [], eventLog: [], discoveredPorts: [],
   currentEvent: null, gamePhase: 'playing', marketStock: {}, seenMarketTips: [],
   victoryDay: null, eventFlags: {},
-  stats: { daysSailed: 0, trades: 0, bestDeal: 0, tradeProfit: 0, pirateWins: 0, eventsSurvived: 0, historySeen: 0 },
+  stats: { daysSailed: 0, trades: 0, bestDeal: 0, pirateWins: 0, eventsSurvived: 0, historySeen: 0 },
   achievements: [], pendingVoyage: null, stance: 'steady', routeIntel: {},
   rivals: [], rivalNews: [], officers: [],
   factionRep: { crown: 0, guild: 0, scholars: 0, brethren: 0 },
