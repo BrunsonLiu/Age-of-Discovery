@@ -1287,6 +1287,25 @@ const helpSrc = readFileSync(join(process.cwd(), 'src', 'components', 'intro', '
   assert(/双指捏合缩放/.test(helpCode), '触摸操作写清双指缩放')
 
   /*
+   * 【帮助里不许提"通缉"】游戏里没有通缉名单、没有巡逻船、没有港口拒绝入港 ——
+   * 能兑现的后果只有"声望够低时该派系的折扣拿不到"。将来真做了通缉系统，
+   * 把这条反过来即可（那时它就成了一条"必须提"的判据）。
+   */
+  assert(!/通缉/.test(helpCode), '帮助里不提"通缉"（没有这个机制，写了就是空承诺）')
+  /*
+   * 派系的格言必须来自数据（FACTIONS[].motto），不许在文案里硬抄一份 ——
+   * 硬抄就是两处来源，改数据时界面不会跟。
+   */
+  assert(/FACTIONS\.map\(f => `\$\{f\.name\}（\$\{f\.motto\}）`\)/.test(helpCode),
+    '四方势力的格言由 FACTIONS 生成（改 motto 会跟着变）')
+  {
+    const { FACTIONS } = await import('../src/data/factions')
+    for (const f of FACTIONS) {
+      assert(!!f.motto && f.motto.length >= 6, `派系「${f.name}」有格言`)
+    }
+  }
+
+  /*
    * ==== 帮助里的天气倍率必须与 WEATHER_INFO 一致 ====
    *
    * 【为什么钉】那句原来写「浓雾（×0.75，瞭望半径减半）」，而实现是
@@ -1388,6 +1407,52 @@ const helpSrc = readFileSync(join(process.cwd(), 'src', 'components', 'intro', '
 }
 assert(!/花 80 金币买/.test(helpSrc), '帮助里的情报价不许写死 80')
 assert(/\$\{achievements\.length\} 项成就/.test(helpSrc), '帮助里的成就数来自 achievements.length')
+/* ============ 帮助里"走私赚钱，兄弟会引为知己"必须有实现 ============ */
+/*
+ * 【为什么钉】帮助页那句「同一个行为，两副面孔：击退海盗，王室赏识你、
+ * 兄弟会记恨你；**走私赚钱，兄弟会引为知己、王室贴出通缉**」——
+ * 前半句一直在结算（CROWN_PIRATE_WIN / BRETHREN_PIRATE_WIN），
+ * 后半句**从来没实现过**：走私事件的结局只有 fameChange（船长名号），
+ * 一条 factionChange 都没有，而 BRETHREN_SMUGGLE: 10 / CROWN_SMUGGLE: -6
+ * 两个常量定义了没人读。配置里写着、机制里没有，是这一类里最贵的一种。
+ */
+{
+  const { factionShiftForOutcome } = await import('../src/utils/eventEngine')
+  const pirate = factionShiftForOutcome({ eventType: 'pirate', choiceMiniGame: 'boarding', goldChange: 30 })
+  assert(pirate.crown === GAME_BALANCE.CROWN_PIRATE_WIN && pirate.brethren === GAME_BALANCE.BRETHREN_PIRATE_WIN,
+    `击退海盗：王室 +${GAME_BALANCE.CROWN_PIRATE_WIN} / 兄弟会 ${GAME_BALANCE.BRETHREN_PIRATE_WIN}`)
+  const smuggle = factionShiftForOutcome({ eventType: 'smuggle', goldChange: 120 })
+  assert(smuggle.brethren === GAME_BALANCE.BRETHREN_SMUGGLE && smuggle.crown === GAME_BALANCE.CROWN_SMUGGLE,
+    `走私赚到钱：兄弟会 +${GAME_BALANCE.BRETHREN_SMUGGLE} / 王室 ${GAME_BALANCE.CROWN_SMUGGLE}`)
+  assert(smuggle.brethren > 0 && smuggle.crown < 0, '走私的方向：兄弟会高兴、王室不满（与帮助页一致）')
+  const smuggleLoss = factionShiftForOutcome({ eventType: 'smuggle', goldChange: -60 })
+  assert(smuggleLoss.crown === 0 && smuggleLoss.brethren === 0, '走私赔了不记账（谁也不会把亏本算作入伙）')
+  const storm = factionShiftForOutcome({ eventType: 'storm', goldChange: 100 })
+  assert(storm.crown === 0 && storm.brethren === 0, '别的事件不带派系变化')
+  /* 数据侧：走私事件真的有"赚钱"的结局，否则上面那条规则一次都不会触发 */
+  const smuggles = events.filter(e => e.type === 'smuggle')
+  assert(smuggles.length >= 1, `走私事件 ${smuggles.length} 条`)
+  const profitable = smuggles.flatMap(e => (e.choices ?? []).flatMap(c => (c.outcomes ?? []).filter(o => o.goldChange > 0)))
+  assert(profitable.length >= 1, `走私事件里有 ${profitable.length} 条赚钱的结局 —— 上面那条规则才有触发机会`)
+  /* 接线：store 必须调它，否则只是一个没人用的纯函数 */
+  const storeSrc2 = readFileSync(join(process.cwd(), 'src', 'store', 'useGameStore.ts'), 'utf8')
+  assert(/factionShiftForOutcome\(/.test(storeSrc2), '结算时调用 factionShiftForOutcome')
+  assert(!/CROWN_PIRATE_WIN/.test(storeSrc2.replace(/\/\*[\s\S]*?\*\//g, '')),
+    'store 里不再自己拼阵营增量（增量只有 factionShiftForOutcome 一个来源）')
+}
+
+/* ============ 配置里不许留"没人读、又描述着一个不存在的机制"的常量 ============ */
+{
+  const { GAME_BALANCE: GB } = await import('../src/data/gameConfig')
+  /* 补给价必须由单价与份数推导出来，不能另写一个 60 */
+  assert(GB.SUPPLY_TOTAL_COST === GB.SUPPLY_AMOUNT * GB.FOOD_PRICE + GB.SUPPLY_AMOUNT * GB.WATER_PRICE,
+    `补给整包价 = ${GB.SUPPLY_AMOUNT}×${GB.FOOD_PRICE} + ${GB.SUPPLY_AMOUNT}×${GB.WATER_PRICE} = ${GB.SUPPLY_TOTAL_COST}`)
+  /* 三个删掉的死常量不许回来（回来就说明又有人开始"配置先行"了） */
+  for (const dead of ['CARGO_CAPACITY_MAX', 'PRICE_FLUCTUATION_MAX', 'SPEED_SWITCH_MORALE']) {
+    assert(!(dead in GB), `配置里不再有 ${dead}（零消费者，且描述的机制不存在）`)
+  }
+}
+
 /* ============ 生涯统计的六格：每个数都要有单位 ============ */
 /*
  * 【为什么钉】六格里原来两格带单位（"金"）、四格裸数字：

@@ -54,7 +54,7 @@ import { goods } from '@/data/goods'
 import { calculateDailyConsumption, dangerLevelFromDistance, effectiveFleetSpeed, prevailingWindBearing, calculateSailingDays, dailyDistanceNm, haversineNm } from '@/utils/navigation'
 import { getRouteGeometry } from '@/utils/routePath'
 import { routeFacts, voyageDays, windFavorForRoute, LOW_MORALE } from '@/utils/voyage'
-import { getRandomEvents, consumeEventFlags, RECENT_EVENT_WINDOW, isPirateRepelled } from '@/utils/eventEngine'
+import { getRandomEvents, consumeEventFlags, RECENT_EVENT_WINDOW, isPirateRepelled, factionShiftForOutcome } from '@/utils/eventEngine'
 import { pickVoyageMod } from '@/data/voyageModifiers'
 import { moonEventMul } from '@/utils/moon'
 import { STANCES, segmentCountFor, nextSegmentBoundary, hazardLabel, dailyFoodUse, dailyWaterUse, dailyWearRate, settleWear } from '@/utils/segment'
@@ -2522,13 +2522,22 @@ export const useGameStore = create<GameStore>()(
           choiceMiniGame: chosenChoice?.miniGame,
           goldChange: slim.outcome.goldChange,
         })
-        // 第二条线：击退海盗赢得王室赏识、在兄弟会结下梁子（同一行为，两副面孔）
-        const factionPatch = pirateWin
+        /*
+         * 第二条线：击退海盗赢得王室赏识、在兄弟会结下梁子；走私反过来 ——
+         * 兄弟会引为知己、王室记你一笔。**规则只在 `factionShiftForOutcome` 一处**，
+         * 这里只负责把增量加上去并夹在 ±100。
+         */
+        const shift = factionShiftForOutcome({
+          eventType: slim.event.type,
+          choiceMiniGame: chosenChoice?.miniGame,
+          goldChange: slim.outcome.goldChange,
+        })
+        const factionPatch = (shift.crown !== 0 || shift.brethren !== 0)
           ? {
               factionRep: {
                 ...state.factionRep,
-                crown: Math.min(100, state.factionRep.crown + GAME_BALANCE.CROWN_PIRATE_WIN),
-                brethren: Math.max(-100, state.factionRep.brethren + GAME_BALANCE.BRETHREN_PIRATE_WIN),
+                crown: Math.max(-100, Math.min(100, state.factionRep.crown + shift.crown)),
+                brethren: Math.max(-100, Math.min(100, state.factionRep.brethren + shift.brethren)),
               },
             }
           : {}

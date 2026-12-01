@@ -5,6 +5,7 @@ import { Anchor, ChevronLeft, Coins, RotateCcw, Compass, Download, Droplets, Fla
 import { useIsTouchPrimary } from '@/hooks/useIsMobile'
 import { applySaveText, downloadSave, parseSaveText } from '@/utils/saveFile'
 import { achievements } from '@/data/achievements'
+import { FACTIONS } from '@/data/factions'
 
 /**
  * 帮助里用了 `**强调**` 当内联标记，但渲染时一直原样输出星号。
@@ -180,8 +181,21 @@ const sections = [
     title: '四方势力',
     icon: <Globe size={14} />,
     items: [
-      '王室 / 商人商会 / 学者公会 / 海盗兄弟会——各有一本记你功过的账',
-      '同一个行为，两副面孔：击退海盗，王室赏识你、兄弟会记恨你；走私赚钱，兄弟会引为知己、王室贴出通缉',
+      /*
+       * 四个派系的**格言**（`FACTIONS[].motto`）原来只写在数据里，界面上一次都没出现过 ——
+       * 四句话写得挺好（"信用即通货，合约即海图"），但没有去处就等于没有。
+       * 这里用数据生成，改 motto 时这句会跟着变；硬抄一份在文案里就又是两处来源。
+       */
+      `${FACTIONS.map(f => `${f.name}（${f.motto}）`).join(' / ')}——各有一本记你功过的账`,
+      /*
+       * 【"王室贴出通缉"删掉了】这句原来写的是"走私赚钱，兄弟会引为知己、
+       * **王室贴出通缉**"。前半句在这一轮之前根本没实现（走私事件只有 fameChange，
+       * 一条 factionChange 都没有），现在接上了：兄弟会 +10、王室 −6。
+       * 但"通缉"是另一件事 —— 游戏里没有通缉名单、没有巡逻船、没有港口拒绝入港。
+       * 能兑现的后果只有"声望够低时该派系的折扣拿不到"（`priceMultiplier` 只认正数档位）。
+       * 写的必须是会被兑现的那半句。
+       */
+      '同一个行为，两副面孔：击退海盗，王室赏识你、兄弟会记恨你；走私赚钱，兄弟会引为知己、王室给你记上一笔',
       /*
        * 【这里原来写着"王家合约、商会折扣、免费情报、黑市与护航"】
        * 逐条对过代码：只有商会折扣（30 档 1% / 60 档 3%）、王室 90 档全港 3%、

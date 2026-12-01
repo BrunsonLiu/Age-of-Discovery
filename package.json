@@ -47,7 +47,7 @@
     "test:e2e:shipyardcompare": "node test/e2e/shipyard-compare.mjs",
     "test:e2e:phenomspeed": "node test/e2e/phenomenon-speed.mjs",
     "test:e2e:panelclick": "node test/e2e/panel-clickable.mjs",
-    "test:e2e:focus": "node test/e2e/focus-on-open.mjs && node test/e2e/minigame-focus.mjs && node test/e2e/event-pool-retry.mjs",
+    "test:e2e:focus": "node test/e2e/focus-on-open.mjs && node test/e2e/minigame-focus.mjs && node test/e2e/event-pool-retry.mjs && node test/e2e/faction-shift.mjs",
     "test:e2e:marketrumor": "node test/e2e/market-rumor.mjs",
     "test:e2e:captainlean": "node test/e2e/captain-leanings.mjs",
     "test:e2e:factionhostility": "node test/e2e/faction-hostility.mjs",

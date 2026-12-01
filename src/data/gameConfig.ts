@@ -1,15 +1,29 @@
+/*
+ * 补给包的三项先提出来：整包价格必须**由单价与份数算出来**，不能另写一个 60。
+ *
+ * 之前是 `SUPPLY_TOTAL_COST: 20 * 2 + 20 * 1`（写死的算式）配两个谁都没读的
+ * 单价常量 —— 改 FOOD_PRICE 的那一刻，总价不会跟着动，而两个单价还在
+ * 告诉读代码的人"食物 2 金一份"。现在三项是同一个来源。
+ */
+/** 食物单价（金/份） */
+const FOOD_PRICE = 2
+/** 淡水单价（金/份） */
+const WATER_PRICE = 1
+/** 每次补给的份数（粮与水各这么多） */
+const SUPPLY_AMOUNT = 20
+
 /** 游戏数值平衡常量，集中管理所有可调参数 */
 export const GAME_BALANCE = {
   /** 修理费用：每点耐久度 */
   REPAIR_COST_PER_DURABILITY: 5,
-  /** 食物单价 */
-  FOOD_PRICE: 2,
+  /** 食物单价（与 WATER_PRICE、SUPPLY_AMOUNT 一起决定整包价） */
+  FOOD_PRICE,
   /** 淡水单价 */
-  WATER_PRICE: 1,
+  WATER_PRICE,
   /** 每次补给量 */
-  SUPPLY_AMOUNT: 20,
-  /** 补给总费用 */
-  SUPPLY_TOTAL_COST: 20 * 2 + 20 * 1, // 60
+  SUPPLY_AMOUNT,
+  /** 补给总费用 = 粮 20 份 × 2 金 + 水 20 份 × 1 金 = 60 */
+  SUPPLY_TOTAL_COST: SUPPLY_AMOUNT * FOOD_PRICE + SUPPLY_AMOUNT * WATER_PRICE,
   /**
    * 断粮断水**那一天**的士气损失（不是"每日衰减"）。
    * 实测：粮水充足推进一天，士气一点不掉；只有 newFood===0 || newWater===0 时才扣这个数，
@@ -22,10 +36,13 @@ export const GAME_BALANCE = {
   CREW_COST_PER_PERSON: 10,
   /** 默认每次招募人数 */
   DEFAULT_RECRUIT_COUNT: 5,
-  /** 货舱容量上限 */
-  CARGO_CAPACITY_MAX: 200,
-  /** 每日价格波动幅度（±%，按库存反向浮动） */
-  PRICE_FLUCTUATION_MAX: 0.2,
+  /*
+   * 这里原本还有 `CARGO_CAPACITY_MAX: 200` 与 `PRICE_FLUCTUATION_MAX: 0.2`，
+   * 两个都**没有任何消费者**（全项目只出现在定义处）。而且它们描述的机制并不存在：
+   *   · 货舱上限是各船 `capacity` 之和（`syncUsedCapacity` 那一套），不是 200；
+   *   · 价格波动由 `portGoods` 的供求与 surge 决定，没有"±20% 封顶"这一层。
+   * 配置里留一个没人读的数，比没有更危险 —— 读代码的人会以为机制在。
+   */
   /** 库存每日恢复量 */
   STOCK_RECOVER_PER_DAY: 8,
   /*
@@ -78,8 +95,12 @@ export const GAME_BALANCE = {
   INTEL_COST: 80,
   /** 航线情报有效期（天）——过期后风险构成需重新购买 */
   INTEL_VALID_DAYS: 30,
-  /** 航行中切换航速的士气代价 */
-  SPEED_SWITCH_MORALE: 2,
+  /*
+   * 这里原本有 `SPEED_SWITCH_MORALE: 2`（"切换航速掉 2 点士气"）。
+   * 实际实现是 `STANCES[id].moraleDelta`（抢行 −3 / 按部就班 0 / 谨慎 +3），
+   * 由 `utils/segment` 一处在航段开始时结算 —— 这个常量从来没被读过，
+   * 数值也和真规则不一样（2 vs 3）。删掉，士气代价只有 STANCES 一个来源。
+   */
   /** 竞争船长推进间隔（天） */
   RIVAL_TICK_DAYS: 2,
   /* ---- 第二条线：派系声望 ---- */

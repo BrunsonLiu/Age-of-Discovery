@@ -1,6 +1,7 @@
 import type { GameEvent, GameState, EventOutcome, FactionId, NotorietyAxis } from '@/types'
 import { ports } from '@/data/ports'
 import { biasProbabilities } from '@/utils/miniGame'
+import { GAME_BALANCE } from '@/data/gameConfig'
 import { seasonAt } from '@/utils/season'
 
 export function checkEventTrigger(
@@ -226,6 +227,37 @@ export function isPirateRepelled(params: {
   return params.eventType === 'pirate'
     && params.choiceMiniGame === 'boarding'
     && params.goldChange >= 0
+}
+
+/**
+ * 一次结算会给两个阵营带来多少好感变化。
+ *
+ * 【为什么需要这个函数】帮助页写着「同一个行为，两副面孔：击退海盗，王室赏识你、
+ * 兄弟会记恨你；**走私赚钱，兄弟会引为知己、王室贴出通缉**」。
+ * 前半句是真的（`CROWN_PIRATE_WIN` / `BRETHREN_PIRATE_WIN` 一直在结算），
+ * 后半句**从来没实现过**：走私事件的结局里只有 `fameChange: -8`（船长名号），
+ * 一条 `factionChange` 都没有，而 `BRETHREN_SMUGGLE: 10 / CROWN_SMUGGLE: -6`
+ * 两个常量定义了没人读 —— 又是一次"配置里写着、机制里没有"。
+ *
+ * 只对**真赚到钱**的走私记账：赔了的那几条谁也不会把它算作"入伙"。
+ */
+export interface FactionShift {
+  crown: number
+  brethren: number
+}
+
+export function factionShiftForOutcome(params: {
+  eventType: string
+  choiceMiniGame?: string
+  goldChange: number
+}): FactionShift {
+  if (isPirateRepelled(params)) {
+    return { crown: GAME_BALANCE.CROWN_PIRATE_WIN, brethren: GAME_BALANCE.BRETHREN_PIRATE_WIN }
+  }
+  if (params.eventType === 'smuggle' && params.goldChange > 0) {
+    return { crown: GAME_BALANCE.CROWN_SMUGGLE, brethren: GAME_BALANCE.BRETHREN_SMUGGLE }
+  }
+  return { crown: 0, brethren: 0 }
 }
 
 /** 身上是否有一份在航的护送委托 */
