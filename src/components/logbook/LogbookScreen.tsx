@@ -791,16 +791,29 @@ function AchievementPage() {
       {/* 生涯统计：原来在侧板里是两列小格，整屏铺成六格正好一行 */}
       <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-2">
         {[
-          { label: '航行天数', value: stats.daysSailed },
-          { label: '交易笔数', value: stats.trades },
-          { label: '经历事件', value: stats.eventsSurvived },
-          { label: '击退海盗', value: stats.pirateWins },
-          { label: '最大单笔', value: `${stats.bestDeal} 金` },
-          { label: '历史目击', value: stats.historySeen },
+          /*
+           * 【每个数都要有单位】六格里原来两格带单位（"金"）、四格裸数字：
+           *   经历事件 0 / 击退海盗 0 / 历史目击 0 —— "0 什么？"
+           * 而"航行天数 0""交易笔数 0"的标签里已经含了量词（天/笔），不用再加。
+           * 这条与"声望 0 → 0 点"是同一条规矩：裸数字读起来像没填完的占位。
+           */
+          { key: 'days', label: '航行天数', value: stats.daysSailed, unit: '' },
+          { key: 'trades', label: '交易笔数', value: stats.trades, unit: '' },
+          { key: 'events', label: '经历事件', value: stats.eventsSurvived, unit: '件' },
+          { key: 'pirates', label: '击退海盗', value: stats.pirateWins, unit: '次' },
+          { key: 'deal', label: '最大单笔', value: stats.bestDeal, unit: '金' },
+          { key: 'history', label: '历史目击', value: stats.historySeen, unit: '处' },
         ].map(item => (
-          <div key={item.label} className="rounded-sm border border-gold-700/20 bg-black/20 px-2.5 py-2">
+          <div
+            key={item.key}
+            data-testid={`stat-${item.key}`}
+            className="rounded-sm border border-gold-700/20 bg-black/20 px-2.5 py-2"
+          >
             <div className="text-gold-600 text-xs font-serif">{item.label}</div>
-            <div className="text-gold-200 text-[15px] font-serif tabular-nums leading-tight">{item.value}</div>
+            <div className="text-gold-200 text-[15px] font-serif tabular-nums leading-tight">
+              {item.value}
+              {item.unit && <span className="text-gold-500 text-xs ml-0.5">{item.unit}</span>}
+            </div>
           </div>
         ))}
       </div>

@@ -54,7 +54,7 @@ import { goods } from '@/data/goods'
 import { calculateDailyConsumption, dangerLevelFromDistance, effectiveFleetSpeed, prevailingWindBearing, calculateSailingDays, dailyDistanceNm, haversineNm } from '@/utils/navigation'
 import { getRouteGeometry } from '@/utils/routePath'
 import { routeFacts, voyageDays, windFavorForRoute, LOW_MORALE } from '@/utils/voyage'
-import { getRandomEvents, consumeEventFlags, RECENT_EVENT_WINDOW } from '@/utils/eventEngine'
+import { getRandomEvents, consumeEventFlags, RECENT_EVENT_WINDOW, isPirateRepelled } from '@/utils/eventEngine'
 import { pickVoyageMod } from '@/data/voyageModifiers'
 import { moonEventMul } from '@/utils/moon'
 import { STANCES, segmentCountFor, nextSegmentBoundary, hazardLabel, dailyFoodUse, dailyWaterUse, dailyWearRate, settleWear } from '@/utils/segment'
@@ -175,7 +175,6 @@ const createInitialStats = (): GameStats => ({
   daysSailed: 0,
   trades: 0,
   bestDeal: 0,
-  tradeProfit: 0,
   pirateWins: 0,
   eventsSurvived: 0,
   historySeen: 0,
@@ -2230,7 +2229,6 @@ export const useGameStore = create<GameStore>()(
             ...state.stats,
             trades: state.stats.trades + 1,
             bestDeal: Math.max(state.stats.bestDeal, total),
-            tradeProfit: state.stats.tradeProfit - total,
           },
         })
       }),
@@ -2263,7 +2261,6 @@ export const useGameStore = create<GameStore>()(
             ...state.stats,
             trades: state.stats.trades + 1,
             bestDeal: Math.max(state.stats.bestDeal, total),
-            tradeProfit: state.stats.tradeProfit + total,
           },
         })
       }),
@@ -2510,14 +2507,21 @@ export const useGameStore = create<GameStore>()(
             type: entry.event.type,
             sceneKey: entry.event.sceneKey,
             title: entry.event.title,
-            choices: (entry.event.choices ?? []).map(c => ({ text: c.text })),
+            // miniGame 是唯一保留的结构字段：用来区分"迎战打退"与"掉头跑掉"
+            choices: (entry.event.choices ?? []).map(c => ({ text: c.text, miniGame: c.miniGame })),
           },
           choiceIndex: entry.choiceIndex,
           outcome: entry.outcome,
           day: entry.day,
         }
         // 海盗战胜判定：缴获了财物（goldChange > 0）
-        const pirateWin = slim.event.type === 'pirate' && slim.outcome.goldChange > 0
+        // 「击退海盗」的判据只有一处实现（见 utils/eventEngine.isPirateRepelled）
+        const chosenChoice = entry.event.choices?.[entry.choiceIndex]
+        const pirateWin = isPirateRepelled({
+          eventType: slim.event.type,
+          choiceMiniGame: chosenChoice?.miniGame,
+          goldChange: slim.outcome.goldChange,
+        })
         // 第二条线：击退海盗赢得王室赏识、在兄弟会结下梁子（同一行为，两副面孔）
         const factionPatch = pirateWin
           ? {

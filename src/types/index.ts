@@ -55,8 +55,20 @@ export interface GameStats {
   trades: number
   /** 单笔最大成交额 */
   bestDeal: number
-  /** 累计贸易毛利（卖出收入 - 买入成本，按成交时点价估算） */
-  tradeProfit: number
+  /*
+   * 这里原本有一个 `tradeProfit`（"累计贸易毛利"）。删掉了，原因有三：
+   *
+   *   ① 它算的不是毛利：买入时减成交额、卖出时加成交额 —— 那是**现金净额**。
+   *      买了一船货还没出手时它是大负数，读起来像"这一局亏了三千"，其实钱变成了货。
+   *   ② 它没有任何消费者：在 src 的 tsx 里搜 `stats.tradeProfit` 零命中，
+   *      算了不知多少轮，没上过一次界面。
+   *   ③ 想算真毛利，缺的不是一个公式，而是**成本价**：`CargoItem` 里只有
+   *      `{ goodId, quantity, fromPortId }`，货舱不记购入价，卖的那一刻无从判断赚没赚。
+   *
+   * 将来真要做，正确的顺序是：先给 `CargoItem` 加 `avgCost`（同 goodId 合并时
+   * 按数量加权平均），再在 `sellGood` 里记 `(卖价 - avgCost) × 数量`，
+   * 然后才谈界面。别反过来 —— 先摆一个"贸易毛利"的数字，再让它慢慢对上账。
+   */
   /** 击退/战胜海盗次数 */
   pirateWins: number
   /** 经历并结算的事件总数 */
@@ -361,8 +373,15 @@ export interface LoggedEvent {
   /** 场景插图用；原字段就是可选的 */
   sceneKey?: string
   title: string
-  /** 只留文案：日志按 choiceIndex 取其中一条 */
-  choices: { text: string }[]
+  /**
+   * 只留文案：日志按 choiceIndex 取其中一条。
+   *
+   * `miniGame` 是**唯一被保留的结构字段**，理由只有一个：判断"这一场海盗是
+   * 迎战打退的，还是掉头跑掉的"。pirate 事件的三个选项分别挂着 boarding 小游戏
+   * （迎战/设伏）、以及不带小游戏的逃跑与谈判；只靠 `outcome.goldChange` 分不出来
+   * —— 逃跑成功的结局也是 gold 0。它是一个 7 个短字符串之一的枚举，存档增量可忽略。
+   */
+  choices: { text: string; miniGame?: MiniGameId }[]
 }
 
 export interface EventLogEntry {

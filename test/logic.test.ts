@@ -353,7 +353,7 @@ const baseState = {
   fleet: { id: 1, name: 't', gold: 0, fame: 0, morale: 70, food: 100, water: 100, currentPortId: null, isSailing: true, day: 30, ships: [], cargo: [], flagshipId: 1, trait: null },
   currentRoute: { id: 1, fromPortId: 1, toPortId: 2, distance: 100, dangerLevel: 3 as const, windFavor: 1 },
   routeProgress: 0, waypoint: null, completedTasks: [], activeTasks: [], eventLog: [], discoveredPorts: [], currentEvent: null,
-  gamePhase: 'playing' as const, marketStock: {}, seenMarketTips: [], victoryDay: null, eventFlags: {}, stats: { daysSailed: 0, trades: 0, bestDeal: 0, tradeProfit: 0, pirateWins: 0, eventsSurvived: 0, historySeen: 0 }, achievements: [],
+  gamePhase: 'playing' as const, marketStock: {}, seenMarketTips: [], victoryDay: null, eventFlags: {}, stats: { daysSailed: 0, trades: 0, bestDeal: 0, pirateWins: 0, eventsSurvived: 0, historySeen: 0 }, achievements: [],
   pendingVoyage: null, stance: 'steady' as const, routeIntel: {}, rivals: [], rivalNews: [], officers: [],
   factionRep: { crown: 0, guild: 0, scholars: 0, brethren: 0 },
   crewRoster: [],
@@ -1388,6 +1388,57 @@ const helpSrc = readFileSync(join(process.cwd(), 'src', 'components', 'intro', '
 }
 assert(!/花 80 金币买/.test(helpSrc), '帮助里的情报价不许写死 80')
 assert(/\$\{achievements\.length\} 项成就/.test(helpSrc), '帮助里的成就数来自 achievements.length')
+/* ============ 生涯统计的六格：每个数都要有单位 ============ */
+/*
+ * 【为什么钉】六格里原来两格带单位（"金"）、四格裸数字：
+ * 经历事件 0 / 击退海盗 0 / 历史目击 0 —— "0 什么？"
+ * 与"声望 0 → 0 点"是同一条规矩。
+ * "航行天数 / 交易笔数"的标签里已经含量词（天 / 笔），不必重复加。
+ */
+{
+  const lbSrc = readFileSync(join(process.cwd(), 'src', 'components', 'logbook', 'LogbookScreen.tsx'), 'utf8')
+  const code = lbSrc.replace(/\/\*[\s\S]*?\*\//g, '')
+  for (const [key, unit] of [['events', '件'], ['pirates', '次'], ['deal', '金'], ['history', '处']] as const) {
+    const re = new RegExp(`key: '${key}',[^}]*unit: '${unit}'`)
+    assert(re.test(code), `生涯统计「${key}」那格带单位「${unit}」`)
+  }
+  assert(/unit: ''/.test(code), '航行天数 / 交易笔数的标签已含量词，unit 留空')
+  assert(/data-testid=\{`stat-\$\{item\.key\}`\}/.test(code), '六格各自有巡检锚点（e2e 能逐个读）')
+}
+
+/* ============ 「击退海盗」的判据，与成就的可达性 ============ */
+/*
+ * 【为什么单独钉】「海盗克星」原来用 `type === 'pirate' && goldChange > 0`：
+ *   · 惨胜（打退了但没缴获，gold 0）不算；
+ *   · 而 pirate 事件只有 3 条、每条要掷到带缴获的结局才记一次 ——
+ *   `--dump` 算下来单局期望 **0.3 次**，要凑 3 次约 0.3%，等于这个勋章不存在。
+ * 现在判据落到"选的是哪一个选项"：只有迎战/设伏那两项挂 boarding 小游戏。
+ * 门槛同时降到 2 次，并把口径写进描述（"逃跑与谈判不算"）。
+ */
+{
+  const { isPirateRepelled } = await import('../src/utils/eventEngine')
+  assert(isPirateRepelled({ eventType: 'pirate', choiceMiniGame: 'boarding', goldChange: 30 }), '迎战且缴获 = 击退')
+  assert(isPirateRepelled({ eventType: 'pirate', choiceMiniGame: 'boarding', goldChange: 0 }), '迎战但惨胜（没缴获）也算击退')
+  assert(!isPirateRepelled({ eventType: 'pirate', choiceMiniGame: 'boarding', goldChange: -100 }), '迎战但被洗劫 = 不算')
+  assert(!isPirateRepelled({ eventType: 'pirate', choiceMiniGame: undefined, goldChange: 0 }), '掉头跑掉（无小游戏、gold 0）不算击退')
+  assert(!isPirateRepelled({ eventType: 'storm', choiceMiniGame: 'boarding', goldChange: 30 }), '非海盗事件不算')
+  assert(!isPirateRepelled({ eventType: 'pirate', choiceMiniGame: 'haggle', goldChange: 30 }), '海盗事件里别的玩法不算')
+
+  /* 数据侧：pirate 事件的"迎战"选项必须真的挂 boarding，否则上面那条是空的 */
+  const pirateEvents = events.filter(e => e.type === 'pirate')
+  assert(pirateEvents.length === 3, `海盗事件 ${pirateEvents.length} 条（判据与门槛都按这个数量定）`)
+  for (const e of pirateEvents) {
+    const fights = (e.choices ?? []).filter(c => c.miniGame === 'boarding')
+    assert(fights.length >= 1, `#${e.id}「${e.title}」有迎战选项（挂 boarding）`)
+    const repelledWays = fights.flatMap(c => (c.outcomes ?? []).filter(o => o.goldChange >= 0))
+    assert(repelledWays.length >= 1, `#${e.id} 的迎战至少有一条"没被抢"的结局 —— 否则玩家迎战也拿不到这个成就`)
+  }
+  /* 成就侧：门槛 2、描述写清口径 */
+  const slayer = achievements.find(a => a.id === 'pirate_slayer')!
+  assert(/击退 2 次/.test(slayer.description), `成就描述写明 2 次（实际：${slayer.description}）`)
+  assert(/逃跑与谈判不算/.test(slayer.description), '成就描述写明口径（逃跑与谈判不算）')
+}
+
 /* ============ 存档：localStorage 抛错时不许把整局带走 ============ */
 /*
  * 【为什么】zustand 5 的 persist 直接调 `storage.setItem(...)`，没有 try/catch

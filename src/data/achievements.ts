@@ -97,10 +97,10 @@ export const achievements: Achievement[] = [
   {
     id: 'pirate_slayer',
     title: '海盗克星',
-    description: '3 次在海盗袭击中取胜。',
+    description: '迎战并击退 2 次海盗（逃跑与谈判不算）。',
     icon: Skull,
     group: 'lore',
-    check: (s) => s.stats.pirateWins >= 3,
+    check: (s) => s.stats.pirateWins >= 2,
   },
   {
     id: 'treasure_hunter',

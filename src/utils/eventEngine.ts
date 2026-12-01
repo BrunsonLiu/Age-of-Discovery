@@ -200,6 +200,34 @@ export function pirateDrawTries(type: string, escorting: boolean): number {
   return escorting && type === 'pirate' ? 2 : 1
 }
 
+/**
+ * 这一场海盗遭遇，算不算「击退」。
+ *
+ * 【为什么不是一句 `goldChange > 0`】那个判据在两头都错：
+ *   · 惨胜（打退了海盗，但没缴获：gold 0、死 5 人、船损 25）**不算赢**；
+ *   · 掉头跑掉（逃跑成功的结局同样是 gold 0）一旦放宽成 `>= 0` 就会被算成赢。
+ * 所以只能落到"选的是哪一个选项"上：pirate 事件里只有**迎战/设伏**那两个
+ * 选项挂 `boarding` 小游戏，逃跑与谈判不带。再加 `goldChange >= 0`（排除被抢），
+ * 三条同时成立才是"打退了"。
+ *
+ * 这件事原来只有一个去处（`stats.pirateWins`）与一个消费者（「海盗克星」成就），
+ * 但那个成就按旧判据在**一整局里几乎不可达**：pirate 事件只有 3 条、
+ * 每条要掷到带缴获的结局才记一次，单局期望 0.3 次，要凑 3 次约 0.3%。
+ *
+ * @param eventType 事件类型（GameEvent.type）
+ * @param choiceMiniGame 玩家所选选项挂的小游戏（LoggedEvent.choices[].miniGame）
+ * @param goldChange 该结局的金币变化
+ */
+export function isPirateRepelled(params: {
+  eventType: string
+  choiceMiniGame?: string
+  goldChange: number
+}): boolean {
+  return params.eventType === 'pirate'
+    && params.choiceMiniGame === 'boarding'
+    && params.goldChange >= 0
+}
+
 /** 身上是否有一份在航的护送委托 */
 export function hasActiveEscort(tasks: { type: string; status: string }[] | undefined): boolean {
   return (tasks ?? []).some(t => t.type === 'escort' && t.status === 'active')
