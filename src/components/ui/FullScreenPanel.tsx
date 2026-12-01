@@ -1,8 +1,9 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { X } from 'lucide-react'
 import type { PanelType } from '@/types'
 import { useGameStore } from '@/store/useGameStore'
 import { useBackLabel } from './useBackLabel'
+import { useModalFocus } from '@/hooks/useModalFocus'
 
 interface FullScreenPanelProps {
   /** 顶部大标题，如「商品交易」 */
@@ -82,12 +83,7 @@ export default function FullScreenPanel({
    * 关掉时还给原来的元素。`preventScroll` 必须给：焦点一落，浏览器会尝试把
    * 元素滚进视口，而整屏面板本来就在视口里，滚一下反而让标题带抖半帧。
    */
-  const rootRef = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    const prev = document.activeElement as HTMLElement | null
-    rootRef.current?.focus({ preventScroll: true })
-    return () => { try { prev?.focus?.({ preventScroll: true }) } catch { /* 元素可能已经卸载 */ } }
-  }, [])
+  const rootRef = useModalFocus<HTMLDivElement>()
   // 关掉面板回到哪一页由 viewMode 决定：从岸上打开时要写「回岸上」，不是「回海图」
   const backLabel = useBackLabel()
   return (
@@ -96,7 +92,8 @@ export default function FullScreenPanel({
       tabIndex={-1}
       className="absolute inset-0 flex flex-col outline-none"
       data-testid={testId}
-      role="region"
+      role="dialog"
+      aria-modal="true"
       aria-label={title}
       style={{ backgroundColor: 'var(--panel-bg)' }}
     >

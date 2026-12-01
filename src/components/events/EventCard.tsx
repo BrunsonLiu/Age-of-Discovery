@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from 'react'
 import { Eye } from 'lucide-react'
 import { useGameStore } from '@/store/useGameStore'
+import { useModalFocus } from '@/hooks/useModalFocus'
 import { selectOutcome } from '@/utils/eventEngine'
 import { EVENT_TYPE_NAMES, renderEventIcon } from '@/utils/eventTypeStyles'
 import { onUiCommand } from '@/utils/uiBus'
@@ -19,6 +20,8 @@ import { useMapStore } from '@/store/useMapStore'
 import type { EventOutcome, MiniGameId } from '@/types'
 
 export default function EventCard() {
+  /* 模态焦点：事件卡盖住整屏，键盘焦点必须跟进来（见 hooks/useModalFocus） */
+  const cardRef = useModalFocus<HTMLDivElement>()
   const currentEvent = useGameStore(s => s.currentEvent)
   const fleet = useGameStore(s => s.fleet)
   const stance = useGameStore(s => s.stance)
@@ -224,7 +227,13 @@ export default function EventCard() {
 
   return (
     <>
-      <div className={`fixed inset-0 flex items-start justify-center ${scrim} ${blur} animate-fade-in-scale p-3 md:p-4 overflow-y-auto`}
+      <div
+        ref={cardRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-label={`事件：${currentEvent.title}`}
+        className={`fixed inset-0 flex items-start justify-center ${scrim} ${blur} animate-fade-in-scale p-3 md:p-4 overflow-y-auto outline-none`}
         style={{ zIndex: 80 }}
       >
         {/* my-auto：内容比视口高时从顶部开始排（flex 居中会把超出部分裁到屏幕外，

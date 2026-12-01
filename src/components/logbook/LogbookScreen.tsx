@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { BookOpen, X, Compass, Trophy, Newspaper, Calendar, ChevronDown } from 'lucide-react'
 import { useGameStore } from '@/store/useGameStore'
 import { atlasBadge } from '@/utils/atlasProgress'
+import { useModalFocus } from '@/hooks/useModalFocus'
 import { useMapStore, type LogTab } from '@/store/useMapStore'
 import { ports } from '@/data/ports'
 import { achievements, ACHIEVEMENT_GROUPS } from '@/data/achievements'
@@ -98,12 +99,7 @@ export default function LogbookScreen() {
    * 焦点与 FullScreenPanel 同一条规矩：整屏一开，焦点跟进去（Tab 从册子里开始），
    * 关掉时还给原来的元素。否则按 2 打开任务页，Tab 走的是被盖住的海图按钮。
    */
-  const rootRef = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    const prev = document.activeElement as HTMLElement | null
-    rootRef.current?.focus({ preventScroll: true })
-    return () => { try { prev?.focus?.({ preventScroll: true }) } catch { /* 可能已卸载 */ } }
-  }, [])
+  const rootRef = useModalFocus<HTMLDivElement>()
 
   return (
     <div
@@ -111,7 +107,8 @@ export default function LogbookScreen() {
       tabIndex={-1}
       className="absolute inset-0 flex flex-col outline-none"
       data-testid="logbook-screen"
-      role="region"
+      role="dialog"
+      aria-modal="true"
       aria-label="航海志"
       style={{ backgroundColor: 'var(--panel-bg)' }}
     >

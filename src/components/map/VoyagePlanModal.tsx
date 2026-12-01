@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Anchor, CloudSun, Flag, Map as MapIcon } from 'lucide-react'
 import { useGameStore } from '@/store/useGameStore'
+import { useModalFocus } from '@/hooks/useModalFocus'
 import { UI_ASSETS } from '@/data/uiAssets'
 import { intelCost } from '@/utils/crewPerks'
 import { calculateDailyConsumption, prevailingWindBearing, dailyDistanceNm } from '@/utils/navigation'
@@ -112,6 +113,8 @@ function Fold({
  * 想深究的玩家仍然点得开——**折叠是把选择权还给玩家，不是砍掉信息**。
  */
 export default function VoyagePlanModal() {
+  /* 模态焦点：这一屏盖住整屏、且 Enter/Esc 是它的主操作，焦点必须跟进来 */
+  const panelRef = useModalFocus<HTMLDivElement>()
   const pendingVoyage = useGameStore(s => s.pendingVoyage)
   const fleet = useGameStore(s => s.fleet)
   const officers = useGameStore(s => s.officers)
@@ -303,7 +306,15 @@ export default function VoyagePlanModal() {
     .join(' → ')
 
   return (
-    <div className="fixed inset-0 flex items-start justify-center bg-black/70 backdrop-blur-sm p-3 md:p-4 overflow-y-auto" style={{ zIndex: 80 }}>
+    <div
+      ref={panelRef}
+      tabIndex={-1}
+      role="dialog"
+      aria-modal="true"
+      aria-label="出航计划"
+      className="fixed inset-0 flex items-start justify-center bg-black/70 backdrop-blur-sm p-3 md:p-4 overflow-y-auto outline-none"
+      style={{ zIndex: 80 }}
+    >
       <div className="my-auto w-[27rem] max-w-[92vw] overflow-hidden animate-slide-in-right"
         style={{
           // 【底色跟其余面板同族】

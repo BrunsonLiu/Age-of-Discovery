@@ -114,6 +114,38 @@ const ring = await page.evaluate(() => {
 })
 check(ring.none, `整屏容器不画可见焦点环（outline-style=${ring.style}，focus-visible=${ring.matchesFV}）`)
 
+/*
+ * ⑥ 事件卡（出现频率最高的模态）：语义 + 焦点。
+ * 原来只有 MiniGameOverlay / HelmModal / DialogueOverlay 三个是 role="dialog"，
+ * 而每几分钟弹一次、盖住整屏的事件卡反而不是；焦点也留在背后的海图上。
+ */
+await page.keyboard.press('Escape')   // 先关掉贸易
+await sleep(500)
+const ev = await page.evaluate(async () => {
+  const mod = await import('/Age-of-Discovery/src/data/events.ts').catch(() => import('/src/data/events.ts'))
+  const list = mod.events.filter(e => (e.choices?.length ?? 0) >= 2 && e.description)
+  const e = list[Math.floor(list.length / 2)]
+  window.__gameStore.setState({ gamePhase: 'event', currentEvent: e })
+  return e.id
+})
+await sleep(900)
+const card = await page.evaluate(() => {
+  const dlg = document.querySelector('[role="dialog"][aria-modal="true"]')
+  const ae = document.activeElement
+  const cardRoot = [...document.querySelectorAll('[role="dialog"]')].find(d => /事件/.test(d.getAttribute('aria-label') || ''))
+  return {
+    hasDialog: !!cardRoot,
+    ariaModal: cardRoot?.getAttribute('aria-modal'),
+    focusInside: !!cardRoot && (cardRoot === ae || cardRoot.contains(ae)),
+    activeTag: ae?.tagName,
+  }
+})
+check(card.hasDialog, `事件卡声明了 role="dialog" + aria-label（事件 ${ev}）`)
+check(card.ariaModal === 'true', '事件卡是 aria-modal（底下的海图不可操作）')
+check(card.focusInside, `事件卡打开后焦点在卡里（activeElement = ${card.activeTag}）`)
+await page.evaluate(() => window.__gameStore.setState({ gamePhase: 'playing', currentEvent: null }))
+await sleep(400)
+
 check(errors.length === 0, `全程运行时错误 0 条${errors.length ? ' → ' + errors.slice(0, 2).join(' | ') : ''}`)
 
 console.log(`\n结果：${pass} 通过 / ${fails.length} 失败`)

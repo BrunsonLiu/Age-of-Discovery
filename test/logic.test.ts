@@ -1133,17 +1133,33 @@ const helpSrc = readFileSync(join(process.cwd(), 'src', 'components', 'intro', '
  * ③ 卸载时把焦点还给原来的元素（否则关掉面板后键盘"失联"）。
  */
 {
+  /*
+   * 焦点接管收在一个 hook 里（`hooks/useModalFocus`）：四个浮层（整屏面板 /
+   * 航海志 / 事件卡 / 出航计划）各自抄一遍 5 行，抄漏一处就是"那一个浮层键盘失联"。
+   */
+  const hook = readFileSync(join(process.cwd(), 'src', 'hooks', 'useModalFocus.ts'), 'utf8')
+  const hookCode = stripComments(hook)
+  assert(/focus\(\{ preventScroll: true \}\)/.test(hookCode), 'useModalFocus 用 preventScroll 拿焦点')
+  assert(/prev\?\.focus\?\.\(\{ preventScroll: true \}\)/.test(hookCode), 'useModalFocus 卸载时把焦点还回去')
+  assert(/return \(\) =>/.test(hookCode), 'useModalFocus 有清理函数（不是只进不出）')
+
   for (const [name, file] of [
     ['整屏面板', join('src', 'components', 'ui', 'FullScreenPanel.tsx')],
     ['航海志', join('src', 'components', 'logbook', 'LogbookScreen.tsx')],
+    ['事件卡', join('src', 'components', 'events', 'EventCard.tsx')],
+    ['出航计划', join('src', 'components', 'map', 'VoyagePlanModal.tsx')],
   ] as const) {
     const src = readFileSync(join(process.cwd(), file), 'utf8')
     const code = stripComments(src)
+    assert(/useModalFocus\b/.test(code), `${name} 用同一个焦点 hook（不是各抄一份）`)
     assert(/tabIndex=\{-1\}/.test(code), `${name} 根节点 tabIndex=-1（可聚焦但不进 Tab 序列）`)
-    assert(/outline-none/.test(code), `${name} 整屏容器不画焦点环（聚焦的是容器，不是某个按钮）`)
-    assert(/focus\(\{ preventScroll: true \}\)/.test(code), `${name} 打开时把焦点放进来（preventScroll）`)
-    assert(/prev\?\.focus\?\.\(\{ preventScroll: true \}\)/.test(code), `${name} 关闭时把焦点还回去`)
-    assert(/useEffect\(\(\) => \{[\s\S]{0,200}rootRef/.test(code), `${name} 焦点逻辑在挂载 effect 里（不是渲染期副作用）`)
+    /*
+     * 模态语义：读屏软件得知道"有个东西盖住了整屏"。
+     * 原来只有 MiniGameOverlay / HelmModal / DialogueOverlay 三个是 role="dialog"，
+     * 而出现频率最高的事件卡反而不是。
+     */
+    assert(/role="dialog"/.test(code), `${name} 声明 role="dialog"`)
+    assert(/aria-modal/.test(code), `${name} 声明 aria-modal（底下的界面不可操作）`)
   }
 }
 
