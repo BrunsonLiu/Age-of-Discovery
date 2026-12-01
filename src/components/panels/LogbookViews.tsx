@@ -75,7 +75,9 @@ export function SightingsView() {
         <div className="text-center py-6">
           <ScrollText size={30} className="mx-auto text-gold-500/60 mb-2" />
           <p className="text-gold-300 text-[13px] font-serif">这本册子还是空的</p>
-          <p className="text-gold-400 text-[13px] font-serif mt-1 leading-relaxed">
+          {/* textWrap: balance —— 320 实测第一句断在「一句去 / 处。」，末字落单 */}
+          <p className="text-gold-400 text-[13px] font-serif mt-1 leading-relaxed"
+            style={{ textWrap: 'balance' }}>
             每靠一次岸，就多一页见闻和一句去处。<br />不赶时间，也没人催。
           </p>
         </div>
