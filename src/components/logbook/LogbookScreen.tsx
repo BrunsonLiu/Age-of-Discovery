@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { BookOpen, X, Compass, Trophy, Newspaper, Calendar, ChevronDown } from 'lucide-react'
 import { useGameStore } from '@/store/useGameStore'
 import { atlasBadge } from '@/utils/atlasProgress'
@@ -94,9 +94,22 @@ export default function LogbookScreen() {
    * "退出岸上"同时发生 —— 在岸上翻一次日志就被扔回海图。
    */
 
+  /*
+   * 焦点与 FullScreenPanel 同一条规矩：整屏一开，焦点跟进去（Tab 从册子里开始），
+   * 关掉时还给原来的元素。否则按 2 打开任务页，Tab 走的是被盖住的海图按钮。
+   */
+  const rootRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const prev = document.activeElement as HTMLElement | null
+    rootRef.current?.focus({ preventScroll: true })
+    return () => { try { prev?.focus?.({ preventScroll: true }) } catch { /* 可能已卸载 */ } }
+  }, [])
+
   return (
     <div
-      className="absolute inset-0 flex flex-col"
+      ref={rootRef}
+      tabIndex={-1}
+      className="absolute inset-0 flex flex-col outline-none"
       data-testid="logbook-screen"
       role="region"
       aria-label="航海志"

@@ -847,6 +847,16 @@ body {
     outline-offset: 2px;
   }
   :focus:not(:focus-visible) { outline: none; }
+  /*
+   * 程序化聚焦的容器（tabIndex=-1，例如整屏面板的根节点）不画焦点环。
+   *
+   * 【为什么】`Map3DView`/`FullScreenPanel` 打开时会把焦点搬到容器上，让 Tab
+   * 从面板里开始。键盘玩家按 7 的瞬间，浏览器把这次程序化聚焦也当成
+   * focus-visible —— 于是**整块屏幕**被套上一圈 2px 金边。
+   * 焦点环的语义是"Tab 到哪儿了"，容器不是可操作控件，不该有这一圈；
+   * 真正能被 Tab 到的按钮/链接不受影响。
+   */
+  [tabindex='-1']:focus-visible { outline: none; }
 }
 
 /* 系统「减弱动态效果」偏好：CSS 侧整体降级。

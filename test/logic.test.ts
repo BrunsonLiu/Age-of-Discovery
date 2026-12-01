@@ -1122,6 +1122,31 @@ console.log('== 17d. 说明书写的东西必须真的在代码里 ==')
  */
 const helpSrc = readFileSync(join(process.cwd(), 'src', 'components', 'intro', 'HelpPanel.tsx'), 'utf8')
 
+/* ============ 整屏面板：键盘焦点必须跟着进去 ============ */
+/*
+ * 全站原来**没有任何 focus 管理**（`grep -rn "\.focus()" src/` 一条都没有）。
+ * 键盘玩家按 7 打开「贸易」，焦点还留在被面板盖住的海图上，按 Tab 走的是
+ * **面板背后**的侧栏按钮 —— 看得见的控件一个也到不了。而帮助里那整节
+ * 「键盘操作」承诺的正是"能不用鼠标"。
+ *
+ * 判据：① 根节点 tabIndex={-1} 且不画焦点环；② 打开时 focus({preventScroll});
+ * ③ 卸载时把焦点还给原来的元素（否则关掉面板后键盘"失联"）。
+ */
+{
+  for (const [name, file] of [
+    ['整屏面板', join('src', 'components', 'ui', 'FullScreenPanel.tsx')],
+    ['航海志', join('src', 'components', 'logbook', 'LogbookScreen.tsx')],
+  ] as const) {
+    const src = readFileSync(join(process.cwd(), file), 'utf8')
+    const code = stripComments(src)
+    assert(/tabIndex=\{-1\}/.test(code), `${name} 根节点 tabIndex=-1（可聚焦但不进 Tab 序列）`)
+    assert(/outline-none/.test(code), `${name} 整屏容器不画焦点环（聚焦的是容器，不是某个按钮）`)
+    assert(/focus\(\{ preventScroll: true \}\)/.test(code), `${name} 打开时把焦点放进来（preventScroll）`)
+    assert(/prev\?\.focus\?\.\(\{ preventScroll: true \}\)/.test(code), `${name} 关闭时把焦点还回去`)
+    assert(/useEffect\(\(\) => \{[\s\S]{0,200}rootRef/.test(code), `${name} 焦点逻辑在挂载 effect 里（不是渲染期副作用）`)
+  }
+}
+
 /* ============ WebGL 上下文丢失：不许留下一帧不动的假画面 ============ */
 /*
  * 手机上切后台、系统回收显存、桌面显卡重置都会让上下文丢掉。three.js 这时

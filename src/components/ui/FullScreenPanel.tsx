@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 import type { PanelType } from '@/types'
 import { useGameStore } from '@/store/useGameStore'
@@ -71,11 +71,30 @@ export default function FullScreenPanel({
    * 脚注这一行是全站唯一能挂这句话的地方：它常驻、不滚、每个面板都有。
    */
   const sailing = useGameStore(s => s.fleet.isSailing)
+  /*
+   * ---- 焦点：整屏面板一开，键盘焦点必须跟着进去 ----
+   *
+   * 【为什么】全站没有一处 focus 管理（grep 不到 .focus()）。键盘玩家按 7 打开
+   * 「贸易」，焦点还留在被面板盖住的海图上，按 Tab 走的是**面板背后**的侧栏按钮
+   * —— 看得见的控件一个也到不了。而帮助里那整节「键盘操作」承诺的正是"能不用鼠标"。
+   *
+   * 做法是标准的：打开时把焦点放到面板根节点（tabIndex=-1，不画焦点环），
+   * 关掉时还给原来的元素。`preventScroll` 必须给：焦点一落，浏览器会尝试把
+   * 元素滚进视口，而整屏面板本来就在视口里，滚一下反而让标题带抖半帧。
+   */
+  const rootRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const prev = document.activeElement as HTMLElement | null
+    rootRef.current?.focus({ preventScroll: true })
+    return () => { try { prev?.focus?.({ preventScroll: true }) } catch { /* 元素可能已经卸载 */ } }
+  }, [])
   // 关掉面板回到哪一页由 viewMode 决定：从岸上打开时要写「回岸上」，不是「回海图」
   const backLabel = useBackLabel()
   return (
     <div
-      className="absolute inset-0 flex flex-col"
+      ref={rootRef}
+      tabIndex={-1}
+      className="absolute inset-0 flex flex-col outline-none"
       data-testid={testId}
       role="region"
       aria-label={title}
