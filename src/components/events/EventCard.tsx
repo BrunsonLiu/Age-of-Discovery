@@ -11,6 +11,7 @@ import { GAME_BALANCE } from '@/data/gameConfig'
 import { STANCES } from '@/utils/segment'
 import { adjustOutcome, clampOutcomeToFleet, outcomeAdjustDelta, traitEffect } from '@/utils/outcomeAdjust'
 import { visibleChoices } from '@/utils/eventChoices'
+import { NOTORIETY_LABELS } from '@/data/notoriety'
 import { summarizeChoice, type ChoiceSummary } from '@/utils/eventSummary'
 import EventChoiceComponent from './EventChoice'
 import EventResult from './EventResult'
@@ -118,6 +119,28 @@ export default function EventCard() {
   // 预览与实际分裂是这个世界最忌讳的事，这里不例外。
   /* R3：取向决定看得见哪些选项。只在这里过滤一次，摘要/渲染/点击共用同一个列表。 */
   const choices = useMemo(() => visibleChoices(currentEvent?.choices ?? [], notoriety), [currentEvent, notoriety])
+  /**
+   * 被取向门槛挡在外面的选项，只报「有几条、要什么」。
+   *
+   * 【为什么要报】R3 让"你是哪种人"改变你能选什么，但被挡掉的那条**完全不可见**：
+   * 同一事件别人四个选项、你三个，看起来像内容缺失（本项目的老毛病：
+   * 玩家看不见的规则 = 看起来像 bug）。只报存在与门槛，不报内容 ——
+   * 知道"另一条路要胆识 3"，比看见一条灰掉的选项更不剧透，也更能说明
+   * 这局的选择真的在塑造你。
+   */
+  const gatedHints = useMemo(() => {
+    const seen = new Set<string>()
+    for (const c of currentEvent?.choices ?? []) {
+      const need = c.requireAxis
+      if (!need) continue
+      if ((notoriety?.[need.axis] ?? 0) >= need.min) continue
+      seen.add(`${need.axis}:${need.min}`)
+    }
+    return [...seen].map(k => {
+      const [axis, min] = k.split(':')
+      return `${NOTORIETY_LABELS[axis as keyof typeof NOTORIETY_LABELS] ?? axis} ${min}`
+    })
+  }, [currentEvent, notoriety])
   const summaries: ChoiceSummary[] = useMemo(() => {
     if (!currentEvent) return []
     const ctx = {
@@ -420,6 +443,17 @@ export default function EventCard() {
                 <p data-testid="event-description" className="text-gold-200 font-serif text-sm leading-relaxed text-center mb-5">
                   {currentEvent.description}
                 </p>
+                {gatedHints.length > 0 && (
+                  /* 【位置在描述下方，不在选项下面】844×390 实测：卡片 600+ 高，
+                     放在选项后面时提示底边 608 —— 掉出 390 的屏，等于没写。
+                     放在描述与选项之间，任何一档都在首屏。 */
+                  <p
+                    data-testid="event-gated-hint"
+                    className="-mt-3 mb-4 text-center text-[12px] font-serif text-gold-600"
+                  >
+                    另有 {gatedHints.length} 条路，要「{gatedHints.join('」「')}」才看得见
+                  </p>
+                )}
                 <div className="space-y-2">
                   {choices.map((choice, idx) => (
                     <EventChoiceComponent
