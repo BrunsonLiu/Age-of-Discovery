@@ -63,9 +63,17 @@ check(await page.evaluate(() => window.matchMedia('(pointer: coarse)').matches),
 console.log('\n=== 开始屏 ===')
 const start = await page.evaluate(() => {
   const t = document.body.innerText || ''
-  return { hasNoKeyboard: /没有键盘/.test(t), hasKeypad: !!document.querySelector('[data-testid="touch-keypad"]') }
+  /* 口径 2026-12-02：原来判「没有键盘？下方有一套虚拟按键」这句提醒。
+     现在触屏版的说明**直接以虚拟键开头**（◀ ▶ / ▲ ▼），不再先讲键盘再补一句
+     —— 所以判据改成：开始屏必须出现虚拟键位，且不许出现 A / D、Enter 这类键名。 */
+  return {
+    hasVirtualKeys: /◀\s*▶/.test(t) && /▲\s*▼/.test(t),
+    hasKeyboardKeys: /A \/ D|Enter 提前收舵/.test(t),
+    hasKeypad: !!document.querySelector('[data-testid="touch-keypad"]'),
+  }
 })
-check(start.hasNoKeyboard, '开始屏明说「没有键盘？下方有一套虚拟按键」')
+check(start.hasVirtualKeys, '开始屏用虚拟键位讲操作（◀ ▶ / ▲ ▼）')
+check(!start.hasKeyboardKeys, '开始屏不出现 A / D、Enter 这类键名')
 check(!start.hasKeypad, '开始屏还没到操作阶段，虚拟键不出现（不抢按钮）')
 
 /* ── 二、进游戏：四个虚拟键 + 收舵 ── */

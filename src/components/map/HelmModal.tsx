@@ -322,13 +322,13 @@ export default function HelmModal() {
       <div className="my-auto w-[30rem] max-w-[94vw] border border-gold-700/40 rounded-xl shadow-2xl overflow-hidden animate-fade-in-scale"
         style={{ backgroundColor: '#14100b' }}>
         {/* 标题 */}
-        <div className="px-4 py-3 border-b border-gold-700/30 bg-black/25 flex items-center justify-between">
+        <div className="px-4 py-3 [@media(max-height:520px)]:py-1.5 border-b border-gold-700/30 bg-black/25 flex items-center justify-between">
           <div>
             <h2 className="pirate-title flex items-center gap-1.5 text-lg text-gold-300">
               <Compass size={16} strokeWidth={1.6} aria-hidden="true" />
               操舵挑战
             </h2>
-            <p className="text-gold-500 font-serif text-xs mt-0.5">
+            <p className="text-gold-500 font-serif text-xs mt-0.5 [@media(max-height:520px)]:hidden">
               {phase === 'intro' && '把住舵轮——让船咬住风的咽喉'}
               {phase === 'running' && '守在绿色风区里，阵风来袭前提前调向'}
               {phase === 'done' && '本段操舵完毕'}
@@ -343,23 +343,37 @@ export default function HelmModal() {
         </div>
 
         {phase === 'intro' && (
-          <div className="p-5 space-y-4">
-            <div className="bg-black/25 border border-gold-700/20 rounded p-3 space-y-2 text-xs font-serif">
+          <div className="p-5 space-y-4 [@media(max-height:520px)]:p-2 [@media(max-height:520px)]:space-y-1.5">
+            <div className="bg-black/25 border border-gold-700/20 rounded p-3 [@media(max-height:520px)]:p-2 space-y-2 [@media(max-height:520px)]:space-y-1 text-xs font-serif">
               <p className="flex items-center gap-1.5 text-gold-200">
                 <Wind size={12} className="shrink-0" aria-hidden="true" />
                 <span>行星风带此刻吹向 <span className="text-ocean-200">{baseWind}°</span>——船首向与风向夹角越小，跑得越快。</span>
               </p>
-              <ul className="space-y-1.5 text-gold-400">
-                <li><span className="text-gold-200">A / D</span>（或 ← / →）：左转 / 右转舵</li>
-                <li><span className="text-gold-200">W / S</span>（或 ↑ / ↓）：收帆 / 松帆——帆收得紧，舵响应更快</li>
-                <li>风向会缓慢摆动，每隔几秒还有一阵突如其来的阵风</li>
-                <li>坚持 <span className="text-gold-200">{HELM_DURATION} 秒</span>，或按 <span className="text-gold-200">Enter</span> 提前收舵（至少 3 秒）</li>
-                {isTouch && (
-                  <li className="text-gold-300">没有键盘？操作界面下方有一套虚拟按键，作用完全一样</li>
+              {/* 【触屏先讲屏幕上的键】原来这四条一律以键盘键位开头，手机玩家读完
+                  会在屏幕上找 A / D。触屏版把虚拟键写在前面，键位括注只在桌面出现。 */}
+              <ul className="space-y-1.5 [@media(max-height:520px)]:space-y-0.5 text-gold-400">
+                {isTouch ? (
+                  <>
+                    <li><span className="text-gold-200">◀ ▶</span>：左转 / 右转舵（下方虚拟键，按住连续生效）</li>
+                    <li><span className="text-gold-200">▲ ▼</span>：收帆 / 松帆——帆收得紧，舵响应更快</li>
+                  </>
+                ) : (
+                  <>
+                    <li><span className="text-gold-200">A / D</span>（或 ← / →）：左转 / 右转舵</li>
+                    <li><span className="text-gold-200">W / S</span>（或 ↑ / ↓）：收帆 / 松帆——帆收得紧，舵响应更快</li>
+                  </>
                 )}
+                <li>风向会缓慢摆动，每隔几秒还有一阵突如其来的阵风</li>
+                <li>
+                  坚持 <span className="text-gold-200">{HELM_DURATION} 秒</span>，或
+                  {isTouch
+                    ? <>点下方 <span className="text-gold-200">「收舵」</span>提前结束（至少 3 秒）</>
+                    : <>按 <span className="text-gold-200">Enter</span> 提前收舵（至少 3 秒）</>}
+                </li>
               </ul>
             </div>
-            <div className="flex justify-center">
+            {/* 横屏（<520 高）没 96px 给这张装饰船图：这一屏要读的是操作与代价 */}
+            <div className="flex justify-center [@media(max-height:520px)]:hidden">
               <img
                 src={spriteUrl}
                 alt=""
@@ -368,7 +382,7 @@ export default function HelmModal() {
                 onError={(e) => { e.currentTarget.style.visibility = 'hidden' }}
               />
             </div>
-            <div className="bg-gold-900/10 border border-gold-700/25 rounded p-3 text-xs font-serif">
+            <div className="bg-gold-900/10 border border-gold-700/25 rounded p-3 [@media(max-height:520px)]:p-2 text-xs font-serif">
               <p className="flex items-center gap-1 text-gold-300 mb-1">
                 <Trophy size={11} aria-hidden="true" />
                 评级即航程
@@ -381,7 +395,7 @@ export default function HelmModal() {
               className="w-full flex items-center justify-center gap-1.5 py-2.5 text-sm font-serif text-gold-100 bg-gold-700/70 hover:bg-gold-600/80 rounded-lg press transition-all"
             >
               <Anchor size={13} aria-hidden="true" />
-              掌舵启程（Enter）
+              掌舵启程{isTouch ? '' : '（Enter）'}
             </button>
             {/* 交给水手：不是"失败"，是"不玩"。
                 跳过的唯一代价是本段没有操舵奖励（不省里程、不加士气、不掉耐久），
@@ -391,15 +405,21 @@ export default function HelmModal() {
               className="w-full flex items-center justify-center gap-1.5 py-2 text-xs font-serif text-gold-500 hover:text-gold-300 border border-gold-700/25 rounded-lg press transition-all"
             >
               <Hand size={12} aria-hidden="true" />
-              交给水手，跳过本段（Esc）——本段没有操舵奖励
+              交给水手，跳过本段{isTouch ? '' : '（Esc）'}——本段没有操舵奖励
             </button>
           </div>
         )}
 
+        {/* 【横屏必须左右分栏】844×390 实测：卡片 619px，四个方向键在 524、收舵在 584，
+            整块操作区掉出 390 的屏。竖排在这档高度下无论如何放不下
+            （300px 表盘 + 三条 HUD + 四个键 + 收舵），所以短视口：
+            表盘收到左边 176，HUD / 虚拟键 / 收舵叠在右列。 */}
         {phase === 'running' && (
-          <div className="p-4 space-y-3">
+          <div className="p-4 [@media(max-height:520px)]:p-2 [@media(max-height:520px)]:flex [@media(max-height:520px)]:gap-3 [@media(max-height:520px)]:items-start">
             {/* 仪表盘 */}
-            <div className="relative mx-auto" style={{ width: 300, maxWidth: '86vw' }}>
+            <div data-helm-dial className="relative mx-auto [@media(max-height:520px)]:mx-0 [@media(max-height:520px)]:shrink-0" style={{ width: 300, maxWidth: '86vw' }}>
+              {/* 表盘尺寸由 CSS 覆盖：短视口 176px（SVG 是等比方框，宽度即高度） */}
+              <style>{`@media (max-height: 519px){[data-helm-dial]{width:176px !important}}`}</style>
               <svg viewBox="0 0 320 320" className="w-full h-full" style={{ filter: 'drop-shadow(0 0 18px rgba(0,0,0,0.5))' }}>
                 <defs>
                   <radialGradient id="helmBg" cx="50%" cy="50%" r="50%">
@@ -471,8 +491,12 @@ export default function HelmModal() {
               </div>
             </div>
 
+            {/* 这一列：竖屏时是表盘下方的三块（HUD / 提示+键 / 收舵），横屏时并到表盘右边。
+                **不能写 `contents`** —— 那样 space-y 的 `> * + *` 只匹配到这个无盒子的包装层，
+                行距会整段丢掉（390 实测三条 HUD 挤成一片）。 */}
+            <div className="mt-3 space-y-3 [@media(max-height:520px)]:mt-0 [@media(max-height:520px)]:flex-1 [@media(max-height:520px)]:min-w-0 [@media(max-height:520px)]:space-y-1.5">
             {/* HUD */}
-            <div className="space-y-2">
+            <div className="space-y-2 [@media(max-height:520px)]:space-y-1">
               <div className="flex items-center gap-2 text-xs font-serif">
                 <span className="text-gold-500 w-14 shrink-0">剩余</span>
                 <div className="flex-1 h-2 bg-black/45 rounded-full overflow-hidden">
@@ -519,7 +543,7 @@ export default function HelmModal() {
             {/* 触屏虚拟按键：没有物理键盘时，操舵必须能用手玩。
                 派发的就是键盘事件，所以与键盘玩法完全同源。 */}
             {isTouch && (
-              <div className="space-y-2 pt-1">
+              <div className="space-y-2 pt-1 [@media(max-height:520px)]:pt-0">
                 <TouchKeyPad
                   keys={[
                     { key: 'ArrowLeft', label: '◀', hint: '左转', hold: true },
@@ -539,11 +563,12 @@ export default function HelmModal() {
                 </button>
               </div>
             )}
+            </div>
           </div>
         )}
 
         {phase === 'done' && result && reward && (
-          <div className="p-5 space-y-4">
+          <div className="p-5 space-y-4 [@media(max-height:520px)]:p-3 [@media(max-height:520px)]:space-y-2">
             <div className="text-center">
               <div className="flex justify-center mb-1" style={{ color: HELM_GRADE_COLOR[reward.grade] }}>
                 {reward.grade === 'legend'
