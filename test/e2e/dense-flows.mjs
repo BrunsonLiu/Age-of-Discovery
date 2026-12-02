@@ -1,0 +1,228 @@
+/**
+ * 密集操作面板在「宽但矮」视口（844×390，正文只剩 285px）里的流程守卫。
+ *
+ * 【为什么要单列一套】panel-audit 管的是"每个面板都不溢出、热区都够大"，
+ * 但它不摆真实状态：造船厂没船可买、港口没有朝贡资格、贸易买不了货。
+ * 这几轮在 844×390 上踩到的坑（舰队 3D 只露 66px、事件结果"继续"在屏外、
+ * 帮助点开一节看不到）全是**带上真实数据才出现**的，所以这里按流程造数据：
+ *   ① 造船厂：三张船卡，价格按钮与船名/四项数据必须同屏（卡整块可见）；
+ *   ② 贸易：买入行（+1/+5/+10）整块在正文内，三颗都 ≥32；
+ *   ③ 港口朝贡（china / 广州 / 船上有香料 9）：回赐标签不被 truncate、按钮 ≥32 且真的能点；
+ *   ④ 航海志三页（成就 / 任务 / 船长）：无横向溢出、无 <12px 中文、无文字被裁、可点元素 ≥32。
+ *
+ * 运行：node test/e2e/dense-flows.mjs（BASE / EDGE_PATH 可覆盖）
+ */
+import puppeteer from 'puppeteer-core'
+
+const BASE = process.env.BASE ?? 'http://localhost:5174/Age-of-Discovery/'
+const SHOTS = '.workbuddy/shots'
+const EDGE = process.env.EDGE_PATH ?? 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
+
+let pass = 0
+let fail = 0
+const check = (ok, label) => {
+  if (ok) { pass += 1; console.log(`  ✓ ${label}`) } else { fail += 1; console.log(`  ✗ ${label}`) }
+}
+const sleep = (ms) => new Promise(r => setTimeout(r, ms))
+
+const browser = await puppeteer.launch({ executablePath: EDGE, headless: true, args: ['--no-sandbox'] })
+
+/** 打开一个页面并落到 playing 状态（无致辞、无教学、无面板） */
+async function open(vp) {
+  const page = await browser.newPage()
+  const errors = []
+  page.on('pageerror', (e) => errors.push(String(e)))
+  await page.setViewport({ width: vp.width, height: vp.height, isMobile: true, hasTouch: true, deviceScaleFactor: 1 })
+  await page.goto(BASE, { waitUntil: 'networkidle2', timeout: 90000 })
+  await page.evaluate(() => { localStorage.clear(); sessionStorage.clear() })
+  await page.reload({ waitUntil: 'networkidle2', timeout: 90000 })
+  await page.waitForFunction(() => !!(window.__gameStore && window.__mapStore), { timeout: 30000 })
+  await page.addStyleTag({ content: '[aria-label$="的致辞"]{display:none!important}' })
+  return { page, errors }
+}
+
+/** 通用体检：溢出 / 小字 / 被裁文字 / 小热区 */
+const auditJs = `(() => {
+  const root = document.querySelector('[role="dialog"]')
+  const out = { clipped: [], smallText: 0, smallBtns: [], docW: document.documentElement.scrollWidth, W: innerWidth }
+  for (const el of root.querySelectorAll('*')) {
+    const r = el.getBoundingClientRect()
+    if (r.width === 0 && r.height === 0) continue
+    const txt = (el.textContent || '').trim()
+    if (el.children.length === 0 && txt) {
+      if (el.scrollWidth > el.clientWidth + 1 && !/truncate/.test(el.className)) {
+        out.clipped.push(txt.slice(0, 12) + '(' + el.clientWidth + '/' + el.scrollWidth + ')')
+      }
+      const fs = parseFloat(getComputedStyle(el).fontSize)
+      if (fs < 12 && /[\\u4e00-\\u9fa5]/.test(txt)) out.smallText += 1
+    }
+    if (el.tagName === 'BUTTON' && (r.width < 32 || r.height < 32)) {
+      out.smallBtns.push((el.innerText || '').trim().slice(0, 10) + '(' + Math.round(r.width) + '×' + Math.round(r.height) + ')')
+    }
+  }
+  out.clipped = [...new Set(out.clipped)].slice(0, 5)
+  out.smallBtns = [...new Set(out.smallBtns)].slice(0, 5)
+  return out
+})()`
+
+const VIEWPORTS = [
+  { width: 844, height: 390, name: '844x390' },
+  { width: 320, height: 720, name: '320x720' },
+]
+
+for (const vp of VIEWPORTS) {
+  console.log(`\n=== ${vp.name} ===`)
+
+  // ── ① 造船厂 ──
+  {
+    const { page, errors } = await open(vp)
+    await page.evaluate(() => {
+      const s = window.__gameStore.getState()
+      window.__gameStore.setState({
+        gamePhase: 'playing', tutorialStep: -1, showHelp: false, activePanel: 'shipyard', nation: 'spain',
+        fleet: { ...s.fleet, gold: 9000, currentPortId: 1, isSailing: false, day: 40 },
+      })
+      window.__mapStore.setState({ viewMode: 'chart' })
+    })
+    await page.waitForSelector('[data-testid="shipyard-panel"]', { visible: true, timeout: 20000 })
+    await sleep(900)
+
+    const cards = await page.evaluate(() => {
+      const panel = document.querySelector('[data-testid="shipyard-panel"]')
+      const body = panel.querySelector('.overflow-y-auto')
+      const list = [...panel.querySelectorAll('[data-testid^="shipyard-offer-"]')]
+      return list.map(c => {
+        c.scrollIntoView({ block: 'center' })
+        const br = body.getBoundingClientRect()
+        const r = c.getBoundingClientRect()
+        const btn = c.querySelector('button')
+        const bR = btn.getBoundingClientRect()
+        const hit = document.elementFromPoint(bR.x + bR.width / 2, bR.y + bR.height / 2)
+        return {
+          key: c.getAttribute('data-testid').replace('shipyard-offer-', ''),
+          cardInView: r.top >= br.top - 1 && r.bottom <= br.bottom + 1,
+          btn: { w: Math.round(bR.width), h: Math.round(bR.height), label: btn.innerText.trim(), disabled: btn.disabled },
+          hitSelf: !!hit && (hit === btn || btn.contains(hit)),
+        }
+      })
+    })
+    check(cards.length >= 2, `${vp.name}·造船厂：至少两张船卡（${cards.length}）`)
+    check(cards.every(c => c.cardInView), `${vp.name}·造船厂：每张船卡都能整块滚进正文（${cards.map(c => c.key + (c.cardInView ? '✓' : '✗')).join(' ')}）`)
+    check(cards.every(c => c.btn.h >= 32 && c.btn.w >= 64), `${vp.name}·造船厂：价格按钮 ${cards.map(c => `${c.btn.w}×${c.btn.h}`).join(' / ')}`)
+    /* 可买的必须真的点得到；禁用的（此型船不在本区 / 金不够）按设计就不吃点击，不参与命中判定 */
+    check(cards.every(c => c.btn.disabled ? true : c.hitSelf),
+      `${vp.name}·造船厂：可买的按钮真实命中（${cards.map(c => `${c.key}:${c.btn.disabled ? '禁用' : '可买'}${c.hitSelf ? '✓' : '✗'}`).join(' ')}）`)
+    const a1 = await page.evaluate(auditJs)
+    check(a1.docW <= a1.W + 1, `${vp.name}·造船厂：无横向溢出（${a1.docW}/${a1.W}）`)
+    check(a1.smallText === 0, `${vp.name}·造船厂：中文 ≥12px（${a1.smallText} 处更小）`)
+    check(errors.length === 0, `${vp.name}·造船厂：无页面错误${errors.length ? ' → ' + errors[0] : ''}`)
+    await page.screenshot({ path: `${SHOTS}/dense-yard-${vp.name}.png` })
+    await page.close()
+  }
+
+  // ── ② 贸易买入行 ──
+  {
+    const { page, errors } = await open(vp)
+    await page.evaluate(() => {
+      const s = window.__gameStore.getState()
+      window.__gameStore.setState({
+        gamePhase: 'playing', tutorialStep: -1, showHelp: false, activePanel: 'trade', nation: 'spain',
+        fleet: { ...s.fleet, gold: 9000, currentPortId: 1, isSailing: false, day: 40 },
+      })
+      window.__mapStore.setState({ viewMode: 'chart' })
+    })
+    await page.waitForSelector('[data-testid="trade-panel"]', { visible: true, timeout: 20000 })
+    await sleep(900)
+    const row = await page.evaluate(() => {
+      const panel = document.querySelector('[data-testid="trade-panel"]')
+      const body = panel.querySelector('.overflow-y-auto')
+      const r0 = panel.querySelector('[data-testid="trade-buy-row"]')
+      if (!r0) return null
+      const br = body.getBoundingClientRect()
+      const rr = r0.getBoundingClientRect()
+      const btns = [...r0.querySelectorAll('button')].map(b => {
+        const r = b.getBoundingClientRect()
+        const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
+        return { label: (b.innerText || '').trim(), w: Math.round(r.width), h: Math.round(r.height), hitSelf: !!hit && (hit === b || b.contains(hit)) }
+      })
+      return { rowInView: rr.top >= br.top - 1 && rr.bottom <= br.bottom + 1, btns }
+    })
+    check(!!row, `${vp.name}·贸易：有买入行`)
+    check(!!row?.rowInView, `${vp.name}·贸易：买入行整块在正文内`)
+    check(!!row && row.btns.length >= 3 && row.btns.every(b => b.h >= 32), `${vp.name}·贸易：数量键 ${row?.btns.map(b => `${b.label}:${b.w}×${b.h}`).join(' ')}`)
+    check(!!row && row.btns.every(b => b.hitSelf), `${vp.name}·贸易：数量键都真实命中`)
+    check(errors.length === 0, `${vp.name}·贸易：无页面错误${errors.length ? ' → ' + errors[0] : ''}`)
+    await page.screenshot({ path: `${SHOTS}/dense-trade-${vp.name}.png` })
+    await page.close()
+  }
+
+  // ── ③ 港口朝贡行（china / 广州 / 船上有香料 9）──
+  {
+    const { page, errors } = await open(vp)
+    await page.evaluate(() => {
+      const s = window.__gameStore.getState()
+      window.__gameStore.setState({
+        gamePhase: 'playing', tutorialStep: -1, showHelp: false, activePanel: 'port', nation: 'china',
+        lastTributeDay: 0,
+        fleet: { ...s.fleet, gold: 5000, currentPortId: 21, isSailing: false, day: 60, cargo: [{ goodId: 9, quantity: 40, avgPrice: 10 }] },
+      })
+      window.__mapStore.setState({ viewMode: 'chart' })
+    })
+    await page.waitForSelector('[data-testid="port-panel"]', { visible: true, timeout: 20000 })
+    await sleep(900)
+    const tribute = await page.evaluate(() => {
+      const panel = document.querySelector('[data-testid="port-panel"]')
+      const anchor = panel.querySelector('[data-service-anchor="tribute"]')
+      if (!anchor) return null
+      anchor.scrollIntoView({ block: 'center' })
+      const row = [...anchor.querySelectorAll('div')].find(d => String(d.className).includes('justify-between'))
+      const label = row?.firstElementChild
+      const btn = row?.querySelector('button')
+      const br = btn.getBoundingClientRect()
+      const hit = document.elementFromPoint(br.x + br.width / 2, br.y + br.height / 2)
+      return {
+        label: (label?.textContent || '').trim(),
+        labelClipped: label ? label.scrollWidth > label.clientWidth + 1 : null,
+        btn: { w: Math.round(br.width), h: Math.round(br.height), label: btn.innerText.trim(), disabled: btn.disabled },
+        hitSelf: !!hit && (hit === btn || btn.contains(hit)),
+      }
+    })
+    check(!!tribute, `${vp.name}·港口：大明朝贡栏存在（国别/港口/货都对）`)
+    check(!!tribute && tribute.labelClipped === false, `${vp.name}·港口：回赐标签不被截断（「${tribute?.label}」）`)
+    check(!!tribute && tribute.btn.h >= 32, `${vp.name}·港口：朝贡按钮 ${tribute?.btn.w}×${tribute?.btn.h} ≥32`)
+    check(!!tribute && tribute.hitSelf && !tribute.btn.disabled, `${vp.name}·港口：带够香料时按钮可点且真实命中`)
+    check(errors.length === 0, `${vp.name}·港口：无页面错误${errors.length ? ' → ' + errors[0] : ''}`)
+    await page.screenshot({ path: `${SHOTS}/dense-tribute-${vp.name}.png` })
+    await page.close()
+  }
+
+  // ── ④ 航海志三页 ──
+  for (const pg of ['achievement', 'task', 'rival']) {
+    const { page, errors } = await open(vp)
+    await page.evaluate((tab) => {
+      const s = window.__gameStore.getState()
+      window.__gameStore.setState({
+        gamePhase: 'playing', tutorialStep: -1, showHelp: false, activePanel: null, nation: 'china',
+        achievements: ['first_trade', 'first_battle'],
+        stats: { ...s.stats, daysSailed: 137, goldEarned: 24000, eventsResolved: 41, piratesBeaten: 3, trades: 62 },
+        fleet: { ...s.fleet, gold: 4200, currentPortId: 21, isSailing: false, day: 137, fame: 60 },
+      })
+      window.__mapStore.setState({ viewMode: 'chart' })
+      window.__mapStore.getState().openLogbook(tab)
+    }, pg)
+    await page.waitForSelector(`[data-testid="logbook-page-${pg}"]`, { visible: true, timeout: 20000 })
+    await sleep(600)
+    const a = await page.evaluate(auditJs)
+    check(a.docW <= a.W + 1, `${vp.name}·${pg}：无横向溢出（${a.docW}/${a.W}）`)
+    check(a.smallText === 0, `${vp.name}·${pg}：中文 ≥12px（${a.smallText} 处）`)
+    check(a.clipped.length === 0, `${vp.name}·${pg}：没有文字被裁（${a.clipped.join('、') || '无'}）`)
+    check(a.smallBtns.length === 0, `${vp.name}·${pg}：可点元素 ≥32（${a.smallBtns.join('、') || '无'}）`)
+    check(errors.length === 0, `${vp.name}·${pg}：无页面错误${errors.length ? ' → ' + errors[0] : ''}`)
+    await page.screenshot({ path: `${SHOTS}/dense-${pg}-${vp.name}.png` })
+    await page.close()
+  }
+}
+
+await browser.close()
+console.log(`\n结果：${pass} 通过 / ${fail} 失败`)
+process.exit(fail === 0 ? 0 : 1)
