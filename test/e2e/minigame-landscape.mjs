@@ -21,7 +21,11 @@ const browser = await puppeteer.launch({ executablePath: EDGE, headless: true, a
 const page = await browser.newPage()
 const errors = []
 page.on('pageerror', e => errors.push(e.message))
-await page.setViewport({ width: 844, height: 390, isMobile: true, hasTouch: true })
+// 尺寸可覆盖：MINI_VW=320 MINI_VH=720 node test/e2e/minigame-landscape.mjs
+// 七个迷你游戏各写各的高度，任何一档都要量（844×390 是最紧的，320 是最窄的）
+const VW = Number(process.env.MINI_VW ?? 844)
+const VH = Number(process.env.MINI_VH ?? 390)
+await page.setViewport({ width: VW, height: VH, isMobile: true, hasTouch: true, deviceScaleFactor: 1 })
 await page.goto(BASE, { waitUntil: 'networkidle2', timeout: 90000 })
 await page.evaluate(() => { localStorage.clear(); sessionStorage.clear() })
 await page.reload({ waitUntil: 'networkidle2', timeout: 90000 })
@@ -92,7 +96,7 @@ async function run(id, startSelector, label, extra) {
   await sleep(200)
 }
 
-console.log('=== 844×390 横屏小游戏 ===')
+console.log(`=== ${VW}×${VH} 小游戏首屏 ===`)
 await run('storm', '[data-testid="storm-reef"]', '收帆')
 await run('boarding', '.plank', '跳板')
 await run('escape', '[data-testid="escape-dir-up"]', '方向格挡')

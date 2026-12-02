@@ -31,7 +31,11 @@ page.on('console', m => {
   if (/favicon|AudioContext|net::ERR_/.test(t)) return
   errors.push(t.slice(0, 160))
 })
-await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 1 })
+// 尺寸可覆盖：MINI_VW=320 MINI_VH=720 node test/e2e/minigame-touch.mjs
+// （320 是最窄的一档：七个迷你游戏的主操作都在这一个宽度里挤）
+const VW = Number(process.env.MINI_VW ?? 390)
+const VH = Number(process.env.MINI_VH ?? 844)
+await page.setViewport({ width: VW, height: VH, isMobile: true, hasTouch: true, deviceScaleFactor: 1 })
 await page.goto(BASE, { waitUntil: 'domcontentloaded', timeout: 60000 })
 await page.evaluate(() => { localStorage.clear(); sessionStorage.clear() })
 await page.reload({ waitUntil: 'domcontentloaded', timeout: 60000 })
