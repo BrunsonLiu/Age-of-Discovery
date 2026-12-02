@@ -2,7 +2,7 @@ import { useGameStore } from '@/store/useGameStore'
 import { Compass, Scroll, Trophy, AlertTriangle, Coins, X } from 'lucide-react'
 import type { NotificationKind } from '@/types'
 import { useEffect, useRef, useState } from 'react'
-import { useIsMobile } from '@/hooks/useIsMobile'
+import { useIsMobile, useShortViewport } from '@/hooks/useIsMobile'
 
 /** 四类语义各一个线性图标：发现 / 史事 / 成就 / 赚钱机会（warning 留给真坏消息） */
 const iconMap: Record<NotificationKind, typeof Compass> = {
@@ -59,6 +59,7 @@ export default function NotificationToast() {
   const [visible, setVisible] = useState<VisibleNotification[]>([])
   const visibleRef = useRef<VisibleNotification[]>([])
   const isMobile = useIsMobile()
+  const short = useShortViewport()
 
   useEffect(() => {
     visibleRef.current = visible
@@ -116,6 +117,11 @@ export default function NotificationToast() {
    * 不压标题/页签/关闭，只临时盖住底部那行按键提示。3.5 秒后自己退场。
    */
   const overPanel = activePanel != null
+  /*
+   * 手机横屏（844×390）两个数：通栏是 828px 宽（一句话的通知铺满 98% 屏），
+   * 而且正好压在「船上 / 2D 海图」那一行（y 56~94）。
+   * 所以窄屏也改成"定宽 352 + 居中"，横屏再下移到按钮行之下（top 104）。
+   */
 
   return (
     // pointer-events-none：通知是纯展示，**绝不能挡住玩家的点击**。
@@ -125,7 +131,7 @@ export default function NotificationToast() {
         overPanel
           ? 'bottom-20 left-1/2 -translate-x-1/2 w-[min(22rem,calc(100vw-2rem))]'
           : isMobile
-            ? 'top-[3.25rem] left-2 right-2 max-w-none'
+            ? `${short ? 'top-[6.5rem]' : 'top-[3.25rem]'} left-1/2 -translate-x-1/2 w-[min(22rem,calc(100vw-1rem))]`
             /* 固定 320 宽，不是 max-w：两条通知同时在场时，`max-w` 会让短标题那条
                缩成一小块，看起来像没对齐（实测"行情速报"比"发现新港口"窄一截）。 */
             : 'top-14 right-4 w-[320px]'

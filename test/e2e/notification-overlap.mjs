@@ -207,6 +207,10 @@ check(!!mobileToast, '390：面板打开时通知仍渲染')
 check(!!mobileToast?.inView, `390：通知整条在屏内（${JSON.stringify(mobileToast?.card)}）`)
 check(!!mobileToast && !mobileToast.msgClipped, `390：成就正文两行装得下、数字没被截（高 ${mobileToast?.msgLines} 行）`)
 check(!!mobileToast && !/truncate/.test(mobileToast.msgCls), '390：成就正文走两行而不是单行 truncate')
+/* 手机上的通知是定宽 352 居中，不是"左右各 8px 的通栏"：
+   844×390 实测通栏是 828px（一句话铺满 98% 屏）且压住「船上 / 2D 海图」那一行。 */
+check(!!mobileToast && mobileToast.card.r - mobileToast.card.l <= 360,
+  `390：通知是定宽条（${mobileToast ? mobileToast.card.r - mobileToast.card.l : '?'}px ≤ 360）`)
 
 await page.screenshot({ path: `${SHOTS}/notification-mobile.png` })
 
