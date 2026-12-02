@@ -432,6 +432,7 @@ export function AtlasView() {
           <SectionTitle right={gotLegends.has(routesNation.legend.id) ? '已应验' : '未应验'}>传说</SectionTitle>
           <div className={ATLAS_GRID}>
             <AtlasCell
+              testId={`atlas-legend-${routesNation.legend.id}`}
               label={routesNation.legend.name}
               heard
               sub={gotLegends.has(routesNation.legend.id)
@@ -574,6 +575,7 @@ export function AtlasView() {
         {RELICS.map(r => (
           <AtlasCell
             key={r.id}
+            testId={`atlas-relic-${r.id}`}
             label={r.name}
             /*
              * 不在此季的遗物：格子里写「此季不在」。

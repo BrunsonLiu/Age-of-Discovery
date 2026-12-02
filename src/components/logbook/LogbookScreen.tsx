@@ -4,7 +4,7 @@ import { useGameStore } from '@/store/useGameStore'
 import { atlasBadge } from '@/utils/atlasProgress'
 import { useModalFocus } from '@/hooks/useModalFocus'
 import { useMapStore, type LogTab } from '@/store/useMapStore'
-import { useShortViewport } from '@/hooks/useIsMobile'
+import { useShortViewport, useIsTouchPrimary } from '@/hooks/useIsMobile'
 import { ports } from '@/data/ports'
 import { achievements, ACHIEVEMENT_GROUPS } from '@/data/achievements'
 import { UI_ASSETS } from '@/data/uiAssets'
@@ -67,6 +67,7 @@ export default function LogbookScreen() {
    * 短视口把目录收紧（去英文行、缩内边距），五枚仍要全在首屏。
    */
   const shortViewport = useShortViewport()
+  const isTouch = useIsTouchPrimary()
 
   const counts: Record<LogTab, string> = useMemo(() => ({
     task: `${activeTasks.length} 在办`,
@@ -242,7 +243,10 @@ export default function LogbookScreen() {
         <span className="text-[12px] font-serif text-gold-600 truncate">
           每靠一次岸，这册子就多一页
         </span>
-        <span className="hidden md:flex items-center gap-3 text-[12px] font-serif text-gold-600 tabular-nums shrink-0">
+        {/* 【按"有没有键盘"判，不按宽度】原来是 `hidden md:flex`：844×390 的手机横屏
+            宽度过了 md，于是底栏写着「1–8 换面板 · Esc 回海图」—— 这台设备上
+            既没有 1–8 也没有 Esc（同甲板方向盘的坑）。 */}
+        <span className={`${isTouch ? 'hidden' : 'hidden md:flex'} items-center gap-3 text-[12px] font-serif text-gold-600 tabular-nums shrink-0`}>
           <span>1–8 换面板</span>
           <span className="text-gold-600">·</span>
           <span>Esc {backLabel}</span>
