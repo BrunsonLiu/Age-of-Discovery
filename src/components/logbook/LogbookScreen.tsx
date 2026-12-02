@@ -129,10 +129,13 @@ export default function LogbookScreen() {
       />
 
       {/* ── 顶部：标题与退出 ─────────────────────────────────── */}
-      <header className="relative shrink-0 flex items-end justify-between px-6 md:px-10 pt-5 pb-3 border-b border-gold-700/30">
+      {/* 横屏（<520 高）页头收一档：pt-5/pb-3 → pt-3/pb-2、英文行让出。
+          844×390 实测页头 60px，而这一屏总共只有 390 —— 同一页的侧栏页签
+          早就按短视口收掉了英文行，页头这条一直没收。 */}
+      <header className="relative shrink-0 flex items-end justify-between px-6 md:px-10 pt-5 pb-3 border-b border-gold-700/30 [@media(max-height:520px)]:pt-3 [@media(max-height:520px)]:pb-2">
         <div className="flex items-end gap-3">
           <h1 className="pirate-title text-2xl md:text-[28px] text-gold-300 leading-none">航海志</h1>
-          <span className="hidden md:block text-xs tracking-[0.32em] text-gold-600 font-serif mb-0.5">LOG OF THE VOYAGE</span>
+          <span className={`${shortViewport ? 'hidden' : 'hidden md:block'} text-xs tracking-[0.32em] text-gold-600 font-serif mb-0.5`}>LOG OF THE VOYAGE</span>
         </div>
         <div className="flex items-center gap-4">
           <span className="hidden sm:block text-xs font-serif text-gold-500">
