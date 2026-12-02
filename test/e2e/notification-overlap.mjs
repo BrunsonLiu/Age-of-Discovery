@@ -86,11 +86,27 @@ const toastState = await page.evaluate(() => {
   const overflow = [...container.children].find(c =>
     !c.querySelector('button[aria-label="关闭通知"]') && (c.textContent || '').includes('还有'))
   const style = getComputedStyle(container)
+  const rect = container.getBoundingClientRect()
+  // 容器自身的层级（往上找带 z-index 的那层）
+  let zEl = container, z = 0
+  while (zEl && zEl !== document.body) {
+    const zi = Number(getComputedStyle(zEl).zIndex)
+    if (Number.isFinite(zi) && zi > 0) { z = zi; break }
+    zEl = zEl.parentElement
+  }
+  const panel = document.querySelector('[data-testid="trade-panel"]')
+  const closeBtn2 = panel && [...panel.querySelectorAll('button')].find(b => /回海图/.test(b.textContent || ''))
+  const cr = closeBtn2 ? closeBtn2.getBoundingClientRect() : null
+  const overlapClose = !!cr && rect.left < cr.right && cr.left < rect.right && rect.top < cr.bottom && cr.top < rect.bottom
   return {
     cardCount: cards.length,
     overflowText: overflow ? (overflow.textContent || '').trim() : null,
     transform: style.transform,
     pointerEvents: style.pointerEvents,
+    z,
+    rect: { l: Math.round(rect.left), t: Math.round(rect.top), r: Math.round(rect.right), b: Math.round(rect.bottom) },
+    inView: rect.left >= 0 && rect.top >= 0 && rect.right <= innerWidth + 1 && rect.bottom <= innerHeight + 1,
+    overlapClose,
   }
 })
 check(!!toastState, '通知容器存在')
@@ -98,8 +114,14 @@ if (toastState) {
   check(toastState.cardCount <= 2, `同时可见通知不超过 2 条（实际 ${toastState.cardCount}）`)
   check(toastState.cardCount > 0, '买完有成就通知弹出')
   check(toastState.pointerEvents === 'none', `通知容器不拦截点击（pointer-events: ${toastState.pointerEvents}）`)
-  const shifted = toastState.transform !== 'none' && toastState.transform.includes('-')
-  check(shifted, `面板打开时通知已让位（transform: ${toastState.transform}）`)
+  /* 【口径 2026-12-02 反转】原来判"通知滑到面板左边"（transform 含 '-'）。
+     那是给右侧窄浮窗设计的；四块面板改成整屏后没有"左边"可去，而层级又低一档，
+     实测整条通知被面板盖住 —— 玩家交易解锁的成就一次也看不见。
+     现在判据换成：通知层级高于面板（Z.NOTIFICATION=68 > PANEL_FULL=66）、
+     整条在屏内、且不压面板的「回海图」。 */
+  check(toastState.z > 66, `面板打开时通知在面板之上（z=${toastState.z} > 66）`)
+  check(toastState.inView, `通知整条在屏内（${JSON.stringify(toastState.rect)}）`)
+  check(!toastState.overlapClose, '通知不压面板的「回海图」')
   console.log(`  通知状态：${toastState.cardCount} 条可见，溢出提示「${toastState.overflowText ?? '无'}」`)
 }
 
@@ -137,6 +159,56 @@ if (tabBefore) {
 }
 
 await page.screenshot({ path: `${SHOTS}/notification-overlap.png` })
+
+// ---- ④ 手机 390：通知落在面板下沿上方，且成就正文不许把数字截掉 ----
+/*
+ * 320 实测里最刺眼的一条：「第一次完成一笔跨港贸易，赚到 120 金」被单行 truncate
+ * 截成「赚到 12…」—— 12 和 120 是两个数。成就正文现在允许两行，这里守两件事：
+ *   ① 正文两行装得下（scrollHeight ≤ clientHeight，没有被 line-clamp 吃掉）
+ *   ② 通知整条在屏内、且不压面板底部的键盘提示
+ */
+await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 1 })
+await page.goto(BASE, { waitUntil: 'networkidle2', timeout: 60000 })
+await page.evaluate(() => { localStorage.clear(); sessionStorage.clear() })
+await page.reload({ waitUntil: 'networkidle2', timeout: 60000 })
+await page.waitForFunction(() => !!(window.__gameStore && window.__mapStore), { timeout: 30000 })
+await page.evaluate(() => {
+  const s = window.__gameStore.getState()
+  window.__gameStore.setState({
+    gamePhase: 'playing', tutorialStep: -1, showHelp: false, activePanel: null,
+    fleet: { ...s.fleet, gold: 500, currentPortId: 1, isSailing: false },
+  })
+})
+await page.addStyleTag({ content: '[role="dialog"][aria-label$="的致辞"]{display:none!important}' })
+await sleep(700)
+await page.evaluate(() => window.__gameStore.getState().setActivePanel('trade'))
+await sleep(800)
+await page.evaluate(() => window.__gameStore.getState().addNotification({
+  id: 'e2e-mobile-achievement', type: 'achievement', title: '初露锋芒', message: '第一次完成一笔跨港贸易，赚到 120 金',
+}))
+await sleep(700)
+const mobileToast = await page.evaluate(() => {
+  const close = document.querySelector('button[aria-label="关闭通知"]')
+  if (!close) return null
+  const card = close.parentElement
+  // 正文是那张卡里唯一的 text-xs；标题是 text-[15px] 且带 truncate —— 别选错
+  const msg = [...card.querySelectorAll('div')].find(d => typeof d.className === 'string' && /text-xs/.test(d.className))
+  const cr = card.getBoundingClientRect()
+  const mr = msg?.getBoundingClientRect()
+  return {
+    card: { l: Math.round(cr.left), t: Math.round(cr.top), r: Math.round(cr.right), b: Math.round(cr.bottom) },
+    inView: cr.left >= 0 && cr.top >= 0 && cr.right <= innerWidth + 1 && cr.bottom <= innerHeight + 1,
+    msgCls: msg?.className || '',
+    msgLines: mr ? Math.round(mr.height / 18) : 0,
+    msgClipped: msg ? msg.scrollHeight > msg.clientHeight + 1 : false,
+  }
+})
+check(!!mobileToast, '390：面板打开时通知仍渲染')
+check(!!mobileToast?.inView, `390：通知整条在屏内（${JSON.stringify(mobileToast?.card)}）`)
+check(!!mobileToast && !mobileToast.msgClipped, `390：成就正文两行装得下、数字没被截（高 ${mobileToast?.msgLines} 行）`)
+check(!!mobileToast && !/truncate/.test(mobileToast.msgCls), '390：成就正文走两行而不是单行 truncate')
+
+await page.screenshot({ path: `${SHOTS}/notification-mobile.png` })
 
 console.log(`\n结果：${pass} 通过 / ${fail} 失败`)
 if (errors.length) {

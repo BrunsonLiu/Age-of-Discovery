@@ -106,28 +106,30 @@ export default function NotificationToast() {
 
   const shown = visible.slice(0, MAX_VISIBLE)
   const overflow = visible.length - shown.length
-  // 右侧面板（贸易/港口/船厂）就在通知所在的这一块。面板打开时把整叠通知
-  // 滑到面板左边去——成就提示挪个位置照样看得见，但不会压在玩家正要操作的东西上。
-  //
-  // 移动端不做这个位移：面板是底部抽屉，通知在顶部，本来就不打架；
-  // 而横移会把通知推出屏幕。
-  const shifted = activePanel != null && !isMobile
+  /**
+   * 面板开着时，通知改停面板底部中央。
+   *
+   * 【为什么不是原来那套"滑到面板左边"】那是给右侧 320~416px 窄浮窗设计的；
+   * 2026-11-17 起四块面板都是**整屏**（Z.PANEL_FULL=66），横移没有"左边"可去，
+   * 而且层级本来就低一档 —— 实测整条通知被面板盖住，交易解锁的成就一次也看不见。
+   * 现在：层级提到 68（见 MainMap 的 Z.NOTIFICATION），位置挪到面板下沿上方，
+   * 不压标题/页签/关闭，只临时盖住底部那行按键提示。3.5 秒后自己退场。
+   */
+  const overPanel = activePanel != null
 
   return (
     // pointer-events-none：通知是纯展示，**绝不能挡住玩家的点击**。
     // 视觉上它可能压在右侧面板上，但下面的按钮照样能点。
     <div
       className={`absolute flex flex-col gap-2 pointer-events-none ${
-        isMobile
-          ? 'top-[3.25rem] left-2 right-2 max-w-none'
-          /* 固定 320 宽，不是 max-w：两条通知同时在场时，`max-w` 会让短标题那条
-             缩成一小块，看起来像没对齐（实测"行情速报"比"发现新港口"窄一截）。 */
-          : 'top-14 right-4 w-[320px]'
+        overPanel
+          ? 'bottom-20 left-1/2 -translate-x-1/2 w-[min(22rem,calc(100vw-2rem))]'
+          : isMobile
+            ? 'top-[3.25rem] left-2 right-2 max-w-none'
+            /* 固定 320 宽，不是 max-w：两条通知同时在场时，`max-w` 会让短标题那条
+               缩成一小块，看起来像没对齐（实测"行情速报"比"发现新港口"窄一截）。 */
+            : 'top-14 right-4 w-[320px]'
       }`}
-      style={{
-        transform: shifted ? 'translateX(calc(-100% - 1rem))' : 'translateX(0)',
-        transition: 'transform 300ms cubic-bezier(0.4, 0, 0.2, 1)',
-      }}
     >      {shown.map(n => {
         const Icon = iconMap[n.type]
         return (
@@ -145,8 +147,12 @@ export default function NotificationToast() {
             </div>
             <div className="flex-1 min-w-0">
               <div className="text-gold-100 font-serif text-[15px] tracking-wide truncate">{n.title}</div>
-              {/* 历史节点的正文是重点，允许两行；其余通知保持单行紧凑 */}
-              <div className={`text-gold-400 text-xs mt-0.5 ${n.type === 'history' ? 'line-clamp-2' : 'truncate'}`}>
+              {/*
+                历史节点与**成就**的正文允许两行，其余保持单行紧凑。
+                【为什么成就也要两行】成就正文里带数字（「赚到 120 金」「击退 2 次海盗」），
+                单行 truncate 在 320 宽上实测截成「赚到 12…」—— 数字被切一半比不显示更糟。
+              */}
+              <div className={`text-gold-400 text-xs mt-0.5 ${n.type === 'history' || n.type === 'achievement' ? 'line-clamp-2' : 'truncate'}`}>
                 {n.message}
               </div>
             </div>
