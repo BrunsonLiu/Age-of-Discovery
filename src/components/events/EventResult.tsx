@@ -24,6 +24,11 @@ interface EventResultProps {
    */
   traitNote?: string | null
   onContinue: () => void
+  /**
+   * 「继续」已被 EventCard 钉到视口底部（结果比屏幕高时）。
+   * 为 true 时这里不渲染卡内那一枚，避免两个「继续」。
+   */
+  pinned?: boolean
 }
 
 /*
@@ -47,7 +52,7 @@ const RESOURCE_ICON: Record<ResourceKey, React.ReactNode> = {
   fame: <Star size={13} />,
 }
 
-export default function EventResult({ outcome, performance, traitNote, onContinue }: EventResultProps) {
+export default function EventResult({ outcome, performance, traitNote, onContinue, pinned = false }: EventResultProps) {
   const grade = performance != null ? miniGameGrade(performance) : null
   const changes = outcomeChanges(outcome)
   /*
@@ -267,7 +272,7 @@ export default function EventResult({ outcome, performance, traitNote, onContinu
       {/* 横屏（<520 高）：这一行改由事件卡外层的固定条渲染（见 EventCard 的
           result 底栏）。卡片自带 transform 动画与 overflow-hidden，里面写 fixed
           会被当成相对卡片定位、还可能被裁 —— 必须放到 dialog 那一层。 */}
-      <div className="text-center pt-2 [@media(max-height:520px)]:hidden">
+      <div className={`text-center pt-2 ${pinned ? 'hidden' : ''}`}>
         <ActionButton onClick={onContinue} className="px-8">
           继续
         </ActionButton>

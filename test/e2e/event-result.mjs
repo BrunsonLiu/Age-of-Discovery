@@ -149,6 +149,47 @@ const tail = await page.evaluate(() => {
 check(tail.lastBottom != null && tail.lastBottom <= tail.barTop,
   `844×390：滚到底后最后一段正文不被固定条盖住（${tail.lastBottom} ≤ ${tail.barTop}）`)
 
+/* ── 390×844：长结果（描述 + 历史注 + 船员死亡 + 声望 + 派系）也要有出口 ── */
+/*
+ * 实测：这条结果把「继续」推到 882，而屏高 844 —— 竖屏同样会掉出去。
+ * 现在按"卡片装不下"判定钉底（不是按高度断点），这里守竖屏这一档。
+ */
+await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 1 })
+await page.goto(BASE, { waitUntil: 'networkidle2', timeout: 90000 })
+await page.evaluate(() => { localStorage.clear(); sessionStorage.clear() })
+await page.reload({ waitUntil: 'networkidle2', timeout: 90000 })
+await until(() => !!(window.__gameStore && window.__mapStore))
+await page.addStyleTag({ content: '[aria-label$="的致辞"]{display:none!important}' })
+await page.evaluate(() => {
+  const s = window.__gameStore.getState()
+  window.__gameStore.setState({ gamePhase: 'event', tutorialStep: -1, showHelp: false, activePanel: null,
+    fleet: { ...s.fleet, gold: 500, currentPortId: 1, food: 60, water: 60, morale: 60, durabilityCarry: 90 } })
+  window.__gameStore.getState().setCurrentEvent({
+    id: 9931, type: 'pirate', sceneKey: 'storm', title: '北海巨妖', description: '海面隆起一座小山，触手缠住船舷。',
+    choices: [{
+      text: '火炮齐射', outcomes: [{
+        probability: 1, goldChange: 320, foodChange: -12, waterChange: -8, moraleChange: -9,
+        durabilityChange: -45, crewChange: -6, fameChange: 12, factionChange: { crown: 2 }, notoriety: { bold: 1 },
+        description: '断腕的巨妖彻底狂怒，桅杆断裂、舷墙粉碎——整艘船像被巨人揉过一遍。你们砍断最后一根触手时，甲板上已经躺了三个人。',
+        historicalNote: '北欧传说中的“克拉肯”很可能源自大王乌贼。19 世纪的丹麦生物学家斯滕斯特鲁普首次用科学方法研究了这种巨兽。',
+        crewEvent: { member: 'armand', dies: true },
+      }],
+    }],
+  })
+})
+await until(() => [...document.querySelectorAll('button')].some(x => /火炮齐射/.test(x.textContent || '')))
+await page.evaluate(() => [...document.querySelectorAll('button')].find(x => /火炮齐射/.test(x.textContent || ''))?.click())
+check(await until(() => !!document.querySelector('[data-testid="event-result-continue"]')), '390×844：长结果也钉出「继续」条')
+const portrait = await page.evaluate(() => {
+  const b = document.querySelector('[data-testid="event-result-continue"]')
+  if (!b) return null
+  const r = b.getBoundingClientRect()
+  const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
+  return { inView: r.top >= 0 && r.bottom <= innerHeight + 1, top: Math.round(r.top), bottom: Math.round(r.bottom), hitsSelf: !!hit && (hit === b || b.contains(hit)) }
+})
+check(!!portrait?.inView, `390×844：「继续」在屏内（${portrait?.top}~${portrait?.bottom}）`)
+check(!!portrait?.hitsSelf, '390×844：「继续」真的能点到')
+
 check(errors.length === 0, `无页面错误${errors.length ? `（${errors.slice(0, 2).join(' | ')}）` : ''}`)
 console.log(`\n事件结算屏 e2e：${pass} 通过 / ${fail} 失败`)
 await browser.close()

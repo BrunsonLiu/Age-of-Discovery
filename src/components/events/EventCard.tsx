@@ -153,6 +153,34 @@ export default function EventCard() {
     return choices.map(c => summarizeChoice(c, ctx, fleet, GAME_BALANCE.MORALE_MAX))
   }, [choices, currentEvent, stance, fleet, officers, crewRoster])
 
+  /**
+   * 结果页的「继续」是否钉到视口底部。
+   *
+   * 【为什么不能只看"横屏"】最初只在 <520 高时钉，实测**竖屏也会掉出去**：
+   * 390×844 的一条长结果（长描述 + 历史注 + 船员死亡 + 声望 + 派系）把按钮推到 882。
+   * 判定改成量 overflow：卡片装不下才钉。
+   *
+   * 【为什么要滞回】钉住时卡内那枚按钮会隐藏（少 44px），"溢出量"随之变小：
+   * 同一个阈值会来回翻。两个门限：没钉时 >8 就钉（按钮只要有一点被切就钉），
+   * 已钉时只有溢出 < −50（装得下还多 50px）才松开 —— 松开后加回 44px 的按钮
+   * 仍 < 0，不会再次越线。
+   */
+  const [resultPinned, setResultPinned] = useState(false)
+  useEffect(() => {
+    if (!outcome) { setResultPinned(false); return }
+    const el = cardRef.current
+    if (!el) return
+    const measure = () => {
+      const over = el.scrollHeight - el.clientHeight
+      setResultPinned(prev => (prev ? over > -50 : over > 8))
+    }
+    measure()
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
+    if (el.firstElementChild) ro?.observe(el.firstElementChild)
+    window.addEventListener('resize', measure)
+    return () => { ro?.disconnect(); window.removeEventListener('resize', measure) }
+  }, [outcome, currentEvent?.id, cardRef])
+
   if (!currentEvent) return null
 
   const handleSelectChoice = (index: number) => {
@@ -295,8 +323,10 @@ export default function EventCard() {
         role="dialog"
         aria-modal="true"
         aria-label={`事件：${currentEvent.title}`}
-        className={`fixed inset-0 flex items-start justify-center ${scrim} ${blur} animate-fade-in-scale p-3 md:p-4 [@media(max-height:520px)]:pb-28 overflow-y-auto outline-none`}
-        style={{ zIndex: 80 }}
+        className={`fixed inset-0 flex items-start justify-center ${scrim} ${blur} animate-fade-in-scale p-3 md:p-4 overflow-y-auto outline-none`}
+        /* 底部留出固定条的高度：**不能用 Tailwind 的 pb-28** —— `md:p-4` 是媒体查询变体，
+           在样式表里排在 base 工具后面，844 宽会把 pb 覆盖回 16px（实测 padding-bottom 16）。 */
+        style={{ zIndex: 80, paddingBottom: resultPinned ? 112 : undefined }}
       >
         {/* my-auto：内容比视口高时从顶部开始排（flex 居中会把超出部分裁到屏幕外，
             玩家就看不到事件标题了） */}
@@ -477,7 +507,7 @@ export default function EventCard() {
                 </div>
               </>
             ) : (
-              <EventResult outcome={outcome} performance={performance} traitNote={traitNote} onContinue={handleContinue} />
+              <EventResult outcome={outcome} performance={performance} traitNote={traitNote} onContinue={handleContinue} pinned={resultPinned} />
             )}
           </div>
         </div>
@@ -507,8 +537,8 @@ export default function EventCard() {
         里面写 fixed 会被当成相对卡片定位、还可能被裁）；只在 <520 高时出现，
         同时 EventResult 里那一行按同一断点隐藏，避免两个「继续」。
       */}
-      {outcome && (
-        <div className="hidden [@media(max-height:520px)]:block fixed inset-x-0 bottom-0 z-[85] px-4 pb-4 pt-8
+      {outcome && resultPinned && (
+        <div className="fixed inset-x-0 bottom-0 z-[85] px-4 pb-4 pt-8
           bg-gradient-to-t from-black/85 via-black/55 to-transparent pointer-events-none">
           <button
             type="button"
