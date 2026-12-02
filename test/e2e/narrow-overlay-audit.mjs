@@ -220,6 +220,28 @@ for (const vp of [
   await page.waitForSelector('[role="dialog"][aria-label^="事件："]', { visible: true, timeout: 10000 })
   await audit('事件卡', `narrow-${vp.name}-event.png`)
 
+  /*
+   * 横屏事件卡：整幅插图 + 缎带会把正文和选项全推到折叠线下（实测卡片 636 高、
+   * 390 屏一屏只看到插图和标题）。短视口把插图压成 400/74 横幅、缎带缩到 13rem，
+   * 正文必须进首屏——这条守的就是"决策信息不能被插画挤出去"。
+   */
+  if (vp.height < 520) {
+    const card = await page.evaluate(() => {
+      const root = document.querySelector('[role="dialog"][aria-label^="事件："]')
+      const scene = root.querySelector('div[style*="aspect-ratio"]')
+      const desc = [...root.querySelectorAll('p')].find(p => (p.textContent || '').trim().length > 18)
+      return {
+        sceneH: scene ? Math.round(scene.getBoundingClientRect().height) : null,
+        descBottom: desc ? Math.round(desc.getBoundingClientRect().bottom) : null,
+        vh: innerHeight,
+      }
+    })
+    check(card.sceneH != null && card.sceneH <= 110,
+      `横屏事件插图压成横幅（${card.sceneH}px ≤ 110px）`)
+    check(card.descBottom != null && card.descBottom <= card.vh,
+      `横屏事件正文在首屏内（${card.descBottom} ≤ ${card.vh}）`)
+  }
+
   const choiceText = await page.evaluate(() => window.__probeCannonChoice)
   await clickChoice(choiceText)
   await page.waitForSelector('[data-testid="minigame-panel"]', { visible: true, timeout: 10000 })

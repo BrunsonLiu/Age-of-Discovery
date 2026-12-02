@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from 'react'
 import { Eye } from 'lucide-react'
 import { useGameStore } from '@/store/useGameStore'
 import { useModalFocus } from '@/hooks/useModalFocus'
+import { useShortViewport } from '@/hooks/useIsMobile'
 import { selectOutcome } from '@/utils/eventEngine'
 import { EVENT_TYPE_NAMES, renderEventIcon } from '@/utils/eventTypeStyles'
 import { onUiCommand } from '@/utils/uiBus'
@@ -22,6 +23,12 @@ import type { EventOutcome, MiniGameId } from '@/types'
 export default function EventCard() {
   /* 模态焦点：事件卡盖住整屏，键盘焦点必须跟进来（见 hooks/useModalFocus） */
   const cardRef = useModalFocus<HTMLDivElement>()
+  /*
+   * 844×390 实测：整幅插图（400/140）+ 缎带标题就占掉 330px，
+   * 正文与三个选项全在折叠线下，卡片看起来像"被裁了一半"。
+   * 短视口把插图压成 400/74 的横幅——画还在，但决策能进首屏。
+   */
+  const shortViewport = useShortViewport()
   const currentEvent = useGameStore(s => s.currentEvent)
   const fleet = useGameStore(s => s.fleet)
   const stance = useGameStore(s => s.stance)
@@ -48,6 +55,27 @@ export default function EventCard() {
   const [traitNote, setTraitNote] = useState<string | null>(null)
   /** 本次操作的表现分（0..1），用于结算提示 */
   const [performance, setPerformance] = useState<number | null>(null)
+  /*
+   * 【横屏事件卡必须告诉玩家"下面还有"】
+   * 844×390 实测卡片 636 高、三条选项的最后一条底边在 610 —— 折叠线下，
+   * 而卡片自带金色边框，被视口切断的样子读作"界面坏了"。
+   * 这条只做一件事：滚不到底时，在视口下缘盖一道渐隐。
+   */
+  const [moreBelow, setMoreBelow] = useState(false)
+  useEffect(() => {
+    const el = cardRef.current
+    if (!el) return
+    const update = () => setMoreBelow(el.scrollHeight - el.scrollTop - el.clientHeight > 24)
+    update()
+    el.addEventListener('scroll', update, { passive: true })
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update)
+    ro?.observe(el)
+    if (el.firstElementChild) ro?.observe(el.firstElementChild)
+    return () => {
+      el.removeEventListener('scroll', update)
+      ro?.disconnect()
+    }
+  }, [currentEvent, outcome, cardRef])
 
   /**
    * 遮罩浓度：2D 用 70%，3D 用 45%。
@@ -268,7 +296,7 @@ export default function EventCard() {
           }}
         >
           {/* 场景插图：事件被"看见"，而不只是被读到 */}
-          <EventScene sceneKey={currentEvent.sceneKey} compact={!!outcome} />
+          <EventScene sceneKey={currentEvent.sceneKey} compact={!!outcome || shortViewport} />
 
           {/* 边框中央装饰（船徽/贝壳）：从原画框切出后独立叠加，
               绝对定位在边框上，不占据内容空间，因此不会压住选项文字。
@@ -347,7 +375,9 @@ export default function EventCard() {
                 <h2 className="pirate-title text-2xl text-center">{currentEvent.title}</h2>
               ) : (
                 /* 横幅缎带（F4）托标题：绸带上是深棕墨字，像通缉令/号外 */
-                <div className="relative w-[19rem] max-w-full">
+                /* 横屏（844×390）把缎带缩到 13rem：131px 高的绸带在这一屏太贵，
+                   缩一档能多露出一个选项，仪式感仍在。 */
+                <div className={shortViewport ? 'relative w-[13rem] max-w-full' : 'relative w-[19rem] max-w-full'}>
                   <img
                     src={UI_ASSETS.banner}
                     alt=""
@@ -356,7 +386,11 @@ export default function EventCard() {
                     onError={() => setBannerFailed(true)}
                   />
                   <h2
-                    className="pirate-title absolute inset-0 flex items-center justify-center text-center px-12 text-[20px] leading-tight tracking-[0.06em]"
+                    /* 缎带缩到 13rem 后 px-12 只剩 ~112px，20px 的六字标题会折成两行
+                       （实测「风暴前的寂 / 静」）——横屏同步收字号与内边距。 */
+                    className={`pirate-title absolute inset-0 flex items-center justify-center text-center leading-tight tracking-[0.06em] ${
+                      shortViewport ? 'px-6 text-[16px]' : 'px-12 text-[20px]'
+                    }`}
                     style={{
                       /*
                        * 墨字 + 纸色描边（与地图港口名同一套做法）。
@@ -413,6 +447,13 @@ export default function EventCard() {
             )}
           </div>
         </div>
+        {/* 折叠线提示：只盖视口下缘，不接点击（滚动、点选项都不受影响） */}
+        {moreBelow && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none fixed inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/85 via-black/40 to-transparent"
+          />
+        )}
       </div>
 
       {/* 小游戏覆盖层：选中有 miniGame 的选项后弹出，玩完才结算 */}

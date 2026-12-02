@@ -5,6 +5,7 @@ import { useMapStore } from '@/store/useMapStore'
 import { ports, portGoods, localSpecialties, localDemands, localDemandDetail, demandBarPct } from '@/data/ports'
 import { goods } from '@/data/goods'
 import FullScreenPanel from '@/components/ui/FullScreenPanel'
+import { useShortViewport } from '@/hooks/useIsMobile'
 import { DOCK_TABS } from '@/components/ui/dockTabs'
 import DockEmpty from '@/components/ui/DockEmpty'
 import { useFxStore as useFx } from '@/store/useFxStore'
@@ -27,6 +28,7 @@ function BuyRow({ portId, pg, fleet, usedCapacity, totalCapacity, onBuy, recomme
   onBuy: (goodId: number, qty: number) => void
   recommended?: boolean
 }) {
+  const shortViewport = useShortViewport()
   const buyPrice = useGameStore(s => selectBuyPrice(s, portId, pg.goodId))
   const tone = useGameStore(s => selectPriceTone(s, portId, pg.goodId))
   const stock = useGameStore(s => s.marketStock[`${portId}:${pg.goodId}`] ?? pg.stock)
@@ -57,7 +59,8 @@ function BuyRow({ portId, pg, fleet, usedCapacity, totalCapacity, onBuy, recomme
    */
   return (
     <div
-      className={`relative grid items-center gap-x-2 gap-y-1 px-3 py-2.5 border-t border-gold-700/25 even:bg-white/[0.014]
+      className={`relative grid items-center gap-x-2 gap-y-1 px-3 border-t border-gold-700/25 even:bg-white/[0.014]
+        ${shortViewport ? 'py-2' : 'py-2.5'}
         grid-cols-[minmax(0,1fr)_4rem_7.5rem]
         sm:grid-cols-[minmax(0,1fr)_4.5rem_6rem_9.5rem]
         transition-colors ${recommended ? 'bg-gold-700/12' : 'hover:bg-gold-700/8'}`}
@@ -170,6 +173,7 @@ function SellRow({ portId, item, onSell }: {
   item: { goodId: number; quantity: number }
   onSell: (goodId: number, qty: number) => void
 }) {
+  const shortViewport = useShortViewport()
   const sellPrice = useGameStore(s => selectSellPrice(s, portId, item.goodId))
   const good = goods.find(g => g.id === item.goodId)
   const tradedHere = portGoods.some(p => p.portId === portId && p.goodId === item.goodId)
@@ -177,10 +181,11 @@ function SellRow({ portId, item, onSell }: {
 
   return (
     <div
-      className="relative grid items-center gap-x-2 gap-y-1 px-3 py-2.5 border-t border-gold-700/25 even:bg-white/[0.014]
+      className={`relative grid items-center gap-x-2 gap-y-1 px-3 border-t border-gold-700/25 even:bg-white/[0.014]
+        ${shortViewport ? 'py-2' : 'py-2.5'}
         grid-cols-[minmax(0,1fr)_4rem_7.5rem]
         sm:grid-cols-[minmax(0,1fr)_4.5rem_6rem_9.5rem]
-        transition-colors hover:bg-gold-700/8"
+        transition-colors hover:bg-gold-700/8`}
       data-testid="trade-sell-row"
       data-good-id={item.goodId}
     >
@@ -237,6 +242,11 @@ function SellRow({ portId, item, onSell }: {
 }
 
 export default function TradePanel() {
+  /*
+   * 844×390：正文只有 ~290px，三格数据条（76）+ 行情（30）+ 页签（40）+ 表头（36）
+   * 把首行货压到 y=299 —— 一屏只看得到一件货。短视口把仪表条与行距各收一档。
+   */
+  const shortViewport = useShortViewport()
   const fleet = useGameStore(s => s.fleet)
   const buyGood = useGameStore(s => s.buyGood)
   const sellGood = useGameStore(s => s.sellGood)
@@ -379,19 +389,19 @@ export default function TradePanel() {
         */}
         <div className="grid grid-cols-3 rounded-sm border border-gold-700/25 bg-black/25 overflow-hidden
           divide-x divide-gold-700/25">
-          <div className="px-3 md:px-4 py-2.5 min-w-0">
+          <div className={`px-3 md:px-4 min-w-0 ${shortViewport ? 'py-1.5' : 'py-2.5'}`}>
             <div className="text-[12px] tracking-[0.1em] text-gold-600 font-serif">金币</div>
             <div className="flex items-baseline gap-1.5 mt-0.5" data-testid="trade-gold">
-              <span className="text-gold-200 text-[18px] md:text-[21px] font-serif tabular-nums leading-none">
+              <span className={`text-gold-200 font-serif tabular-nums leading-none ${shortViewport ? 'text-[17px]' : 'text-[18px] md:text-[21px]'}`}>
                 {fleet.gold}
               </span>
               <span className="text-gold-500 text-[13px] font-serif">金</span>
             </div>
           </div>
-          <div className="px-3 md:px-4 py-2.5 min-w-0">
+          <div className={`px-3 md:px-4 min-w-0 ${shortViewport ? 'py-1.5' : 'py-2.5'}`}>
             <div className="text-[12px] tracking-[0.1em] text-gold-600 font-serif">货舱</div>
             <div className="flex items-baseline gap-1 mt-0.5">
-              <span className="text-gold-200 text-[18px] md:text-[21px] font-serif tabular-nums leading-none">
+              <span className={`text-gold-200 font-serif tabular-nums leading-none ${shortViewport ? 'text-[17px]' : 'text-[18px] md:text-[21px]'}`}>
                 {usedCapacity}
               </span>
               <span className="text-gold-500 text-[13px] font-serif tabular-nums">/ {totalCapacity}</span>
@@ -399,7 +409,7 @@ export default function TradePanel() {
           </div>
           {/* 第三格是"建议"，不是"我的状态" —— 给一层极淡的金底把它分出来，
               否则三格同格式，玩家会以为 445 金也是自己身上的某个数 */}
-          <div className={`px-3 md:px-4 py-2.5 min-w-0 ${tab === 'buy' && deal ? 'bg-gold-700/10' : ''}`}>
+          <div className={`px-3 md:px-4 min-w-0 ${shortViewport ? 'py-1.5' : 'py-2.5'} ${tab === 'buy' && deal ? 'bg-gold-700/10' : ''}`}>
             {/*
               【标签要跟着**数值**走，不是跟着页签走】
               原来写 `tab === 'buy' ? '掮客这一单' : '船舱货值'`，可下面是
@@ -416,7 +426,7 @@ export default function TradePanel() {
             </div>
             <div className="mt-0.5 truncate">
               {tab === 'buy' && deal ? (
-                <span className="text-gold-200 text-[18px] md:text-[21px] font-serif tabular-nums leading-none">
+                <span className={`text-gold-200 font-serif tabular-nums leading-none ${shortViewport ? 'text-[17px]' : 'text-[18px] md:text-[21px]'}`}>
                   {deal.totalProfit}
                   <span className="text-gold-500 text-[12px] ml-1">
                     金
