@@ -17149,6 +17149,16 @@ console.log('== 帧率撑不住时，画质预设是最后一道闸 ==')
     '① 没有取向数据时显示全部（老存档不能看到一个没有选项的事件卡）')
   const card = readFileSync(join(process.cwd(), 'src', 'components', 'events', 'EventCard.tsx'), 'utf8')
   assert(/visibleChoices\(currentEvent\?\.choices/.test(card), '② 事件卡用过滤后的列表')
+  /*
+   * ⑤ 被门槛挡掉的选项**不能整条消失得像内容缺失**：卡上要报"另有 N 条路、要什么"。
+   * 轴名必须取 NOTORIETY_LABELS（与选项徽章同一份表），否则同一件事两个叫法。
+   * 同时守"这个文件只导出一个入口"——之前 `axisGap` 导出了却从没被调用，
+   * 一句"给'再走一步'提示用"的注释在那里挂了很久，提示始终没接上。
+   */
+  assert(/event-gated-hint/.test(card), '⑤ 事件卡报出被隐藏的选项（另有 N 条路）')
+  assert(/NOTORIETY_LABELS/.test(card), '⑤ 轴名与徽章同源（NOTORIETY_LABELS）')
+  assert((utils.match(/export function/g) ?? []).length === 1,
+    '⑤ visibleChoices 是这个文件唯一的出口（不再留无人调用的辅助函数）')
   assert(!/currentEvent\.choices\.map/.test(card) && !/currentEvent\.choices\[index\]/.test(card),
     '② 渲染与点击取值都走同一个列表（否则"屏上少一个、按 index 却取到它"）')
   const ev = readFileSync(join(process.cwd(), 'src', 'data', 'events.ts'), 'utf8')

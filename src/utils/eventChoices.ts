@@ -27,13 +27,3 @@ export function visibleChoices(
     return (notoriety[need.axis] ?? 0) >= need.min
   })
 }
-
-/** 某个取向离某个阈值还差多少（给"再走一步就多一个选项"这类提示用；不满足返回 0） */
-export function axisGap(
-  axis: NotorietyAxis,
-  min: number,
-  notoriety: Partial<Record<NotorietyAxis, number>> | undefined,
-): number {
-  const v = notoriety?.[axis] ?? 0
-  return v >= min ? 0 : min - v
-}
