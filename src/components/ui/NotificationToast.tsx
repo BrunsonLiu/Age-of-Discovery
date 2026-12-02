@@ -105,8 +105,6 @@ export default function NotificationToast() {
 
   if (visible.length === 0) return null
 
-  const shown = visible.slice(0, MAX_VISIBLE)
-  const overflow = visible.length - shown.length
   /**
    * 面板开着时，通知改停面板底部中央。
    *
@@ -117,6 +115,19 @@ export default function NotificationToast() {
    * 不压标题/页签/关闭，只临时盖住底部那行按键提示。3.5 秒后自己退场。
    */
   const overPanel = activePanel != null
+  /**
+   * 【面板开着 + 短视口：通知贴底，只盖脚注】
+   * 844×390 实测：面板正文只有 285px，通知停在 bottom-20（244~310）时正好压在
+   * 货物表头与掮客那一行上（「掮客：蔗糖 ×40 → 圣胡安 · 1480 金」）——
+   * 玩家刚成交、通知弹出，盖住的正是他下一步要看的数。
+   * 短视口改成贴到最下沿（只盖脚注那 40px 静态说明），并且**只显示一条**、
+   * 正文压成单行、内边距收到 1.5：高度 48px，不再压买入行（该行底 339）。
+   */
+  const compactOverPanel = overPanel && short
+
+  const maxVisible = compactOverPanel ? 1 : MAX_VISIBLE
+  const shown = visible.slice(0, maxVisible)
+  const overflow = visible.length - shown.length
   /*
    * 手机横屏（844×390）两个数：通栏是 828px 宽（一句话的通知铺满 98% 屏），
    * 而且正好压在「船上 / 2D 海图」那一行（y 56~94）。
@@ -128,8 +139,10 @@ export default function NotificationToast() {
     // 视觉上它可能压在右侧面板上，但下面的按钮照样能点。
     <div
       className={`absolute flex flex-col gap-2 pointer-events-none ${
-        overPanel
-          ? 'bottom-20 left-1/2 -translate-x-1/2 w-[min(22rem,calc(100vw-2rem))]'
+        compactOverPanel
+          ? 'bottom-0 left-1/2 -translate-x-1/2 w-[min(26rem,calc(100vw-1rem))] pb-0.5'
+          : overPanel
+            ? 'bottom-20 left-1/2 -translate-x-1/2 w-[min(22rem,calc(100vw-2rem))]'
           : isMobile
             ? `${short ? 'top-[6.5rem]' : 'top-[3.25rem]'} left-1/2 -translate-x-1/2 w-[min(22rem,calc(100vw-1rem))]`
             /* 固定 320 宽，不是 max-w：两条通知同时在场时，`max-w` 会让短标题那条
@@ -144,11 +157,11 @@ export default function NotificationToast() {
             className={`
               ${colorMap[n.type]}
               ${n.removing ? 'animate-slide-out-right' : 'animate-slide-in-right'}
-              border rounded-lg p-3 backdrop-blur-sm shadow-xl
-              flex items-start gap-3
+              border rounded-lg ${compactOverPanel ? 'px-2.5 py-1' : 'p-3'} backdrop-blur-sm shadow-xl
+              flex items-center gap-2.5
             `}
           >
-            <div className={`${iconColorMap[n.type]} mt-0.5 shrink-0`}>
+            <div className={`${iconColorMap[n.type]} shrink-0`}>
               <Icon size={18} />
             </div>
             <div className="flex-1 min-w-0">
@@ -158,7 +171,9 @@ export default function NotificationToast() {
                 【为什么成就也要两行】成就正文里带数字（「赚到 120 金」「击退 2 次海盗」），
                 单行 truncate 在 320 宽上实测截成「赚到 12…」—— 数字被切一半比不显示更糟。
               */}
-              <div className={`text-gold-400 text-xs mt-0.5 ${n.type === 'history' || n.type === 'achievement' ? 'line-clamp-2' : 'truncate'}`}>
+              <div className={`text-gold-400 text-xs ${compactOverPanel ? 'mt-0' : 'mt-0.5'} ${
+                compactOverPanel ? 'truncate' : n.type === 'history' || n.type === 'achievement' ? 'line-clamp-2' : 'truncate'
+              }`}>
                 {n.message}
               </div>
             </div>
@@ -172,7 +187,10 @@ export default function NotificationToast() {
           </div>
         )
       })}
-      {overflow > 0 && (
+      {/* 【贴底那一档不摆「还有 N 条」】那枚小签会把整叠通知顶高 28px，
+          一顶就压回买入行（实测卡片 304~356）。第二条不是丢了：前一条 3.5 秒后
+          自己退场，队列里的下一条接着出现 —— 只是晚三秒，比压住玩家正在看的那行好。 */}
+      {overflow > 0 && !compactOverPanel && (
         <div className="self-end text-gold-500 text-xs font-serif px-2 py-0.5 rounded bg-ocean-900/85 border border-gold-700/25">
           还有 {overflow} 条通知
         </div>

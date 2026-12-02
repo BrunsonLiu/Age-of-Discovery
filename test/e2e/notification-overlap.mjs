@@ -212,6 +212,56 @@ check(!!mobileToast && !/truncate/.test(mobileToast.msgCls), '390：成就正文
 check(!!mobileToast && mobileToast.card.r - mobileToast.card.l <= 360,
   `390：通知是定宽条（${mobileToast ? mobileToast.card.r - mobileToast.card.l : '?'}px ≤ 360）`)
 
+/* ── ⑤ 844×390 + 面板：通知贴底，不许压住买入行 ── */
+/*
+ * 实测（修复前）：横屏面板正文只有 285px，通知停在 bottom-20（244~310）时
+ * 正好盖住货物表头与掮客那一行 —— 玩家刚成交、通知弹出，遮住的正是下一步要看的数。
+ * 现在短视口贴到最下沿（只盖脚注那 40px 静态说明）、只显示一条、正文单行。
+ */
+await page.setViewport({ width: 844, height: 390, isMobile: true, hasTouch: true, deviceScaleFactor: 1 })
+await page.goto(BASE, { waitUntil: 'networkidle2', timeout: 90000 })
+await page.evaluate(() => { localStorage.clear(); sessionStorage.clear() })
+await page.reload({ waitUntil: 'networkidle2', timeout: 90000 })
+await page.waitForFunction(() => !!(window.__gameStore && window.__mapStore), { timeout: 30000 })
+await page.addStyleTag({ content: '[aria-label$="的致辞"]{display:none!important}' })
+await page.evaluate(() => {
+  const s = window.__gameStore.getState()
+  window.__gameStore.setState({
+    gamePhase: 'playing', tutorialStep: -1, showHelp: false, activePanel: 'trade',
+    fleet: { ...s.fleet, gold: 3000, currentPortId: 1, isSailing: false, day: 40 },
+  })
+  window.__mapStore.setState({ viewMode: 'chart' })
+})
+await page.waitForSelector('[data-testid="trade-panel"]', { visible: true, timeout: 20000 })
+await sleep(900)
+await page.evaluate(() => {
+  const a = window.__gameStore.getState().addNotification
+  a({ id: 'e2e-844-a', type: 'achievement', title: '初露锋芒', message: '第一次完成一笔跨港贸易，赚到 120 金' })
+  a({ id: 'e2e-844-b', type: 'discovery', title: '发现新港口', message: '马六甲：香料与丝绸的转口港' })
+})
+await sleep(900)
+const landscape = await page.evaluate(() => {
+  const cards = [...document.querySelectorAll('button[aria-label="关闭通知"]')].map(x => x.parentElement.getBoundingClientRect())
+  const row = document.querySelector('[data-testid="trade-buy-row"]')
+  const rr = row?.getBoundingClientRect()
+  const hitBox = (a, b) => !(a.right < b.left || b.right < a.left || a.bottom < b.top || b.bottom < a.top)
+  const chip = [...document.querySelectorAll('div')].some(d => /还有 \d+ 条通知/.test(d.textContent || '') && d.children.length === 0)
+  return {
+    count: cards.length,
+    cards: cards.map(c => ({ t: Math.round(c.top), b: Math.round(c.bottom), l: Math.round(c.left), r: Math.round(c.right) })),
+    inView: cards.every(c => c.top >= 0 && c.bottom <= innerHeight + 1),
+    overlapsRow: !!rr && cards.some(c => hitBox(c, rr)),
+    chip,
+    vh: innerHeight,
+  }
+})
+check(landscape.count === 1, `844：面板打开时只显示一条通知（${landscape.count}）`)
+check(landscape.inView, `844：通知整条在屏内（${JSON.stringify(landscape.cards)}）`)
+check(!landscape.overlapsRow, '844：通知不压买入行（贴底只盖脚注）')
+check(!landscape.chip, '844：贴底档不摆「还有 N 条」小签（会把通知顶回买入行）')
+
+await page.screenshot({ path: `${SHOTS}/notification-landscape.png` })
+
 await page.screenshot({ path: `${SHOTS}/notification-mobile.png` })
 
 console.log(`\n结果：${pass} 通过 / ${fail} 失败`)

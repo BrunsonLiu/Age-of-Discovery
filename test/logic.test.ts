@@ -10453,6 +10453,20 @@ console.log('\n== 天数口径守卫 ==')
   assert(!/market: '[^']*red/.test(colorSeg), 'market 不用红色边框（它不是警告）')
   assert(/market: Coins/.test(toast), 'market 用 Coins 图标（钱，不是三角警告）')
 
+  /*
+   * 【面板开着 + 短视口：通知贴底、只显示一条】
+   * 844×390 实测（修复前）：通知停在 bottom-20（244~310）时正压在货物表头与
+   * 掮客那一行上 —— 玩家刚成交、通知弹出，遮住的正是下一步要看的数。
+   * 现在贴到最下沿（只盖脚注那 40px 静态说明），并守住三件事：
+   *   ① 位置用 bottom-0、不再用 bottom-20；
+   *   ② 只显示一条（第二条等前一条 3.5 秒后退场再上）；
+   *   ③ 不摆「还有 N 条」小签 —— 它会把整叠通知顶高 28px，一顶就压回买入行。
+   */
+  assert(/const compactOverPanel = overPanel && short/.test(toast), '通知区分「面板开着 + 短视口」这一档')
+  assert(/compactOverPanel\s*\? 'bottom-0/.test(toast), '贴底档用 bottom-0（不再停在 bottom-20 压住正文）')
+  assert(/const maxVisible = compactOverPanel \? 1 : MAX_VISIBLE/.test(toast), '贴底档只显示一条通知')
+  assert(/overflow > 0 && !compactOverPanel/.test(toast), '贴底档不摆「还有 N 条」小签（会顶高通知）')
+
   // 类型联合里必须有 market，否则 store 与 toast 会各说各话
   const types = readFileSync(join(process.cwd(), 'src', 'types', 'index.ts'), 'utf8')
   const kindLine = types.match(/export type NotificationKind = ([^\n]+)/)
