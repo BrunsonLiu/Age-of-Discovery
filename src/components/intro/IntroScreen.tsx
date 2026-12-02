@@ -125,7 +125,14 @@ export default function IntroScreen() {
             两列把四张卡压成两行，省下 150 多像素；窄到 145px 时说明文字会多折两行，
             但那正是可以折的东西 —— 国名与港口在顶行，一眼能认。
           */}
-          <div className="grid grid-cols-2 gap-1 sm:gap-2 w-full max-w-md">
+          {/*
+            【横屏（<520 高）改左右分栏】这一页原来纵向排：5 张国别卡 3 行 + 4 段故事，
+            实测 844×390 正文 646px，要滚 2.8 屏才看完。横屏宽度富余、高度极缺，
+            所以左 56% 放卡（2 列→3 列：第 5 张本来就 col-span-2，3 列时正好收成两行），
+            右 44% 放故事 —— 选中哪面旗，右边当场换，不用上下找。
+          */}
+          <div className="w-full max-w-md [@media(max-height:520px)]:max-w-none [@media(max-height:520px)]:flex [@media(max-height:520px)]:items-start [@media(max-height:520px)]:gap-3">
+          <div className="grid grid-cols-2 [@media(max-height:520px)]:grid-cols-3 gap-1 sm:gap-2 w-full [@media(max-height:520px)]:w-[56%] [@media(max-height:520px)]:shrink-0">
             {NATIONS.map((n, ni) => {
               const selected = selectedNation === n.id
               const port = ports.find(p => p.id === n.portId)
@@ -178,7 +185,7 @@ export default function IntroScreen() {
             下面那三行字**当场换成另一个国家的故事**，比翻页更能说明"这真的不一样"。
             信息一条没少：国史一句、你是谁一句、船与传说一句。
           */}
-          <div className="mt-2 sm:mt-3 w-full max-w-md rounded-lg border border-gold-700/25 bg-ocean-900/30 px-2.5 sm:px-3 py-1 sm:py-2 text-left space-y-0.5 sm:space-y-1">
+          <div className="mt-2 sm:mt-3 [@media(max-height:520px)]:mt-0 w-full max-w-md [@media(max-height:520px)]:max-w-none [@media(max-height:520px)]:flex-1 rounded-lg border border-gold-700/25 bg-ocean-900/30 px-2.5 sm:px-3 py-1 sm:py-2 text-left space-y-0.5 sm:space-y-1">
             <div className="hidden sm:block text-gold-300 text-xs font-serif tracking-wide">
               {`1492年 · ${originPort?.nameCn ?? '塞维利亚'}港`}
             </div>
@@ -190,7 +197,7 @@ export default function IntroScreen() {
               {`座船「${chosenNation.shipName}」· 传说「${chosenNation.legend.name}」· 泊于${originPort?.nameCn ?? '塞维利亚'}港`}
             </p>
             {/* 味道句在小屏上让位：传说本身在地图上有个圈，进了游戏还能看见 */}
-            <p className="hidden sm:block text-gold-200 text-[13px] font-serif leading-relaxed">
+            <p className="hidden sm:block [@media(max-height:520px)]:hidden text-gold-200 text-[13px] font-serif leading-relaxed">
               {`临行前有人说起过${chosenNation.legend.name}——那片海在图上是一片空白。`}
             </p>
             {/* 航路写在故事里，但它是**要走的**：地图上会一段一段地立起菱形标记 */}
@@ -198,7 +205,10 @@ export default function IntroScreen() {
               {`这一局的航路：${chosenNation.story.map(c => c.name).join(' · ')}`}
             </p>
           </div>
-          <div className="hidden sm:flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-gold-300 font-serif text-xs mt-3 max-w-md">
+          </div>
+          {/* 横屏没这 24px 的位置：「自由探索 / 低买高卖 / 风暴奇遇 / 冒险线索」是氛围标语，
+              真正要读的是上面那几行故事 */}
+          <div className="hidden sm:flex [@media(max-height:520px)]:hidden flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-gold-300 font-serif text-xs mt-3 max-w-md">
             <span className="flex items-center gap-1"><Map size={11} aria-hidden="true" />自由探索</span>
             <span className="flex items-center gap-1"><Coins size={11} aria-hidden="true" />低买高卖</span>
             <span className="flex items-center gap-1"><CloudLightning size={11} aria-hidden="true" />风暴奇遇</span>
@@ -332,7 +342,9 @@ export default function IntroScreen() {
                         <span className={`shrink-0 whitespace-nowrap pirate-title text-lg ${selected ? 'text-gold-100' : 'text-gold-200'}`}>{trait.name}</span>
                         {/* 头衔是"味道"，原来是 gold-600（实测 2.25~3.09:1，几乎读不出） */}
                         {/* textWrap: balance —— 头衔两行时别把最后一个字单独甩到第二行（「罗盘指向未 / 知」） */}
-                        <span className="ml-auto min-w-0 text-right leading-tight text-gold-300 text-xs font-serif"
+                        {/* 横屏（<520 高）把「头衔」让出来：它是味道，这一屏要读的是效果。
+                            实测 844×390 三列时头衔会被折成三行，反而比两列更糟。 */}
+                        <span className="ml-auto min-w-0 text-right leading-tight text-gold-300 text-xs font-serif [@media(max-height:520px)]:hidden"
                           style={{ textWrap: 'balance' } as React.CSSProperties}>{trait.title}</span>
                       </div>
                       {/*
