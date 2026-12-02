@@ -624,7 +624,7 @@ export default function HelmModal() {
               className="w-full flex items-center justify-center gap-1.5 py-2.5 text-sm font-serif text-gold-100 bg-gold-700/70 hover:bg-gold-600/80 rounded-lg press transition-all"
             >
               <Sailboat size={13} aria-hidden="true" />
-              收起舵轮，继续航程（Enter / Esc）
+              收起舵轮，继续航程{isTouch ? '' : '（Enter / Esc）'}
             </button>
           </div>
         )}

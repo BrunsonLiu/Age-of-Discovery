@@ -132,12 +132,21 @@ for (const vp of VIEWPORTS) {
   check(keypad.every(k => k.w >= 44 && k.h >= 44), `${vp.name} · 进行中：方向键 ≥44px（${keypad.map(k => `${k.w}×${k.h}`).join(' ')}）`)
   await page.screenshot({ path: `${SHOTS}/helm-running-${vp.name}.png` })
 
-  // 收尾：收舵退出
+  // ③ 结算屏：必须掌满 3 秒才收得了舵（finishRun 会挡），等够再点
+  await sleep(2600)
   await page.evaluate(() => {
     const b = document.querySelector('[data-testid="touch-helm-finish"]')
     b?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
   })
-  await sleep(700)
+  await page.waitForFunction(() => /本段操舵完毕/.test(document.body.innerText), { timeout: 8000 }).catch(() => {})
+  await sleep(500)
+  const done = await audit(`${vp.name} · 结算`)
+  const settle = done.btns.find(b => /收起舵轮|继续航程/.test(b.label))
+  check(!!settle, `${vp.name} · 结算：有「收起舵轮，继续航程」按钮（${settle?.label ?? '未找到'}）`)
+  check(!/Enter|Esc/.test(settle?.label || ''), `${vp.name} · 结算：触屏按钮不写 Enter / Esc（「${settle?.label}」）`)
+  await page.screenshot({ path: `${SHOTS}/helm-done-${vp.name}.png` })
+
+  // 收尾
   await page.evaluate(() => window.__gameStore.setState({ gamePhase: 'playing', pendingHelm: null }))
   await sleep(300)
 }
