@@ -2436,9 +2436,12 @@ export default function DeckView() {
         * 玩家在最亮的那半分钟里读不到它。所以底色提到 /60、
         * 小标题提亮到 gold-300，判据见 `contrast-audit.mjs --deck`。
         */}
-      <div className="pointer-events-none absolute left-4 top-4 rounded-md border border-gold-600/30 bg-black/60 px-3 py-2 text-parchment-100 backdrop-blur-sm">
-        <div className="text-xs tracking-[0.3em] text-gold-300">DECK VIEW</div>
-        <div className="mt-0.5 text-sm tracking-widest">船上 · 贴着海面</div>
+      {/* 【320 宽会撞上右上那两枚胶囊】实测：牌子占 16~148，按钮容器从 132 起，
+          压了 16px。窄屏收内边距与字距、并把第二行让出来（那一行与「船上」按钮
+          说的是同一件事），牌宽 132→105，右缘 121 < 132。 */}
+      <div className="pointer-events-none absolute left-4 top-4 rounded-md border border-gold-600/30 bg-black/60 px-2.5 py-1.5 min-[380px]:px-3 min-[380px]:py-2 text-parchment-100 backdrop-blur-sm">
+        <div className="text-xs tracking-[0.2em] min-[380px]:tracking-[0.3em] text-gold-300">DECK VIEW</div>
+        <div className="hidden min-[380px]:block mt-0.5 text-sm tracking-widest">船上 · 贴着海面</div>
       </div>
       <div className="absolute right-4 top-4 flex gap-2">
         <button
@@ -2512,7 +2515,13 @@ export default function DeckView() {
             移动端方向键：与键盘共用 keysRef（不是 state —— 按住要连续生效，
             state 每帧 setState 会把整个组件重渲染一次）。
           */}
-          <div className="absolute bottom-16 right-4 grid grid-cols-3 gap-1.5 md:hidden">
+          {/*
+            【方向键盘按"有没有触屏"出现，不能按 md 断点】原来写 `md:hidden`：
+            844×390 的手机横屏宽度过了 768，方向盘被整块隐藏 —— 而同一屏的触屏提示
+            还在教「右下方向盘走动」。判据改成 pointer:coarse（与提示文案同一把尺子），
+            键盘玩家（含 1440 桌面）仍然没有这块，靠 WASD。
+          */}
+          <div className={`absolute bottom-16 right-4 grid grid-cols-3 gap-1.5 ${isTouch ? '' : 'hidden'}`}>
             {([['', 'f', ''], ['l', '', 'r'], ['', 'b', '']] as const).map((row, ri) =>
               row.map((dir, ci) => {
                 if (!dir) return <span key={`${ri}-${ci}`} />
