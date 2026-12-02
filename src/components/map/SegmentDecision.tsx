@@ -7,6 +7,7 @@ import { UI_ASSETS } from '@/data/uiAssets'
 import { calculateDailyConsumption, dailyDistanceNm } from '@/utils/navigation'
 import { WEATHER_INFO, weatherFavorFactor } from '@/utils/weather'
 import { useRolledNumber } from '@/hooks/useRolledNumber'
+import { useIsTouchPrimary, useShortViewport } from '@/hooks/useIsMobile'
 import { DURATION, EASE_SPRING, prefersReducedMotion } from '@/utils/motion'
 import { useFxStore as useFx } from '@/store/useFxStore'
 
@@ -53,6 +54,8 @@ function StanceCard({
   onPick,
   disabled,
   affordable,
+  showIndex,
+  compact,
 }: {
   id: StanceId
   index: number
@@ -63,6 +66,16 @@ function StanceCard({
   onPick: (id: StanceId) => void
   disabled: boolean
   affordable: boolean
+  /**
+   * 是否显示「1 / 2 / 3」键盘序号。
+   *
+   * 【触屏上必须关掉】序号只对「按键盘 1/2/3 选」有意义；手机上既没有这排键，
+   * 卡上凭空出现的数字又会被读成"第 1 步"，玩家会先找第 2 步在哪。
+   * 关掉之后省出的 32px 全给代价文案，小屏上少一次截断。
+   */
+  showIndex: boolean
+  /** 横屏（<520 高）收紧行高，保证三张卡 + 底部库存不出屏（见下方面板的说明） */
+  compact: boolean
 }) {
   const s = STANCES[id]
   const tone = TONE_STYLES[s.tone]
@@ -73,7 +86,7 @@ function StanceCard({
       onClick={() => onPick(id)}
       disabled={disabled}
       className={`relative w-full text-left rounded-lg border ${tone.border} ${tone.glow}
-        bg-black/35 backdrop-blur-sm px-3 py-2.5 press
+        bg-black/35 backdrop-blur-sm ${compact ? 'px-3 py-2' : 'px-3 py-2.5'} press
         transition-all duration-[90ms] ease-out
         hover:bg-black/50 hover:-translate-y-0.5
         focus:outline-none focus-visible:ring-2 focus-visible:ring-gold-400/70
@@ -82,11 +95,13 @@ function StanceCard({
       aria-label={`${s.name}方针，${days} 天${affordable ? '' : '，补给不足'}`}
     >
       <div className="flex items-center gap-3">
-        {/* 键盘序号 */}
-        <span className="w-5 h-5 rounded border border-gold-700/40 bg-black/40
-          text-gold-400 font-mono text-xs flex items-center justify-center shrink-0">
-          {index + 1}
-        </span>
+        {/* 键盘序号：只在有键盘的设备上出现（触屏见 showIndex 的说明） */}
+        {showIndex && (
+          <span className="w-5 h-5 rounded border border-gold-700/40 bg-black/40
+            text-gold-400 font-mono text-xs flex items-center justify-center shrink-0">
+            {index + 1}
+          </span>
+        )}
 
         <div className="min-w-0 flex-1">
           <div className="flex items-baseline gap-1.5">
@@ -129,6 +144,14 @@ export default function SegmentDecision() {
   const weather = useGameStore((s) => s.weather)
   const currentRoute = useGameStore((s) => s.currentRoute)
   const fx = useFx((s) => s.fx)
+  const isTouch = useIsTouchPrimary()
+  /**
+   * 横屏（844×390）是这一屏最紧的一档：三张卡 + 细账折叠条 + 库存行
+   * 量出来 392px，比 390 的视口还高 2px —— 底部金框被屏幕边缘切掉，
+   * 「船上：粮/水/士气」那行正好压在折线上。这里按短视口整体收 28px，
+   * 让整块面板（含金框下边）完整落在屏内。
+   */
+  const short = useShortViewport()
 
   const [picked, setPicked] = useState<StanceId | null>(null)
   const pickedRef = useRef<StanceId | null>(null)
@@ -219,7 +242,7 @@ export default function SegmentDecision() {
 
   return (
     <div
-      className="fixed inset-0 flex items-start justify-center bg-black/60 backdrop-blur-[2px] px-3 md:px-4 py-3 md:py-4 overflow-y-auto"
+      className={`fixed inset-0 flex items-start justify-center bg-black/60 backdrop-blur-[2px] px-3 md:px-4 ${short ? 'py-2' : 'py-3 md:py-4'} overflow-y-auto`}
       style={{ zIndex: 85 }}
     >
       <div
@@ -237,7 +260,7 @@ export default function SegmentDecision() {
         }}
       >
         {/* 标题区 */}
-        <div className="px-4 py-2.5 border-b border-gold-700/30 bg-ocean-800/60">
+        <div className={`px-4 ${short ? 'py-2' : 'py-2.5'} border-b border-gold-700/30 bg-ocean-800/60`}>
           <div className="flex items-baseline gap-2">
             <h2 className="pirate-title text-base text-gold-200">航行方针</h2>
             <span className="text-gold-500 font-serif text-xs tabular-nums">
@@ -251,9 +274,9 @@ export default function SegmentDecision() {
           </p>
         </div>
 
-        <div className="p-3">
+        <div className={short ? 'p-2' : 'p-3'}>
           {/* 三张方针卡：竖排（每张一行，天数在右） */}
-          <div className="space-y-1.5">
+          <div className={short ? 'space-y-1' : 'space-y-1.5'}>
             {STANCE_ORDER.map((id, i) => {
               const l = byId(id)
               if (!l) return null
@@ -269,6 +292,8 @@ export default function SegmentDecision() {
                   onPick={handlePick}
                   disabled={picked !== null}
                   affordable={affordable}
+                  showIndex={!isTouch}
+                  compact={short}
                 />
               )
             })}
@@ -280,24 +305,30 @@ export default function SegmentDecision() {
               type="button"
               onClick={() => setShowLedger(v => !v)}
               aria-expanded={showLedger}
-              className="w-full flex items-center gap-2 px-1 py-1 text-left press"
+              /* min-h-[32px]：整行可点，但行高原本只有 26px（py-1 + 12px 字），
+                 横屏手指点它会点空。展开/收起是可选动作，不能做成 26px 的小靶 */
+              className="w-full min-h-[32px] flex items-center gap-2 px-1 py-1 text-left press"
             >
-              <span className="font-serif text-xs text-gold-500">
+              <span className="font-serif text-xs text-gold-500 whitespace-nowrap">
                 粮水 / 船损 / 遇事 / 士气 细账
               </span>
               {!showLedger && (
-                <span className="font-serif text-xs text-gold-700 truncate flex-1">
+                /* 320 宽下这里只剩「抢行…」三个字，读起来像坏掉；窄屏直接不显示 */
+                <span className="hidden min-[380px]:block font-serif text-xs text-gold-700 truncate flex-1">
                   抢行省粮但伤船
                 </span>
               )}
-              <span className="ml-auto font-serif text-xs text-gold-700 shrink-0">
-                {showLedger ? '收起 ▴' : '▾'}
+              {/* 只画一个「▾」时几乎看不出这是能点的：把动作写出来 */}
+              <span className="ml-auto font-serif text-xs text-gold-600 shrink-0 whitespace-nowrap">
+                {showLedger ? '收起 ▴' : '展开 ▾'}
               </span>
             </button>
 
             {showLedger && (
               <div className="mt-1 bg-ocean-800/40 border border-gold-700/20 rounded px-2.5 py-2">
-                <div className="grid grid-cols-6 gap-1 font-serif text-xs text-gold-600 mb-1">
+                {/* 第一列必须容得下四个字的方针名（「按部就班」= 4×12px = 48px）。
+                    原来六等分：320 宽下每列只有 43px，方针名被截成「按…」。 */}
+                <div className="grid grid-cols-[3.2rem_repeat(5,minmax(0,1fr))] gap-1 font-serif text-xs text-gold-600 mb-1">
                   <span />
                   <span className="text-right">食物</span>
                   <span className="text-right">淡水</span>
@@ -306,8 +337,8 @@ export default function SegmentDecision() {
                   <span className="text-right">士气</span>
                 </div>
                 {ledgers.map(l => (
-                  <div key={l.stance.id} className="grid grid-cols-6 gap-1 font-mono text-xs tabular-nums text-gold-300 py-0.5">
-                    <span className="font-serif text-gold-500 truncate">{l.stance.name}</span>
+                  <div key={l.stance.id} className="grid grid-cols-[3.2rem_repeat(5,minmax(0,1fr))] gap-1 font-mono text-xs tabular-nums text-gold-300 py-0.5">
+                    <span className="font-serif text-gold-500 whitespace-nowrap">{l.stance.name}</span>
                     <span className="text-right">{l.food}</span>
                     <span className="text-right">{l.water}</span>
                     <span className="text-right">{l.wear}</span>
@@ -337,7 +368,9 @@ export default function SegmentDecision() {
               {' · '}水 <span className="text-gold-300 tabular-nums">{fleet.water}</span>
               {' · '}士气 <span className="text-gold-300 tabular-nums">{fleet.morale}</span>
             </span>
-            <span className="text-gold-700 text-xs">按 1 / 2 / 3 选择</span>
+            {/* 键盘提示只在有键盘的设备上出现：手机上既没有 1/2/3，
+                写了只会让玩家去找那排不存在的键（同 StanceCard 的 showIndex） */}
+            {!isTouch && <span className="text-gold-700 text-xs">按 1 / 2 / 3 选择</span>}
           </div>
         </div>
       </div>
