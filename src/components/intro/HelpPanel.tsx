@@ -1,8 +1,8 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useGameStore } from '@/store/useGameStore'
 import FullScreenPanel from '@/components/ui/FullScreenPanel'
 import { Anchor, ChevronLeft, Coins, RotateCcw, Compass, Download, Droplets, Flame, Globe, Hand, Heart, HelpCircle, Keyboard, Moon, Newspaper, Package, Shield, Ship, Sparkles, Tag, Trophy, Upload, Users, Utensils, Wind } from 'lucide-react'
-import { useIsTouchPrimary } from '@/hooks/useIsMobile'
+import { useIsTouchPrimary, useShortViewport } from '@/hooks/useIsMobile'
 import { applySaveText, downloadSave, parseSaveText } from '@/utils/saveFile'
 import { achievements } from '@/data/achievements'
 import { FACTIONS } from '@/data/factions'
@@ -363,6 +363,14 @@ const TOUCH_SECTION = {
 
 export default function HelpPanel() {
   const isTouch = useIsTouchPrimary()
+  /**
+   * 【844×390 这类「宽度到 md、高度是手机」的档】面板正文只有 285px 高，
+   * 而 19 节目的目录在 md 下是**单列** 682px —— 要滚 2.4 屏才够到底。
+   * 真正的问题不是要滚：是**滚到下面再点开一节，节头留在屏外**（实测节头 y=-387，
+   * 9 条一条都看不见，屏上只剩「舵」半个字和存档框）。
+   * 所以短视口改回手机那套主从式：目录与正文不同时存在，点哪节就整屏给哪节。
+   */
+  const shortViewport = useShortViewport()
   /*
    * 键盘一节在触屏上换成「触摸操作」，位置与顺序不变（见 TOUCH_SECTION 注释）。
    *
@@ -389,6 +397,13 @@ export default function HelpPanel() {
   /** 两阶段导入：先读文件给玩家看清是哪一天的存档，再让他确认覆盖 */
   const [pendingImport, setPendingImport] = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
+  const rootRef = useRef<HTMLDivElement>(null)
+  /* 换节（或回目录）时把面板正文滚回顶部：否则上一节滚到的位置会留给下一节，
+     短视口下节头就在屏外 —— 玩家点了目录却看不到内容变了。 */
+  useEffect(() => {
+    const scroller = rootRef.current?.closest('.overflow-y-auto') as HTMLElement | null
+    if (scroller) scroller.scrollTop = 0
+  }, [openSection])
 
   const onPickFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -442,12 +457,18 @@ export default function HelpPanel() {
        * 已经写下的分档规则（读文类 768 / 账本类 1024），帮助过去是唯一越档的。
        */
       width="md"
+      /* 正文型面板：溢出时给一层雾，提示"这一节下面还有" */
+      bodyFadeHeight={48}
       title="航海指南"
       subtitle="十九节 · 点任一节展开"
       footer="存档只在这台设备的浏览器里，不上传、不关联账号"
       onClose={() => setShowHelp(false)}
     >
-      <div className="grid gap-5 md:gap-8 md:grid-cols-[15rem_minmax(0,1fr)] items-start">
+      <div
+        ref={rootRef}
+        className="grid gap-5 md:gap-8 md:grid-cols-[15rem_minmax(0,1fr)] items-start
+          [@media(max-height:520px)]:grid-cols-1 [@media(max-height:520px)]:gap-4"
+      >
         {/* 左栏：目录 */}
         {/*
           手机上的主从式：**点开一节就收起目录**。
@@ -456,8 +477,20 @@ export default function HelpPanel() {
           一整屏才知道打开了。桌面是两栏（目录 240 + 正文），所以一直没暴露。
           判定用 md 断点而不是 isTouch：横屏平板宽 844 时两栏也放得下。
         */}
-        <nav aria-label="目录" className={`min-w-0 md:sticky md:top-0 ${openSection ? 'hidden md:block' : ''}`}>
-          <div className="grid grid-cols-2 md:grid-cols-1 gap-x-2 gap-y-0.5">
+        <nav
+          aria-label="目录"
+          /*
+            【短视口必须取消 sticky】单列布局下目录在上面、存档区在下面，
+            sticky 会把目录钉在滚动区顶部，后面的内容**从它底下穿过去** ——
+            实测 844×390 滚到底时，导出/导入那块直接压在「天候系统 / 名船员」上。
+            桌面是左右两栏，sticky 只在自各的栏里生效，不会有这个问题。
+          */
+          className={`min-w-0 md:sticky md:top-0 [@media(max-height:520px)]:static ${
+            openSection ? (shortViewport ? 'hidden' : 'hidden md:block') : ''
+          }`}
+        >
+          {/* 短视口目录独占整行：三列 19 节 = 7 行，约 250px，一屏放得下（此前单列 682px） */}
+          <div className="grid grid-cols-2 md:grid-cols-1 [@media(max-height:520px)]:grid-cols-3 gap-x-2 gap-y-0.5">
             {shownSections.map((section) => {
               const open = openSection === section.title
               /* 「操舵挑战（可跳过）」拆成主名 + 括注：320 两列目录里整串只能断在
@@ -511,13 +544,13 @@ export default function HelpPanel() {
               type="button"
               data-testid="help-back-to-index"
               onClick={() => setOpenSection(null)}
-              className="md:hidden mb-3 inline-flex items-center gap-1 min-h-[32px] -ml-1 px-1 text-[13px] font-serif text-gold-500 press"
+              className={`${shortViewport ? '' : 'md:hidden'} mb-3 inline-flex items-center gap-1 min-h-[32px] -ml-1 px-1 text-[13px] font-serif text-gold-500 press`}
             >
               <ChevronLeft size={15} aria-hidden="true" /> 目录
             </button>
           )}
           {openSection ? (
-            <div data-testid="help-section-body">
+            <div data-testid="help-section-body" className="[@media(max-height:520px)]:max-w-[34rem]">
               {/*
                 节头三件事按关系排：图标与节名是同一件（这一节叫什么），
                 条数是"这一节能读多久"的预告，靠右单独一列。
@@ -555,7 +588,9 @@ export default function HelpPanel() {
              * 是这一栏还没翻到某一页：去掉边框与底，只留一个图标和一句话，
              * 那它就不会跟下面那块真正可操作的区域抢分量。
              */
-            <div className="py-12 text-center">
+            /* 短视口单列：目录就在这一块的上面，再写一句「挑一节看看」是把
+               130px 的竖向空间花在重复上（存档区因此被推得更远），直接不摆。 */
+            <div className="py-12 text-center [@media(max-height:520px)]:hidden">
               <Compass size={22} className="mx-auto text-gold-600/60" aria-hidden="true" />
               <p className="text-gold-400 font-serif text-[13px] mt-2.5">挑一节看看</p>
             </div>

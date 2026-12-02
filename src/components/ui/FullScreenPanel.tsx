@@ -4,6 +4,7 @@ import type { PanelType } from '@/types'
 import { useGameStore } from '@/store/useGameStore'
 import { useBackLabel } from './useBackLabel'
 import { useModalFocus } from '@/hooks/useModalFocus'
+import ScrollFade from '@/components/ui/ScrollFade'
 import { useIsTouchPrimary } from '@/hooks/useIsMobile'
 
 interface FullScreenPanelProps {
@@ -36,6 +37,16 @@ interface FullScreenPanelProps {
   /** 当前页签对应的 key（与 tabs 里的 key 比对） */
   activeTab?: PanelType
   onTab?: (key: PanelType) => void
+  /**
+   * 正文底部的渐隐高度（px）。0 = 不要渐隐（默认）。
+   *
+   * 【为什么必须按面板选，不能一刀切】先把它做成所有面板都有，实测 844×390：
+   * 贸易面板把它正下方的商品行（蔗糖 36 金 + 「+1/+5/+10」）整行压暗、
+   * 港口把「修理·补给·招募·贸易·造船厂」五个铜牌压暗、舰队把金币/船只统计压暗 ——
+   * 玩家读成"这些按钮是禁用的"。账本类面板每一行都是可点的数，渐变一律伤到它。
+   * 只有**正文型**面板（帮助/说明）的溢出才适合用雾来提示，所以改成调用方显式开启。
+   */
+  bodyFadeHeight?: number
 }
 
 /**
@@ -64,7 +75,7 @@ interface FullScreenPanelProps {
  */
 export default function FullScreenPanel({
   title, subtitle, children, footer, onClose, testId, width = 'md',
-  tabs, activeTab, onTab,
+  tabs, activeTab, onTab, bodyFadeHeight = 16,
 }: FullScreenPanelProps) {
   /*
    * 船在海上时打开面板 = 主循环停了（见 SailingController 的 uiOpen 注释）。
@@ -211,7 +222,24 @@ export default function FullScreenPanel({
        * 正文自己滚。`flex-1 min-h-0` 缺一不可：没有 min-h-0 时 flex 子项
        * 的最小高度是内容高度，滚动区会被内容撑开、整块溢出。
        */}
-      <div className="relative flex-1 min-h-0 overflow-y-auto overscroll-contain scroll-parchment">
+      {/*
+        【正文溢出时要有"下面还有"的暗示】这一层原来是裸的滚动容器：内容比视口高时
+        正文在脚注那条金线上**硬切**，没有任何提示（滚动条在 Windows 的 overlay
+        策略下默认隐藏）。1440 上六块面板大多装得下，所以一直没暴露；844×390 实测
+        帮助「键盘操作」9 条只露出 4 条，切在「A：停泊时…」中间，读起来像"这节就这些"。
+        **只有正文型面板开这个**（调用方传 bodyFadeHeight）：账本类面板每一行都是
+        可点的数，雾会把它压暗成"禁用"，实测见 props 注释。
+        渐隐色取 --panel-bg(#14100b) 的字面值：ScrollFade 会把颜色与透明度拼进
+        `linear-gradient`，传 `var(--panel-bg)` 会拼成非法的 `var(...)b3`。
+        wrapper 必须是 flex 列、内层当 flex 子项 —— 内层写 `h-full` 在
+        "被 flex-1 卡住高度"的父级里算不出确定值（同一坑在出航计划踩过）。
+      */}
+      <ScrollFade
+        wrapperClassName="relative flex flex-col flex-1 min-h-0"
+        className="flex-1 min-h-0 overflow-y-auto overscroll-contain scroll-parchment"
+        fadeColor="#14100b"
+        fadeHeight={bodyFadeHeight}
+      >
         {/*
           【为什么这里不是 min-h-full + flex-col】
           试过让账页撑满整屏（贸易只有六行，剩下 300px 底色读作"没渲染完"）。
@@ -228,7 +256,7 @@ export default function FullScreenPanel({
         >
           {children}
         </div>
-      </div>
+      </ScrollFade>
 
       {/*
         脚注条：不滚、不挡内容。

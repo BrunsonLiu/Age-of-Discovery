@@ -9151,6 +9151,43 @@ console.log('\n== 天数口径守卫 ==')
     '导出/导入都在滚到底之后做真实命中测试（不滚永远量到 y>vh）')
 }
 
+// ---- 帮助面板在「宽度到 md、高度是手机」的视口：目录一屏排完、点开就能看见 ----
+/*
+ * 844×390 / 1024×500 是混合档：宽度过了 md（两栏、目录单列），高度却只有 285~395。
+ * 实测 844×390：19 节目录单列 682px（要滚 2.4 屏才够到底），而滚到下面再点开一节时，
+ * 节头留在屏外（y=-387，9 条一条都看不见，屏上只剩「舵」半个字和存档框）——
+ * 玩家点了目录，却看不到内容变了。
+ * 现在短视口回到手机那套主从式：目录 3 列、点开就收起、给「目录」返回键，
+ * 并且换节时把正文滚回顶部。几何判据在 test/e2e/help-fit.mjs（60 条，四档视口）。
+ */
+{
+  const helpShort = readFileSync(join(process.cwd(), 'src', 'components', 'intro', 'HelpPanel.tsx'), 'utf8')
+  const shell = readFileSync(join(process.cwd(), 'src', 'components', 'ui', 'FullScreenPanel.tsx'), 'utf8')
+
+  assert(helpShort.includes('useShortViewport'),
+    '帮助按短视口分档（844×390 的正文只有 285px）')
+  assert(/shortViewport \? 'hidden' : 'hidden md:block'/.test(helpShort),
+    '短视口展开一节后目录收起（主从式）；桌面 md 以上仍两栏')
+  assert(/\[@media\(max-height:520px\)\]:grid-cols-3/.test(helpShort),
+    '短视口目录三列：19 节一屏排完（单列是 682px，正文只有 285）')
+  assert(/scroller\.scrollTop = 0/.test(helpShort),
+    '换节/回目录把正文滚回顶部（否则节头留在上一节的滚动位置之外）')
+  assert(/bodyFadeHeight=\{48\}/.test(helpShort),
+    '帮助（正文型面板）开启底部渐隐：9 条只露 4 条时，硬切读起来像"这节就这些"')
+
+  /*
+   * 【渐隐只给正文型面板，不能一刀切】先把它做成所有面板都有，844×390 实测：
+   * 贸易把正下方的商品行（蔗糖 36 金 + 「+1/+5/+10」）整行压暗、港口把
+   * 「修理·补给·招募·贸易·造船厂」五个铜牌压暗、舰队把金币/船只统计压暗 ——
+   * 玩家读成"这些按钮是禁用的"。账本类面板每一行都是可点的数，雾一律伤到它。
+   * 所以外壳默认只留 16px 轻雾（软化截断），正文型面板自己传更高的值。
+   */
+  assert(/bodyFadeHeight = 16/.test(shell), '整屏外壳默认 16px 轻雾（只软化边缘，不压暗整行）')
+  assert(/fadeHeight=\{bodyFadeHeight\}/.test(shell), '外壳的渐隐高度由调用方给，不写死')
+  assert(!/fadeHeight=\{48\}/.test(shell), '别把 48px 的雾一刀切给六块面板（会把可点行压成"禁用"）')
+  assert(/ScrollFade/.test(shell), '正文溢出提示走统一的 ScrollFade（不是自己再写一套渐变）')
+}
+
 // ---------------- 打开面板 = 停船 ----------------
 /*
  * 实测（2026-11-18）：`setActivePanel` 只改面板，不动 gamePhase；
