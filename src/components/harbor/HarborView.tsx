@@ -10,7 +10,7 @@ import { UI_ASSETS } from '@/data/uiAssets'
 import { arrivalCountAt, clueCenter, hasAnyService, latestArrivalAt, previousArrivalAt } from '@/utils/harbor'
 import { QUAY_LAMPS, QUAY_POSTS, starFieldCss } from '@/utils/harborMood'
 import { DURATION, EASE_STANDARD, prefersReducedMotion } from '@/utils/motion'
-import { useIsMobile } from '@/hooks/useIsMobile'
+import { useIsMobile, useShortViewport } from '@/hooks/useIsMobile'
 import { useHarborAmbience } from './useHarborAmbience'
 import { quayGulls, quayWalkers } from './quayLife'
 import { QUAY_BOTTOM_Y, QUAY_EDGE_Y, quayPaving, quayProjectX, quayProps, type QuayProp } from './quayDeck'
@@ -406,6 +406,13 @@ export default function HarborView() {
   // 前景剪影是纯装饰：手机屏幕几乎被两块内容板占满，底部又有多行底栏，
   // 剪影放在那儿永远被盖住。按项目纪律用 JS 条件渲染，不用 CSS 藏一个空容器。
   const isMobile = useIsMobile()
+  /*
+   * 横屏手机（844×390）是"宽但矮"：宽度过了 md，但 useIsMobile 因为高度
+   * <520 仍判成移动端 —— 底部照样是紧凑底栏 + 标签栏（合计 96px），
+   * 而滚动区原来用 `md:bottom-0`（按宽度断），于是一整块见闻板被压在底栏下面，
+   * 滚到底也翻不出来。短视口用实测的 96px 让位。
+   */
+  const shortViewport = useShortViewport()
   const fleet = useGameStore(s => s.fleet)
   const logbook = useGameStore(s => s.logbook)
   const setActivePanel = useGameStore(s => s.setActivePanel)
@@ -726,8 +733,23 @@ export default function HarborView() {
             实测 y=568..632）正好藏在木梁（y 从 595 起）后面 —— elementFromPoint
             命中的是 `DIV.wood-beam--foot`，玩家点不到，而且**不滚动就不知道它在**。
             桌面端仍铺满（底部只有 52px 的底栏，pb-40 已经够）。
+
+            【横屏是"宽但矮"】844×390 宽度过了 md，但 useIsMobile 因高度 <520
+            仍判成移动端：底部是紧凑底栏 + 标签栏（实测整块 96px），
+            而 `md:bottom-0` 按宽度断，会把见闻板整块压在底栏下面。短视口用 96px。
+            滚动区只到 294px，边缘会给见闻板"切一刀"——再给最后 30px 一道遮罩渐隐，
+            读起来就是"下面还有"；滚到底时 pb-8 的余量让正文不被淡化。
           */}
-          <div className="absolute inset-x-0 top-0 bottom-[249px] md:bottom-0 overflow-y-auto overscroll-contain px-4 md:px-28 pt-12 md:pt-16 pb-8 md:pb-40">
+          <div
+            data-testid="harbor-scroll"
+            className={`absolute inset-x-0 top-0 overflow-y-auto overscroll-contain px-4 md:px-28 pt-12 md:pt-16 pb-8 md:pb-40 ${
+              shortViewport ? 'bottom-24' : isMobile ? 'bottom-[249px]' : 'bottom-0'
+            }`}
+            style={shortViewport ? {
+              maskImage: 'linear-gradient(to bottom, #000 calc(100% - 30px), transparent)',
+              WebkitMaskImage: 'linear-gradient(to bottom, #000 calc(100% - 30px), transparent)',
+            } : undefined}
+          >
         <div className="mx-auto max-w-6xl">
           <div className="flex items-start justify-between gap-3 mb-4 md:mb-6">
             {/*

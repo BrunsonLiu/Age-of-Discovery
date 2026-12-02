@@ -2495,11 +2495,17 @@ export default function DeckView() {
         <>
           {/* 与另一支同一处理：压在海面上的字必须自带底（裸字实测 2.85:1） */}
           <div
-            className="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 rounded-full border border-gold-600/25 bg-black/60 px-3 py-1 text-xs tracking-wider text-parchment-200 backdrop-blur-sm"
+            className="pointer-events-none absolute bottom-4 left-1/2 w-max max-w-[calc(100vw-1rem)] -translate-x-1/2 whitespace-nowrap rounded-full border border-gold-600/25 bg-black/60 px-3 py-1 text-xs tracking-wider text-parchment-200 backdrop-blur-sm"
             data-testid="deck-walk-hint"
           >
+            {/*
+              手机这条原来是三段全写（27 个字）：320 实测折成三行、
+              最后一行只剩「船」——胶囊里出现一个孤字。
+              触屏只教"不明显的动作"（方向盘、拖动、桌上的海图）；
+              「回看船 / 回海图」按钮自己写着名字，不必在提示里重复。
+            */}
             {isTouch
-              ? (inCabin ? '右下方向盘走动 ｜ 拖动画面上看 ｜ 点桌上的海图摊开航路' : '右下方向盘走动 ｜ 拖动画面上看 ｜ 上方「回看船」')
+              ? (inCabin ? '右下方向盘走动 · 点桌上的海图' : '右下方向盘走动 · 拖动转视角')
               : (inCabin ? 'WASD 走动 ｜ 拖拽转头 ｜ 点桌上的海图摊开航路' : 'WASD 走动 ｜ 拖拽转头 ｜ F 回看船')}
           </div>
           {/*
@@ -2539,12 +2545,16 @@ export default function DeckView() {
          * 实测 **2.85:1** —— 正午的太阳一照就没了。项目里"出画布的浮层自带深底"
          * 这条规矩在 2D 那边一直在守，3D 这边漏了这一处。
          */
-        <div className="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 rounded-full border border-gold-600/25 bg-black/60 px-3 py-1 text-xs tracking-wider text-parchment-200 backdrop-blur-sm">
+        <div className="pointer-events-none absolute bottom-4 left-1/2 w-max max-w-[calc(100vw-1rem)] -translate-x-1/2 whitespace-nowrap rounded-full border border-gold-600/25 bg-black/60 px-3 py-1 text-xs tracking-wider text-parchment-200 backdrop-blur-sm">
           {/*
-            原来写「右上「上甲板」」——实测按钮在上方偏左（回海图才在右上），
-            320 屏上按"右上"找不到。文案只指方向，不指错方向。
+            【w-max + nowrap 是必需的】绝对定位且只有 left:50% 的元素，
+            可用宽度 = 容器宽 − 160 = 160px，12 个字就被折成两行
+            （实测「拖动转视 / 角」）。按内容取宽、保持单行，靠 translate 居中。
+
+            文案：原来写「右上「上甲板」」——实测按钮在上方偏左（回海图才在右上），
+            320 屏上按"右上"找不到；三段全写又会折三行，触屏只留两件事。
           */}
-          {isTouch ? '上方「上甲板」走一走 ｜ 拖动画面上看 ｜ 「回海图」回地图' : 'V / Esc 回海图 ｜ F 上甲板'}
+          {isTouch ? '点「上甲板」走一走 · 拖动转视角' : 'V / Esc 回海图 ｜ F 上甲板'}
         </div>
       )}
     </div>

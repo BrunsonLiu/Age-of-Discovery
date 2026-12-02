@@ -3171,9 +3171,15 @@ export default function Map3DView() {  const mountRef = useRef<HTMLDivElement>(n
            现在放到顶部居中（罗盘在左、切换按钮在右，中间是空的），
            并 6.5 秒后自动淡出——"教一次就够"的说明不该长期占着画面。
       */}
+      {/*
+        【手机不要放在 top-14】那一行已经被「船上 / 3D 海图」占住：
+        320 实测按钮 y=56~94、x=132~308，提示胶囊 y=56~92、x=88~232 ——
+        提示的后半截被按钮压住，读成「单指转…」。
+        手机把它放到天候徽章下面（top 168px），桌面仍居中在顶栏下沿。
+      */}
       {phase === 'ready' && (
         <div
-          className="absolute top-14 left-1/2 -translate-x-1/2 z-20 pointer-events-none text-center
+          className="absolute top-[10.5rem] sm:top-14 left-1/2 -translate-x-1/2 z-20 pointer-events-none text-center
                      text-[#e2cfa2] font-serif text-xs px-3 py-1.5 rounded-full
                      max-w-[calc(100vw-160px)]"
           style={{

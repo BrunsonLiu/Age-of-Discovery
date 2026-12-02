@@ -431,6 +431,59 @@ await until(() => window.__gameStore.getState().activePanel === null)
   }
 }
 
+// ---- 9. 横屏手机（844×390）：滚动区不能钻到底栏底下 ----
+/*
+ * 这一条是 2026-12-02 的修复守卫：844 宽过了 md，滚动区原来用 `md:bottom-0`，
+ * 而 useIsMobile 因为高度 390 < 520 仍判移动端 —— 底部是紧凑底栏 + 标签栏
+ * （实测 96px），见闻板整块被压在底下、滚到底也翻不出来。
+ * 判据：滚动区底边 ≤ 底栏/导航顶边，且短视口给了边缘渐隐（不然是"硬切一刀"）。
+ */
+{
+  /*
+   * 先换视口再 reload：从"桌面仿真"切到"移动仿真"时，Chrome 的 dvh
+   * 会停在旧值（实测根节点 400 高、视口 390），量出来多 10px 的假重叠。
+   * 真机是启动即该尺寸，reload 才等价。
+   */
+  await page.setViewport({ width: 844, height: 390, isMobile: true, hasTouch: true })
+  await page.reload({ waitUntil: 'networkidle2', timeout: 60000 })
+  await page.waitForFunction(() => !!(window.__gameStore && window.__mapStore), { timeout: 30000 })
+  await page.evaluate(async () => {
+    const d = await import('/Age-of-Discovery/src/utils/dialogue.ts')
+    const s = window.__gameStore.getState()
+    window.__gameStore.setState({
+      gamePhase: 'playing', tutorialStep: -1,
+      dialogueSeen: d.DIALOGUE_SCRIPTS.map(x => x.id),
+      activePanel: null, currentEvent: null, showHelp: false,
+      fleet: { ...s.fleet, currentPortId: 1, isSailing: false },
+    })
+    window.__mapStore.setState({ viewMode: 'harbor', deckView: false, recordsOpen: false })
+    for (let i = 0; i < 20 && window.__dialogueStore?.getState?.().scriptId; i++) window.__dialogueStore.getState().skip()
+  })
+  await until(() => !!document.querySelector('[data-testid="harbor-scroll"]'))
+  await new Promise(r => setTimeout(r, 700))
+  const land = await page.evaluate(() => {
+    const bar = document.querySelector('[data-testid="mobile-bottom-bar"]')
+    const nav = [...document.querySelectorAll('nav')].find(n => n.getBoundingClientRect().bottom >= innerHeight - 2)
+    const chromeTop = Math.min(...[bar, nav].filter(Boolean).map(e => Math.round(e.getBoundingClientRect().top)))
+    const sc = document.querySelector('[data-testid="harbor-scroll"]')
+    const r = sc?.getBoundingClientRect()
+    return {
+      chromeTop,
+      scrollBottom: r ? Math.round(r.bottom) : null,
+      cssBottom: sc ? getComputedStyle(sc).bottom : null,
+      scrollTop: r ? Math.round(r.top) : null,
+      rootBottom: sc ? Math.round(sc.parentElement.getBoundingClientRect().bottom) : null,
+      mask: sc ? (getComputedStyle(sc).maskImage || '').includes('linear-gradient') : false,
+      vh: innerHeight,
+    }
+  })
+  check(land.scrollBottom != null && land.scrollBottom <= land.chromeTop + 2,
+    `横屏岸上滚动区止于底栏上沿（${land.scrollBottom} ≤ ${land.chromeTop}，视口 ${land.vh}，css ${land.cssBottom}，root ${land.rootBottom}）`)
+  check(land.mask, '横屏岸上滚动区边缘有渐隐（不是硬切一刀）')
+  await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true })
+  await new Promise(r => setTimeout(r, 300))
+}
+
 check(errors.length === 0, `无页面错误${errors.length ? `（${errors.slice(0, 2).join(' | ')}）` : ''}`)
 console.log(`\n最终结果：${pass} 通过 / ${fail} 失败`)
 await browser.close()
