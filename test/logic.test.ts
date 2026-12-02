@@ -15603,6 +15603,22 @@ console.log('== 卡顿治理：三处"白花钱"的地方不许回来 ==')
   assert(/renderer\.debug\.checkShaderErrors = import\.meta\.env\.DEV/.test(ship),
     '小船预览：同样关掉编译日志查询')
 
+  /*
+   * ---- 舰队「查看 3D」：展开后得看得见，收起按钮也得还在 ----
+   *
+   * 844×390 实测（修复前）：面板正文 285px，180px 的预览挂在按钮下方只露出 66px，
+   * 玩家看到一条船的顶棚，以为模型没加载；改成居中之后「收起 3D」又被顶出屏
+   * （按钮底 49 < 正文顶 65），想收起时没处点。
+   * 现在：按整张船卡对齐 + 短视口把画布降到 150。几何判据在 fleet-preview.mjs。
+   */
+  assert(/style=\{\{ height \}\}/.test(ship), '小船预览的高度来自 prop（不再写死 180）')
+  const fleetSrc = readFileSync(join(process.cwd(), 'src', 'components', 'panels', 'FleetPanel.tsx'), 'utf8')
+  assert(/height=\{shortViewport \? 150 : 180\}/.test(fleetSrc),
+    '舰队在短视口把预览降到 150（180 + 按钮行在 285 的正文里装不下）')
+  assert(/data-ship-card=/.test(fleetSrc), '舰队给船卡留锚点（展开后按整张卡对齐）')
+  assert(/scroller\.scrollBy\(\{ top: delta \}\)/.test(fleetSrc),
+    '展开 3D 后把船卡滚进视野（不是只露出 66px 就完事）')
+
   /* 探测开关只认 VITE_PROBE：CI 不设它，线上产物里这两个钩子仍然不存在 */
   const gs2 = readFileSync(join(process.cwd(), 'src', 'store', 'useGameStore.ts'), 'utf8')
   assert(/VITE_PROBE === '1'/.test(gs2), 'store 的调试钩子支持 VITE_PROBE（本地按生产方式剖析）')

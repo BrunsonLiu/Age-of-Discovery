@@ -17,6 +17,12 @@ import * as THREE from 'three'
 interface Ship3DProps {
   type: 'caravel' | 'galleon' | 'sloop' | 'frigate'
   name: string
+  /**
+   * 画布高度。默认 180；短视口（<520 高）的舰队面板只有 285px 正文，
+   * 180 的预览 + 上面的船名/耐久/船员行刚好比可视区高 3px —— 底部会被切一条。
+   * 调用方按视口降一档，卡片就整块放得下。
+   */
+  height?: number
 }
 
 const HULL_COLORS: Record<string, { hull: number; sail: number }> = {
@@ -26,7 +32,7 @@ const HULL_COLORS: Record<string, { hull: number; sail: number }> = {
   frigate: { hull: 0x4a2c12, sail: 0xe0cba8 },
 }
 
-export default function Ship3D({ type, name }: Ship3DProps) {
+export default function Ship3D({ type, name, height = 180 }: Ship3DProps) {
   const mountRef = useRef<HTMLDivElement>(null)
   const [ready, setReady] = useState(false)
 
@@ -35,13 +41,13 @@ export default function Ship3D({ type, name }: Ship3DProps) {
     if (!mount) return
 
     const width = mount.clientWidth || 300
-    const height = mount.clientHeight || 180
+    const h0 = mount.clientHeight || height
     const colors = HULL_COLORS[type] ?? HULL_COLORS.caravel
 
     const scene = new THREE.Scene()
     scene.background = null
 
-    const camera = new THREE.PerspectiveCamera(38, width / height, 0.1, 100)
+    const camera = new THREE.PerspectiveCamera(38, width / h0, 0.1, 100)
     camera.position.set(3.2, 2.2, 3.6)
     camera.lookAt(0, 0.35, 0)
 
@@ -157,7 +163,7 @@ export default function Ship3D({ type, name }: Ship3DProps) {
     // --- 尺寸自适应 ---
     const onResize = () => {
       const w = mount.clientWidth || width
-      const h = mount.clientHeight || height
+      const h = mount.clientHeight || h0
       camera.aspect = w / h
       camera.updateProjectionMatrix()
       renderer.setSize(w, h)
@@ -181,10 +187,10 @@ export default function Ship3D({ type, name }: Ship3DProps) {
         mount.removeChild(renderer.domElement)
       }
     }
-  }, [type])
+  }, [type, height])
 
   return (
-    <div className="relative w-full" style={{ height: 180 }}>
+    <div className="relative w-full" style={{ height }}>
       <div ref={mountRef} className="absolute inset-0" />
       {!ready && (
         <div className="absolute inset-0 flex items-center justify-center text-gold-600 text-xs font-serif">

@@ -20,19 +20,19 @@ class QuietBoundary extends Component<{ children: ReactNode }, { failed: boolean
   }
 }
 
-function Fallback() {
+function Fallback({ height = 180 }: { height?: number }) {
   return (
-    <div className="w-full flex items-center justify-center text-gold-600 text-xs font-serif" style={{ height: 180 }}>
+    <div className="w-full flex items-center justify-center text-gold-600 text-xs font-serif" style={{ height }}>
       正在装配 3D 船模…
     </div>
   )
 }
 
-export default function Ship3DView({ type, name }: { type: 'caravel' | 'galleon' | 'sloop' | 'frigate'; name: string }) {
+export default function Ship3DView({ type, name, height }: { type: 'caravel' | 'galleon' | 'sloop' | 'frigate'; name: string; height?: number }) {
   return (
     <QuietBoundary>
-      <Suspense fallback={<Fallback />}>
-        <Ship3DLazy type={type} name={name} />
+      <Suspense fallback={<Fallback height={height} />}>
+        <Ship3DLazy type={type} name={name} height={height} />
       </Suspense>
     </QuietBoundary>
   )

@@ -385,7 +385,11 @@ export default function FleetPanel() {
             {fleet.ships.map(ship => {
               const isFlagship = ship.id === fleet.flagshipId
               return (
-              <div key={ship.id} className={`rounded p-2 ${isFlagship ? 'bg-gold-700/15 border border-gold-600/30' : 'inlay'}`}>
+              <div
+                key={ship.id}
+                data-ship-card={ship.id}
+                className={`rounded p-2 ${isFlagship ? 'bg-gold-700/15 border border-gold-600/30' : 'inlay'}`}
+              >
                 <div className="flex items-center justify-between text-sm mb-1">
                   <span className="text-gold-300 font-serif flex items-center gap-1.5">
                     <img
@@ -405,7 +409,32 @@ export default function FleetPanel() {
                     <span className="text-gold-400 text-[13px]">{shipTypeNames[ship.type]}</span>
                   </span>
                   <button
-                    onClick={() => setPreviewId(previewId === ship.id ? null : ship.id)}
+                    onClick={() => {
+                      const next = previewId === ship.id ? null : ship.id
+                      setPreviewId(next)
+                      /*
+                       * 【展开后要把预览滚进视野】844×390 实测：面板正文只有 285px，
+                       * 点「查看 3D」后 180px 的预览块挂在按钮下方 —— 只有 66px 露在屏内，
+                       * 玩家看到的是一条船的顶棚，还会以为模型没加载出来。
+                       * 展开后等一帧（新块挂上去）再把预览居中。
+                       */
+                      if (next) {
+                        requestAnimationFrame(() => {
+                          /* 量的是**整张船卡**（船名行 + 耐久 + 船员 + 预览），不是预览本身：
+                             只对齐预览会把「收起 3D」那颗按钮顶出屏（实测 844 上按钮底 49 < 正文顶 65），
+                             想收起时没处点。卡片 230px 左右，285 的正文放得下。 */
+                          const card = document.querySelector<HTMLElement>(`[data-ship-card="${ship.id}"]`)
+                          const scroller = card?.closest('.overflow-y-auto') as HTMLElement | null
+                          if (!card || !scroller) return
+                          const b = scroller.getBoundingClientRect()
+                          const r = card.getBoundingClientRect()
+                          if (r.top >= b.top - 1 && r.bottom <= b.bottom + 1) return
+                          /* 卡片比可视区高就对齐顶（否则永远看不到按钮行），否则把底边贴到正文下沿 */
+                          const delta = r.height > b.height - 8 ? r.top - (b.top + 4) : r.bottom - (b.bottom - 4)
+                          if (Math.abs(delta) > 2) scroller.scrollBy({ top: delta })
+                        })
+                      }
+                    }}
                     className="text-gold-500 hover:text-gold-300 text-[13px] font-serif transition-colors
                       px-1 py-1.5 underline decoration-dotted decoration-gold-700/70 underline-offset-4"
                     aria-expanded={previewId === ship.id}
@@ -429,8 +458,11 @@ export default function FleetPanel() {
                   )}
                 </div>
                 {previewId === ship.id && (
-                  <div className="mt-2 rounded overflow-hidden border border-gold-700/20 bg-ocean-900/60">
-                    <Ship3DView type={ship.type} name={ship.name} />
+                  <div
+                    data-ship-preview={ship.id}
+                    className="mt-2 rounded overflow-hidden border border-gold-700/20 bg-ocean-900/60"
+                  >
+                    <Ship3DView type={ship.type} name={ship.name} height={shortViewport ? 150 : 180} />
                   </div>
                 )}
               </div>
