@@ -68,6 +68,10 @@ export default function LogbookScreen() {
    */
   const shortViewport = useShortViewport()
   const isTouch = useIsTouchPrimary()
+  /* 航行中打开册子 = 主循环暂停（SailingController 的 uiOpen 含 recordsOpen）。
+     四块操作面板的脚注一直挂着「⏸ 海面暂停」徽标，册子这一条却没有 ——
+     同一件事两处说法，玩家翻着册子会以为天数还在涨。 */
+  const sailing = useGameStore(s => s.fleet.isSailing)
 
   const counts: Record<LogTab, string> = useMemo(() => ({
     task: `${activeTasks.length} 在办`,
@@ -243,8 +247,18 @@ export default function LogbookScreen() {
         一条固定的底边让"空"读作留白，而不是"这页没渲染完"。
       */}
       <div className="relative shrink-0 h-9 md:h-10 flex items-center justify-between gap-3 px-6 md:px-10 border-t border-gold-700/25 bg-black/25">
-        <span className="text-[12px] font-serif text-gold-600 truncate">
-          每靠一次岸，这册子就多一页
+        <span className="flex items-center gap-2 min-w-0 text-[12px] font-serif text-gold-600">
+          {sailing && (
+            <span
+              className="shrink-0 inline-flex items-center gap-1 rounded-sm
+                border border-dashed border-gold-600/45 bg-black/25 px-1.5 py-0.5
+                text-gold-400 leading-none"
+              title="打开册子时主循环暂停"
+            >
+              ⏸ 海面暂停
+            </span>
+          )}
+          <span className="min-w-0 truncate">每靠一次岸，这册子就多一页</span>
         </span>
         {/* 【按"有没有键盘"判，不按宽度】原来是 `hidden md:flex`：844×390 的手机横屏
             宽度过了 md，于是底栏写着「1–8 换面板 · Esc 回海图」—— 这台设备上

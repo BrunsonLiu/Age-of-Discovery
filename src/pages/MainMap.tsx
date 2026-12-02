@@ -311,6 +311,13 @@ export default function MainMap() {
   const mapCenter = useMapStore((s) => s.center)
   // 风向以真实天气状态为准（天气按海域生成、持续 1-3 天；初始回退到纬度风带）
   const weather = useGameStore(s => s.weather)
+  /*
+   * 航海志是否打开。**必须和 activePanel 一起判**：项目里有两套「整屏浮层」开关
+   * （四块操作面板用 activePanel，册子用 mapStore.recordsOpen）。彩蛋对白层是
+   * z-75 的全屏遮罩 —— 只判 activePanel 时，玩家正翻着册子，对白会盖在册子上，
+   * 而 Esc 只关最上面那层，退两次才回到海图。
+   */
+  const recordsOpen = useMapStore(s => s.recordsOpen)
 
   /*
    * 剧情线触发点②：彩蛋对白（14 个角色，见 utils/dialogueTriggers 的规则表）。
@@ -346,7 +353,7 @@ export default function MainMap() {
      * 面板开着说明玩家正在做事，这时候不该被打断。关掉面板后 effect 会重跑，
      * 该弹的自然还会弹，只是挪到了玩家手空的时候。
      */
-    if (activePanel || showHelp) return
+    if (activePanel || showHelp || recordsOpen) return
     const id = pickDialogue({
       day: fleet.day,
       gold: fleet.gold,
@@ -379,12 +386,11 @@ export default function MainMap() {
     flagshipDurability, portHasShipyard, discoveredPorts.length, weather.kind,
     fleet.isSailing, crewRoster.length, completedTasks.length, fleet.food,
     flagshipMaxCrew,
-    // 面板/帮助一关，effect 重跑，把刚才让掉的彩蛋补上
-    activePanel, showHelp,
+    // 面板/帮助/册子一关，effect 重跑，把刚才让掉的彩蛋补上
+    activePanel, showHelp, recordsOpen,
   ])
 
   const viewMode = useMapStore(s => s.viewMode)
-  const recordsOpen = useMapStore(s => s.recordsOpen)
   const setViewMode = useMapStore(s => s.setViewMode)
   const deckView = useMapStore(s => s.deckView)
   const setDeckView = useMapStore(s => s.setDeckView)

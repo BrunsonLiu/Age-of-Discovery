@@ -24,6 +24,19 @@ const check = (ok, label) => {
   else { fails.push(label); console.log('  ✗ FAIL:', label) }
 }
 const sleep = (ms) => new Promise(r => setTimeout(r, ms))
+/*
+ * 关掉册子 / 面板之后，彩蛋对白可能"补弹"（MainMap 的 effect 依赖里带了
+ * activePanel / recordsOpen，关掉时重跑，把刚才让掉的那条补上）。
+ * 对白层是 z-75 全屏遮罩，会把接下来的点击全部吃掉 —— 每一步动作前先清掉。
+ */
+const clearDialogue = async (page) => {
+  await page.evaluate(() => { window.__dialogueStore?.getState?.().skip?.() })
+  await page.evaluate(() => {
+    // skip() 一次只推一句；连续调用几次确保整段退场
+    for (let i = 0; i < 6; i++) window.__dialogueStore?.getState?.().skip?.()
+  })
+  await sleep(120)
+}
 
 const browser = await puppeteer.launch({ executablePath: EDGE, headless: true, args: ['--no-sandbox'] })
 
@@ -85,6 +98,7 @@ for (const [label, tab] of [['任务', 'task'], ['日志', 'journal'], ['成就'
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
   }, label)
   if (!box) { check(false, `侧栏有「${label}」按钮`); continue }
+  await clearDialogue(page)
   await page.mouse.click(box.x, box.y)
   await sleep(450)
   const s = await state(page)
@@ -94,6 +108,7 @@ for (const [label, tab] of [['任务', 'task'], ['日志', 'journal'], ['成就'
   await page.keyboard.press('Escape')
   await sleep(400)
   check(!(await state(page)).records, `Esc 合上（${tab}）`)
+  await clearDialogue(page)
 }
 
 /* 合上之后主屏 UI 必须回来 */
@@ -332,6 +347,8 @@ await m.screenshot({ path: `${SHOTS}/logbook-screen-mobile.png` })
 
 /* 移动端：底栏「任务」进册子（真鼠标） */
 {
+  /* 上一步「点关闭能合上」之后，被让掉的彩蛋可能补弹，遮罩会吃掉这次点击 */
+  await clearDialogue(m)
   const box = await m.evaluate(() => {
     const b = [...document.querySelectorAll('[data-testid="mobile-tab-bar"] button')]
       .find(e => e.getAttribute('aria-label') === '任务')
@@ -350,6 +367,38 @@ await m.screenshot({ path: `${SHOTS}/logbook-screen-mobile.png` })
   } else {
     check(false, '移动端底栏有「任务」入口')
   }
+}
+
+/* ── 航行中打开册子：脚注必须交代"海面暂停" ── */
+/*
+ * SailingController 的 uiOpen 含 recordsOpen —— 翻册子时主循环是停的。
+ * 四块操作面板的脚注一直挂着「⏸ 海面暂停」，册子这一条原来没有：
+ * 同一件事两处说法，玩家边翻边以为天数还在涨。
+ */
+{
+  await m.evaluate(() => {
+    const s = window.__gameStore.getState()
+    window.__gameStore.setState({ fleet: { ...s.fleet, isSailing: true, currentPortId: null } })
+  })
+  await sleep(400)
+  const badge = await m.evaluate(() => {
+    /* 按 title 找那一枚小签：/海面暂停/ 会先命中它的父级（整条脚注左半，241px 宽） */
+    const b = document.querySelector('[title="打开册子时主循环暂停"]')
+    if (!b) return null
+    const r = b.getBoundingClientRect()
+    return { w: Math.round(r.width), h: Math.round(r.height), title: b.getAttribute('title') }
+  })
+  check(!!badge, '航行中翻册子：脚注挂出「⏸ 海面暂停」')
+  check(!!badge && badge.w > 40 && badge.w < 140, `暂停徽标是一枚小签（${badge?.w}×${badge?.h}），不是整条脚注`)
+  check(!!badge && /暂停/.test(badge.title || ''), '徽标有 title 说明（主循环暂停）')
+
+  await m.evaluate(() => {
+    const s = window.__gameStore.getState()
+    window.__gameStore.setState({ fleet: { ...s.fleet, isSailing: false, currentPortId: 1 } })
+  })
+  await sleep(400)
+  check(await m.evaluate(() => ![...document.querySelectorAll('span')].some(x => /海面暂停/.test(x.textContent || ''))),
+    '靠港（未航行）时徽标消失')
 }
 
 check(await m.evaluate(() => true), '无页面错误')

@@ -10472,6 +10472,21 @@ console.log('\n== 天数口径守卫 ==')
    */
   assert(/const overPanel = activePanel != null \|\| recordsOpen/.test(toast),
     '航海志也算整屏浮层（通知同样停在下沿，不压页头页签）')
+
+  /*
+   * 【两套整屏开关，凡"面板打开时该怎样"都要一起判】
+   * 四块操作面板用 activePanel，航海志用 mapStore.recordsOpen。漏一个的后果：
+   *   · 彩蛋对白（z-75 全屏遮罩）会盖在册子上，Esc 只关最上面一层，退两次才回海图；
+   *   · 海上异闻会在册子背后"讲故事"，玩家一句都看不到（时长却在走）。
+   */
+  const mainMap = readFileSync(join(process.cwd(), 'src', 'pages', 'MainMap.tsx'), 'utf8')
+  assert(/if \(activePanel \|\| showHelp \|\| recordsOpen\) return/.test(mainMap),
+    '彩蛋对白在「面板 / 帮助 / 册子」任一打开时都不弹')
+  assert(/activePanel, showHelp, recordsOpen,/.test(mainMap),
+    '把 recordsOpen 放进 effect 依赖 —— 关册子时重跑，把刚才让掉的彩蛋补上')
+  const omen = readFileSync(join(process.cwd(), 'src', 'components', 'map', 'SeaOmen.tsx'), 'utf8')
+  assert(/if \(!shown \|\| panel \|\| recordsOpen\) return null/.test(omen),
+    '海上异闻在册子打开时也不抢戏')
   assert(/useMapStore\(s => s\.recordsOpen\)/.test(toast), '通知读 recordsOpen 判断册子是否开着')
 
   // 类型联合里必须有 market，否则 store 与 toast 会各说各话
