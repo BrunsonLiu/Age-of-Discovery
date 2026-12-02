@@ -264,7 +264,10 @@ export default function EventResult({ outcome, performance, traitNote, onContinu
         </div>
       )}
 
-      <div className="text-center pt-2">
+      {/* 横屏（<520 高）：这一行改由事件卡外层的固定条渲染（见 EventCard 的
+          result 底栏）。卡片自带 transform 动画与 overflow-hidden，里面写 fixed
+          会被当成相对卡片定位、还可能被裁 —— 必须放到 dialog 那一层。 */}
+      <div className="text-center pt-2 [@media(max-height:520px)]:hidden">
         <ActionButton onClick={onContinue} className="px-8">
           继续
         </ActionButton>

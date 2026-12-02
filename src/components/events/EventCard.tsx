@@ -295,7 +295,7 @@ export default function EventCard() {
         role="dialog"
         aria-modal="true"
         aria-label={`事件：${currentEvent.title}`}
-        className={`fixed inset-0 flex items-start justify-center ${scrim} ${blur} animate-fade-in-scale p-3 md:p-4 overflow-y-auto outline-none`}
+        className={`fixed inset-0 flex items-start justify-center ${scrim} ${blur} animate-fade-in-scale p-3 md:p-4 [@media(max-height:520px)]:pb-28 overflow-y-auto outline-none`}
         style={{ zIndex: 80 }}
       >
         {/* my-auto：内容比视口高时从顶部开始排（flex 居中会把超出部分裁到屏幕外，
@@ -498,6 +498,28 @@ export default function EventCard() {
           onFinish={handleMiniGameFinish}
           onCancel={handleMiniGameCancel}
         />
+      )}
+
+      {/*
+        横屏结果页的「继续」固定条：844×390 实测结果内容到 526 —— 按钮在屏外，
+        玩家读完后果找不到出口（卡片可滚，但没有明显理由去滚）。
+        这一条放在 dialog 这一层（卡片带 transform 动画与 overflow-hidden，
+        里面写 fixed 会被当成相对卡片定位、还可能被裁）；只在 <520 高时出现，
+        同时 EventResult 里那一行按同一断点隐藏，避免两个「继续」。
+      */}
+      {outcome && (
+        <div className="hidden [@media(max-height:520px)]:block fixed inset-x-0 bottom-0 z-[85] px-4 pb-4 pt-8
+          bg-gradient-to-t from-black/85 via-black/55 to-transparent pointer-events-none">
+          <button
+            type="button"
+            onClick={handleContinue}
+            data-testid="event-result-continue"
+            className="pointer-events-auto mx-auto flex w-full max-w-[30rem] min-h-[44px] items-center justify-center
+              rounded-lg bg-gold-700/80 text-gold-100 font-serif text-sm py-2.5 press hover:bg-gold-600/80"
+          >
+            继续
+          </button>
+        </div>
       )}
     </>
   )

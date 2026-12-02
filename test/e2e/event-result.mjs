@@ -92,6 +92,63 @@ await page.evaluate(() => {
 })
 check(await until(() => !document.querySelector('[data-testid="event-delta"]'), 8000), '点「继续」后结算屏收起')
 
+/* ── 844×390：内容比视口高时，「继续」不能掉出屏 ── */
+/*
+ * 实测（本轮）：结果内容到 526，而屏只有 390 —— 玩家读完后果找不到出口。
+ * 现在短视口把「继续」钉成视口底部的固定条（事件卡带 transform + overflow-hidden，
+ * 里面写 fixed 会被当成相对卡片定位，所以那条在 dialog 那一层、z 要压过 80）。
+ * 两件事：① 按钮在屏内且真的能点到 ② 滚到底时最后一段正文不被这条盖住。
+ */
+await page.setViewport({ width: 844, height: 390, isMobile: true, hasTouch: true, deviceScaleFactor: 1 })
+await page.goto(BASE, { waitUntil: 'networkidle2', timeout: 90000 })
+await page.evaluate(() => { localStorage.clear(); sessionStorage.clear() })
+await page.reload({ waitUntil: 'networkidle2', timeout: 90000 })
+await until(() => !!(window.__gameStore && window.__mapStore))
+await page.addStyleTag({ content: '[aria-label$="的致辞"]{display:none!important}' })
+await page.evaluate(() => {
+  window.__gameStore.setState({ gamePhase: 'event', tutorialStep: -1, showHelp: false, activePanel: null })
+  window.__gameStore.getState().setCurrentEvent({
+    id: 9923, type: 'weather', sceneKey: 'storm', title: '风暴前的寂静', description: '云压得很低，海面却一丝风也没有。',
+    choices: [{ text: '收帆，把船稳住', outcomes: [{ probability: 1, goldChange: 0, foodChange: -6, waterChange: -4, moraleChange: -3, durabilityChange: -12, crewChange: 0, description: '风暴从外侧擦过，桅杆吱呀作响，但船保住了。', historicalNote: '北大西洋的飑线常在数分钟内把风力抬到十级以上。' }] }],
+  })
+})
+await until(() => [...document.querySelectorAll('button')].some(x => /收帆，把船稳住/.test(x.textContent || '')))
+await page.evaluate(() => [...document.querySelectorAll('button')].find(x => /收帆，把船稳住/.test(x.textContent || ''))?.click())
+check(await until(() => !!document.querySelector('[data-testid="event-result-continue"]')), '844×390：结果页有固定「继续」条')
+
+const bar = await page.evaluate(() => {
+  const b = document.querySelector('[data-testid="event-result-continue"]')
+  const r = b.getBoundingClientRect()
+  const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
+  return {
+    inView: r.top >= 0 && r.bottom <= innerHeight + 1,
+    top: Math.round(r.top), bottom: Math.round(r.bottom), vh: innerHeight,
+    h: Math.round(r.height),
+    hitsSelf: !!hit && (hit === b || b.contains(hit)),
+    hitTag: hit ? `${hit.tagName}.${String(hit.className).slice(0, 30)}` : null,
+  }
+})
+check(bar.inView, `844×390：「继续」在屏内（${bar.top}~${bar.bottom}/${bar.vh}）`)
+check(bar.h >= 40, `844×390：「继续」热区 ${bar.h}px ≥ 40`)
+check(bar.hitsSelf, `844×390：「继续」真的能点到（命中 ${bar.hitTag}）`)
+
+await page.evaluate(() => {
+  const dlg = document.querySelector('[role="dialog"][aria-label^="事件："]')
+  if (dlg) dlg.scrollTop = dlg.scrollHeight
+})
+await new Promise(r => setTimeout(r, 400))
+const tail = await page.evaluate(() => {
+  const dlg = document.querySelector('[role="dialog"][aria-label^="事件："]')
+  const inner = dlg.querySelector('[class*="p-3"]') || dlg
+  const last = [...inner.querySelectorAll('p')]
+    .filter(el => el.getBoundingClientRect().height > 2 && (el.textContent || '').trim()).pop()
+  const bar = document.querySelector('[data-testid="event-result-continue"]').getBoundingClientRect()
+  const r = last?.getBoundingClientRect()
+  return { barTop: Math.round(bar.top), lastBottom: r ? Math.round(r.bottom) : null }
+})
+check(tail.lastBottom != null && tail.lastBottom <= tail.barTop,
+  `844×390：滚到底后最后一段正文不被固定条盖住（${tail.lastBottom} ≤ ${tail.barTop}）`)
+
 check(errors.length === 0, `无页面错误${errors.length ? `（${errors.slice(0, 2).join(' | ')}）` : ''}`)
 console.log(`\n事件结算屏 e2e：${pass} 通过 / ${fail} 失败`)
 await browser.close()
