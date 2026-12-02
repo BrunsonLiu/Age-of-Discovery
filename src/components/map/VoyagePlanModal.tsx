@@ -14,6 +14,7 @@ import { onUiCommand } from '@/utils/uiBus'
 import { WEATHER_INFO, weatherForecast, weatherFavorFactor } from '@/utils/weather'
 import { stanceLedgers } from '@/utils/segment'
 import WeatherIcon from '@/components/ui/WeatherIcon'
+import ScrollFade from '@/components/ui/ScrollFade'
 
 function dangerStars(level: number): string {
   return '★'.repeat(level) + '☆'.repeat(5 - level)
@@ -68,7 +69,7 @@ function Fold({
         type="button"
         onClick={() => setOpen(o => !o)}
         aria-expanded={open}
-        className="w-full flex items-center gap-2 px-2.5 py-1.5 text-left press"
+        className="w-full min-h-[32px] flex items-center gap-2 px-2.5 py-1.5 text-left press"
       >
         <span className={`inline-flex items-center gap-1.5 font-serif text-xs shrink-0 ${danger ? 'text-danger-300' : 'text-gold-400'}`}>
           {icon}
@@ -83,8 +84,8 @@ function Fold({
         {!open && summary && (
           <span className="hidden sm:inline font-serif text-xs text-gold-600 truncate flex-1">{summary}</span>
         )}
-        <span className="ml-auto font-serif text-xs text-gold-700 shrink-0">
-          {open ? '收起 ▴' : '▾'}
+        <span className="ml-auto font-serif text-xs text-gold-600 shrink-0 whitespace-nowrap">
+          {open ? '收起 ▴' : '展开 ▾'}
         </span>
       </button>
       {open && <div className="px-2.5 pb-2.5 space-y-1.5">{children}</div>}
@@ -315,7 +316,8 @@ export default function VoyagePlanModal() {
       className="fixed inset-0 flex items-start justify-center bg-black/70 backdrop-blur-sm p-3 md:p-4 overflow-y-auto outline-none"
       style={{ zIndex: 80 }}
     >
-      <div className="my-auto w-[27rem] max-w-[92vw] overflow-hidden animate-slide-in-right"
+      <div className="my-auto w-[27rem] max-w-[92vw] overflow-hidden animate-slide-in-right
+        flex flex-col max-h-[calc(100dvh-1.5rem)] md:max-h-[calc(100dvh-2rem)]"
         style={{
           // 【底色跟其余面板同族】
           // 原来这里是 bg-ocean-900/95（#0a1219，冷黑蓝）。它和事件卡共用外壳，
@@ -353,7 +355,19 @@ export default function VoyagePlanModal() {
           </div>
         </div>
 
-        <div className="p-3 space-y-2">
+        {/* 正文可滚、底部操作条固定：
+            844×390 横屏下面板原本 582px 高，比视口还高 192px，
+            「出航」被推到 523px —— 玩家要先滚完整块面板才找得到这一步唯一的主动作。
+            现在整块限高 = 视口高 - 外边距，只有正文滚动，结论与「出航」永远同时在场。 */}
+        <ScrollFade
+          /* wrapper 自己也是 flex 列：内层写 h-full 时，百分比高度在
+             「max-h 卡住的 flex 子项」里算不出确定值（实测 185 的槽里放了 428 的内容，
+             正文直接画到操作条底下）。让内层当 flex 子项，高度由 flex 分配，才真的被裁。 */
+          wrapperClassName="relative flex flex-col flex-1 min-h-0"
+          className="flex-1 min-h-0 p-3 space-y-2 overflow-y-auto scroll-parchment"
+          /* 渐隐色 = 本面板底色；不写 #30241a（那是其它面板的纸色） */
+          fadeColor="#14100b"
+        >
           {/* ① 结论：够不够、几天 —— 本面板唯一必须被读到的一行 */}
           <div className={`rounded border px-3 py-2 ${verdictCls}`}>
             <div className="flex items-baseline gap-1.5">
@@ -382,7 +396,9 @@ export default function VoyagePlanModal() {
           <div className="grid grid-cols-3 gap-2 text-center bg-black/25 rounded px-2 py-1.5">
             <div>
               <div className="text-gold-600 text-xs font-serif">航程</div>
-              <div data-testid="voyage-route-distance" className="text-gold-200 text-[15px] font-serif tabular-nums leading-tight">{route.distance} 海里</div>
+              <div data-testid="voyage-route-distance" className="text-gold-200 text-[15px] font-serif tabular-nums leading-tight whitespace-nowrap">
+                {route.distance} <span className="text-[12px] text-gold-500">海里</span>
+              </div>
             </div>
             <div>
               <div className="text-gold-600 text-xs font-serif">危险</div>
@@ -528,7 +544,11 @@ export default function VoyagePlanModal() {
 
           {/* 航线情报：只有 3 个数字，买之前只有一行——不需要折叠 */}
           <div className="bg-ocean-800/35 border border-gold-700/20 rounded px-2.5 py-1.5">
-            <div className="flex items-center gap-2">
+            {/* 【窄屏要能换行】320 宽下「航线情报」+「未掌握」+「买通老船长 · 80 金」
+                三样塞不进一行：原来 flex-1 truncate 把「未掌握」压成 19px（只剩「未…」），
+                按钮本身也只有 20px 高（手指点空）。改成允许换行 + 按钮 32px：
+                窄屏时按钮自己落到第二行、右对齐，宽屏仍是一行。 */}
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
               <span className="flex items-center gap-1 text-gold-400 font-serif text-xs shrink-0">
                 <MapIcon size={11} aria-hidden="true" />
                 航线情报
@@ -541,11 +561,13 @@ export default function VoyagePlanModal() {
                 </span>
               ) : (
                 <>
-                  <span className="font-serif text-xs text-gold-700 flex-1 truncate">未掌握</span>
+                  <span className="font-serif text-xs text-gold-700 shrink-0 whitespace-nowrap">未掌握</span>
                   <button
                     onClick={buyRouteIntel}
                     disabled={fleet.gold < intelPrice}
-                    className="shrink-0 text-xs font-serif text-gold-200 bg-gold-700/40 hover:bg-gold-600/50 disabled:opacity-40 px-2 py-0.5 rounded transition-colors"
+                    /* 320 宽：两样一行放不下 → 按钮独占一行，那就撑满这一行（不要右对齐悬空）；
+                       ≥380 宽：仍与「未掌握」同一行、靠右 */
+                    className="w-full min-[380px]:w-auto min-[380px]:ml-auto min-h-[32px] shrink-0 text-xs font-serif text-gold-200 bg-gold-700/40 hover:bg-gold-600/50 disabled:opacity-40 px-2.5 rounded transition-colors"
                   >
                     买通老船长 · {intelPrice} 金
                   </button>
@@ -631,10 +653,10 @@ export default function VoyagePlanModal() {
               </div>
             </div>
           </div>
-        </div>
+        </ScrollFade>
 
         {/* 操作 */}
-        <div className="px-3 py-3.5 border-t border-gold-700/30 bg-black/30 flex gap-2">
+        <div className="shrink-0 px-3 py-3.5 border-t border-gold-700/30 bg-black/30 flex gap-2">
           <button
             onClick={cancelVoyage}
             className="shrink-0 px-4 py-2.5 text-[13px] font-serif text-gold-500 hover:text-gold-300
