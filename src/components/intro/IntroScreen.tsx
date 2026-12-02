@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import ScrollFade from '@/components/ui/ScrollFade'
 import { useGameStore } from '@/store/useGameStore'
 import { startAmbience } from '@/utils/audio'
 import { traits, DEFAULT_TRAIT } from '@/data/traits'
@@ -211,7 +212,7 @@ export default function IntroScreen() {
       content: (
         <>
           <h2 className="pirate-title text-3xl text-gold-300 mb-2">你想怎么玩？</h2>
-          <p className="font-serif text-gold-300 text-sm leading-relaxed max-w-md mb-4">
+          <p className="font-serif text-gold-300 text-sm leading-relaxed max-w-md mb-4 [@media(max-height:520px)]:hidden">
             没有对错，选一个就好。
           </p>
           <div className="grid grid-cols-1 gap-2.5 w-full max-w-md">
@@ -273,7 +274,7 @@ export default function IntroScreen() {
       content: (
         <>
           <h2 className="pirate-title text-2xl sm:text-3xl text-gold-300 mb-3 sm:mb-5">选择你的天赋</h2>
-          <p className="font-serif text-gold-200 text-sm leading-relaxed max-w-md mb-3 sm:mb-4">
+          <p className="font-serif text-gold-200 text-sm leading-relaxed max-w-md mb-3 sm:mb-4 [@media(max-height:520px)]:hidden">
             每一位传奇船长都有自己的立身之道。选择一项天赋，它将伴随你整个航海生涯，影响贸易、海战与探索的每一次抉择。
           </p>
           {/*
@@ -420,16 +421,37 @@ export default function IntroScreen() {
         className="absolute inset-0 w-full h-full object-cover opacity-90"
       />
       <div
-        className={`parchment-bg-dark gold-border rounded-xl p-5 sm:p-8 max-w-lg w-full mx-4 relative
+        className={`parchment-bg-dark gold-border rounded-xl p-5 sm:p-8 [@media(max-height:520px)]:p-4 max-w-lg w-full mx-4 relative
+          flex flex-col max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-3rem)]
           transition-all duration-300 ${fade ? 'opacity-100 scale-100' : 'opacity-0 scale-95'}`}
       >
         {/* 内衬细框：与外框（2px 实金边）组成"装裱"的两道线，见 .panel-frame */}
         <span aria-hidden="true" className="panel-frame" />
-        <div className="text-center min-h-[320px] flex flex-col items-center justify-center">
-          {page.content}
-        </div>
+        {/*
+          【主按钮必须永远在首屏】开局四屏里第 2 屏（国别）与第 4 屏（天赋）实测：
+          320 宽下卡片 816px，840 高的屏都不够，「启航！」被推到 738；844×390 横屏
+          更糟 —— 卡片 775，按钮在 472，整块屏都看不见它。新玩家第一道门，不能要人先滚。
+          现在：卡片限高 = 视口 - 外边距，只有正文滚动，按钮与进度点固定在下沿。
+          min-h-[320px] 是"短内容也要有分量"的视觉下限；横屏（<520 高）没这么多地方，
+          这时让它归零，否则 320 的下限自己就把按钮挤出屏。
+        */}
+        {/* 内容溢出时给一层底部渐隐（横屏 390 高时「天赋」五张卡放不下，
+            没有渐隐玩家不会知道下面还有三张）。渐隐色取卡片底色。 */}
+        <ScrollFade
+          wrapperClassName="relative flex flex-col flex-1 min-h-0"
+          className="text-center min-h-[320px] [@media(max-height:520px)]:min-h-0 flex flex-col items-center
+            flex-1 min-h-0 overflow-y-auto scroll-parchment"
+          fadeColor="#33251a"
+          fadeHeight={24}
+        >
+          {/* 【居中必须用 my-auto，不能用 justify-center】内容比可视区高时，
+              `justify-center` 会把溢出量**平分到上下两端**：实测 844×390 的「选择天赋」
+              5 张卡，标题与第一张卡的上半截被推到可视区之外，而且向上滚不回来。
+              `my-auto` 在有多余空间时同样居中，溢出时上边距自动归零，顶部可达。 */}
+          <div className="my-auto w-full">{page.content}</div>
+        </ScrollFade>
 
-        <div className="flex flex-col items-center gap-2 sm:gap-4 mt-3 sm:mt-6">
+        <div className="shrink-0 flex flex-col items-center gap-2 sm:gap-4 mt-3 sm:mt-6">
           <button
             onClick={handleNext}
             className="btn-nautical px-8 py-2.5 rounded-lg font-pirate text-lg
