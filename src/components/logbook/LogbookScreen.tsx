@@ -516,7 +516,14 @@ function JournalPage() {
   const fleetName = useGameStore(s => s.fleet.name)
   const logbook = useGameStore(s => s.logbook)
   const days = groupJournal(eventLog)
-  const [openDays, setOpenDays] = useState<number[]>(() => (days.length ? [days[0].day] : []))
+  /**
+   * 默认展开最新一天 —— 但**横屏（<520 高）不展开**。
+   * 844×390 实测：展开那天（场景图 + 三条正文）一个人就占满 390 的屏，
+   * 时间轴本身（这一页的读法）一天也看不见。横屏先给六行日子，
+   * 想读哪天点哪天；标题行本来就有一句摘要，信息没被藏起来。
+   */
+  const shortViewport = useShortViewport()
+  const [openDays, setOpenDays] = useState<number[]>(() => (days.length && !shortViewport ? [days[0].day] : []))
   const toggle = (day: number) =>
     setOpenDays(prev => (prev.includes(day) ? prev.filter(d => d !== day) : [...prev, day]))
   /*
