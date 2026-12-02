@@ -9188,6 +9188,35 @@ console.log('\n== 天数口径守卫 ==')
   assert(/ScrollFade/.test(shell), '正文溢出提示走统一的 ScrollFade（不是自己再写一套渐变）')
 }
 
+// ---- 参观模式：四块 UI 是玩家唯一能看见"我是什么模式"的地方 ----
+/*
+ * 参观模式的差别全在看不见的地方（不扣粮水、不判输、不弹方针），所以界面必须
+ * 一直交代身份：顶栏徽标、任务页说明、事件卡「站在一边看」、帮助里的模式行。
+ * 320 实测：徽标 42px + 16px 列距把时间轴从 126 压到 68（158 年、16 个刻度、
+ * 间隔只剩 4px）—— 列距在窄屏收到 8px 后时间轴回到 92，徽标大小不变。
+ * 浏览器侧几何判据在 test/e2e/visitor-ui.mjs（52 条，四档视口）。
+ */
+{
+  const tl = readFileSync(join(process.cwd(), 'src', 'components', 'ui', 'TimelineBar.tsx'), 'utf8')
+  assert(/gap-2 min-\[380px\]:gap-4/.test(tl),
+    '顶栏列距在窄屏收到 8px（否则参观徽标把 158 年的时间轴压成 68px）')
+  assert(/data-testid="visitor-badge"/.test(tl), '参观徽标带巡检锚点')
+  /*
+   * 这里原本想再守一条"徽标不许按宽度藏掉"，写成正则后才发现它会误伤：
+   * 徽标后面第 300 来个字符就是同样带 `hidden sm:block` 的「1650年」刻度 ——
+   * 距离一近，正则分不清"藏徽标"和"藏刻度"。真正能判的是浏览器里的
+   * 可见性（visitor-ui.mjs 四档都量了徽标存在与 42×32），源码侧只留锚点。
+   */
+
+  const ev = readFileSync(join(process.cwd(), 'src', 'components', 'events', 'EventCard.tsx'), 'utf8')
+  assert(/站在一边看（不参与，也不结算得失）/.test(ev), '参观模式的事件卡带「站在一边看」')
+  assert(/handleObserve[\s\S]{0,220}clearCurrentEvent\(\)/.test(ev),
+    '「站在一边看」直接关事件、不走结算（不结算得失）')
+
+  const lb = readFileSync(join(process.cwd(), 'src', 'components', 'logbook', 'LogbookScreen.tsx'), 'utf8')
+  assert(/参观模式：这些都是听说过的事/.test(lb), '任务页写明这是参观模式')
+}
+
 // ---------------- 打开面板 = 停船 ----------------
 /*
  * 实测（2026-11-18）：`setActivePanel` 只改面板，不动 gamePhase；

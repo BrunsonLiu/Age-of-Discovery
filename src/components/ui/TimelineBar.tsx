@@ -47,7 +47,13 @@ export default function TimelineBar() {
 
   return (
     <div
-      className="wood-beam absolute top-0 left-0 right-0 h-12 flex items-center px-4 gap-4"
+      /*
+        【320 宽：把列间距从 16 收到 8】这一条要被"1617年 / 参观 / 时间轴 / 船只数"
+        四块分完。参观模式多了 42px 的徽标 + 16px 间距，实测时间轴从 126 掉到 68px ——
+        158 年压进 68px，16 个历史刻度只剩 4px 间隔，读起来是一排点。
+        收到 gap-2 后时间轴回到 84px（船长模式 142），徽标仍是 42×32 不会变小。
+      */
+      className="wood-beam absolute top-0 left-0 right-0 h-12 flex items-center px-4 gap-2 min-[380px]:gap-4"
       // 手机上事件名那格让位给了「参观」徽标（见下方），
       // 于是把"当前处在哪个历史节点"挂到整条木梁的 title 上，长按/悬停仍能看到。
       title={currentEvent?.title ?? latestSeenEvent?.title ?? undefined}
