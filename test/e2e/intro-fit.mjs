@@ -65,7 +65,10 @@ for (const vp of VIEWPORTS) {
       // 正文滚动区：能滚时，顶部内容必须在 scrollTop=0 时就够得着（不是被 justify-center 顶出可视区）
       const bodyEl = root.querySelector('.scroll-parchment')
       const br2 = bodyEl?.getBoundingClientRect()
-      const first = bodyEl?.firstElementChild?.firstElementChild
+      /* 量的是 my-auto 那一层，不是它的第一个子元素：
+         首屏主视觉是一张 animate-ship-sway 的罗盘（带 transform 摆动），
+         动画某帧会把它自己的 rect 顶上去几个像素，量子元素会偶发假红。 */
+      const first = bodyEl?.firstElementChild
       const fRect = first?.getBoundingClientRect()
       const canScroll = !!bodyEl && bodyEl.scrollHeight > bodyEl.clientHeight + 2
       const fadeEl = bodyEl?.parentElement?.lastElementChild
