@@ -122,6 +122,9 @@ export default function EventCard() {
   /**
    * 被取向门槛挡在外面的选项，只报「有几条、要什么」。
    *
+   * 字色用 gold-500 不是 gold-600：项目规矩是 **gold-600 只做描边、不当字色**
+   * （12px 小字要 4.5:1，而卡顶那一段是 gold-900 起头的渐变，gold-600 落在 4.3 左右）。
+   *
    * 【为什么要报】R3 让"你是哪种人"改变你能选什么，但被挡掉的那条**完全不可见**：
    * 同一事件别人四个选项、你三个，看起来像内容缺失（本项目的老毛病：
    * 玩家看不见的规则 = 看起来像 bug）。只报存在与门槛，不报内容 ——
@@ -479,7 +482,7 @@ export default function EventCard() {
                      放在描述与选项之间，任何一档都在首屏。 */
                   <p
                     data-testid="event-gated-hint"
-                    className="-mt-3 mb-4 text-center text-[12px] font-serif text-gold-600"
+                    className="-mt-3 mb-4 text-center text-[12px] font-serif text-gold-500"
                   >
                     另有 {gatedHints.length} 条路，要「{gatedHints.join('」「')}」才看得见
                   </p>
