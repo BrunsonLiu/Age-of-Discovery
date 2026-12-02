@@ -215,7 +215,7 @@ export default function IntroScreen() {
           <p className="font-serif text-gold-300 text-sm leading-relaxed max-w-md mb-4 [@media(max-height:520px)]:hidden">
             没有对错，选一个就好。
           </p>
-          <div className="grid grid-cols-1 gap-2.5 w-full max-w-md">
+          <div className="grid grid-cols-1 [@media(max-height:520px)]:grid-cols-2 gap-2.5 w-full max-w-md [@media(max-height:520px)]:max-w-3xl">
             {MODE_CARDS.map(m => {
               const selected = gameMode === m.id
               return (
@@ -283,7 +283,7 @@ export default function IntroScreen() {
             收紧的三处是"内边距 / 卡片间距 / 标题字号"，**不动徽章尺寸** ——
             徽章是这屏唯一的识别线索，缩回去就又变回棕色糊块。
           */}
-          <div className="grid grid-cols-1 gap-1.5 sm:gap-2 w-full max-w-md">
+          <div className="grid grid-cols-1 [@media(max-height:520px)]:grid-cols-2 gap-1.5 sm:gap-2 w-full max-w-md [@media(max-height:520px)]:max-w-3xl">
             {traits.map(trait => {
               const selected = selectedTrait === trait.id
               return (
@@ -421,7 +421,7 @@ export default function IntroScreen() {
         className="absolute inset-0 w-full h-full object-cover opacity-90"
       />
       <div
-        className={`parchment-bg-dark gold-border rounded-xl p-5 sm:p-8 [@media(max-height:520px)]:p-4 max-w-lg w-full mx-4 relative
+        className={`parchment-bg-dark gold-border rounded-xl p-5 sm:p-8 [@media(max-height:520px)]:p-4 max-w-lg [@media(max-height:520px)]:max-w-3xl w-full mx-4 relative
           flex flex-col max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-3rem)]
           transition-all duration-300 ${fade ? 'opacity-100 scale-100' : 'opacity-0 scale-95'}`}
       >
@@ -451,7 +451,7 @@ export default function IntroScreen() {
           <div className="my-auto w-full">{page.content}</div>
         </ScrollFade>
 
-        <div className="shrink-0 flex flex-col items-center gap-2 sm:gap-4 mt-3 sm:mt-6">
+        <div className="shrink-0 flex flex-col items-center gap-2 sm:gap-4 mt-3 sm:mt-6 [@media(max-height:520px)]:mt-2 [@media(max-height:520px)]:gap-1.5">
           <button
             onClick={handleNext}
             className="btn-nautical px-8 py-2.5 rounded-lg font-pirate text-lg

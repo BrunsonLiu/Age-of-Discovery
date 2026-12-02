@@ -105,7 +105,18 @@ for (const vp of VIEWPORTS) {
         const b = [...card.querySelectorAll('button')].find(x => /翻开日志|继续/.test((x.innerText || '').trim()))
         b?.click()
       })
-      await sleep(850)
+      await sleep(400)
+      // 等渐隐的 200ms 过渡收尾（断言里比的是终态，不是中间态）
+      await page.waitForFunction(() => {
+        const el = document.querySelector('[data-testid="intro-screen"] .scroll-parchment')
+        if (!el) return true
+        const fade = el.parentElement?.lastElementChild
+        if (!fade) return true
+        const canScroll = el.scrollHeight > el.clientHeight + 2
+        const op = Number(getComputedStyle(fade).opacity)
+        return canScroll ? op > 0.99 : op < 0.01
+      }, { timeout: 3000 }).catch(() => {})
+      await sleep(120)
     }
   }
   // 收尾：回首页重来（不真的开局）
