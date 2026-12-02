@@ -4,6 +4,7 @@ import type { PanelType } from '@/types'
 import { useGameStore } from '@/store/useGameStore'
 import { useBackLabel } from './useBackLabel'
 import { useModalFocus } from '@/hooks/useModalFocus'
+import { useIsTouchPrimary } from '@/hooks/useIsMobile'
 
 interface FullScreenPanelProps {
   /** 顶部大标题，如「商品交易」 */
@@ -72,6 +73,12 @@ export default function FullScreenPanel({
    * 脚注这一行是全站唯一能挂这句话的地方：它常驻、不滚、每个面板都有。
    */
   const sailing = useGameStore(s => s.fleet.isSailing)
+  /*
+   * 【键盘提示按输入方式判，不按宽度】原来是 `hidden md:flex`：844×390 的手机横屏
+   * 宽度过了 md，脚注就写着「1–8 换面板 · Esc 回海图」—— 这台设备上两个键都没有。
+   * 航海志底栏是同一个坑（已修），这是第二处；判据在 panel-audit。
+   */
+  const isTouch = useIsTouchPrimary()
   /*
    * ---- 焦点：整屏面板一开，键盘焦点必须跟着进去 ----
    *
@@ -256,7 +263,7 @@ export default function FullScreenPanel({
           {/* 手机页脚允许换两行；桌面空间足够时才单行截断。 */}
           <span className="min-w-0 text-[12px] leading-snug md:truncate">{footer}</span>
         </span>
-        <span className="hidden md:flex items-center gap-3 text-[12px] font-serif text-gold-600 tabular-nums shrink-0">
+        <span className={`${isTouch ? 'hidden' : 'hidden md:flex'} items-center gap-3 text-[12px] font-serif text-gold-600 tabular-nums shrink-0`}>
           <span>1–8 换面板</span>
           <span className="text-gold-600">·</span>
           <span>Esc {backLabel}</span>

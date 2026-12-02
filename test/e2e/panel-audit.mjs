@@ -63,6 +63,7 @@ async function resetToPlaying(vp) {
  * 被全屏面板盖住时仍留在 DOM 里，扫整页只会一直报它们（假红）。
  */
 async function audit(name, screenshot) {
+  const isTouch = await page.evaluate(() => window.matchMedia('(pointer: coarse)').matches)
   await sleep(500)
   const r = await page.evaluate(() => {
     const root = ([...document.querySelectorAll('[data-testid="logbook-screen"], [data-testid$="-panel"]')]
@@ -104,8 +105,10 @@ async function audit(name, screenshot) {
         smallTargets.push(`${Math.round(rect.width)}×${Math.round(rect.height)}「${(el.innerText || el.getAttribute('aria-label') || '').trim().replace(/\s+/g, ' ').slice(0, 12)}」`)
       }
     }
+    // 脚注条里的键盘提示：触屏不该出现「1–8 换面板 / Esc」
+    const keyHint = /1–8 换面板/.test(root.innerText || '') || /Esc /.test(root.innerText || '')
     return {
-      W, docWidth: document.documentElement.scrollWidth,
+      W, docWidth: document.documentElement.scrollWidth, keyHint,
       offRight: [...new Set(offRight)].slice(0, 6),
       textClip: [...new Set(textClip)].slice(0, 6),
       smallText: [...new Set(smallText)].slice(0, 6),
@@ -117,6 +120,8 @@ async function audit(name, screenshot) {
   check(r.textClip.length === 0, `${name}：中文未被容器裁切${r.textClip.length ? ' → ' + r.textClip.join('、') : ''}`)
   check(r.smallText.length === 0, `${name}：中文均 ≥12px${r.smallText.length ? ' → ' + r.smallText.join('、') : ''}`)
   check(r.smallTargets.length === 0, `${name}：可点元素均 ≥32px${r.smallTargets.length ? ' → ' + r.smallTargets.join('、') : ''}`)
+  check(isTouch ? !r.keyHint : r.keyHint,
+    `${name}：${isTouch ? '触屏脚注不写 1–8 / Esc 键位' : '桌面脚注保留 1–8 / Esc 键位'}（实际 ${r.keyHint}）`)
   if (screenshot) await page.screenshot({ path: `${SHOTS}/${screenshot}` })
 }
 
