@@ -10466,6 +10466,13 @@ console.log('\n== 天数口径守卫 ==')
   assert(/compactOverPanel\s*\? 'bottom-0/.test(toast), '贴底档用 bottom-0（不再停在 bottom-20 压住正文）')
   assert(/const maxVisible = compactOverPanel \? 1 : MAX_VISIBLE/.test(toast), '贴底档只显示一条通知')
   assert(/overflow > 0 && !compactOverPanel/.test(toast), '贴底档不摆「还有 N 条」小签（会顶高通知）')
+  /*
+   * 航海志（mapStore.recordsOpen）也是整屏浮层。只判 activePanel 时，册子开着
+   * 通知会被当成"在海上"放到顶部 —— 320/390 实测压在「航海志」标题与页签上。
+   */
+  assert(/const overPanel = activePanel != null \|\| recordsOpen/.test(toast),
+    '航海志也算整屏浮层（通知同样停在下沿，不压页头页签）')
+  assert(/useMapStore\(s => s\.recordsOpen\)/.test(toast), '通知读 recordsOpen 判断册子是否开着')
 
   // 类型联合里必须有 market，否则 store 与 toast 会各说各话
   const types = readFileSync(join(process.cwd(), 'src', 'types', 'index.ts'), 'utf8')

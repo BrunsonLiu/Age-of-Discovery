@@ -1,4 +1,5 @@
 import { useGameStore } from '@/store/useGameStore'
+import { useMapStore } from '@/store/useMapStore'
 import { Compass, Scroll, Trophy, AlertTriangle, Coins, X } from 'lucide-react'
 import type { NotificationKind } from '@/types'
 import { useEffect, useRef, useState } from 'react'
@@ -98,6 +99,9 @@ export default function NotificationToast() {
     return () => timers.forEach(clearTimeout)
   }, [visible, removeNotification])
 
+  /* hooks 必须在早退之前：册子开着时也要走"停在下沿"那一档 */
+  const recordsOpen = useMapStore(s => s.recordsOpen)
+
   const handleDismiss = (id: string) => {
     setVisible(prev => prev.map(v => v.id === id ? { ...v, removing: true } : v))
     setTimeout(() => removeNotification(id), REMOVE_AFTER_ANIM_MS)
@@ -113,8 +117,15 @@ export default function NotificationToast() {
    * 而且层级本来就低一档 —— 实测整条通知被面板盖住，交易解锁的成就一次也看不见。
    * 现在：层级提到 68（见 MainMap 的 Z.NOTIFICATION），位置挪到面板下沿上方，
    * 不压标题/页签/关闭，只临时盖住底部那行按键提示。3.5 秒后自己退场。
+   * 航海志（recordsOpen）与四块操作面板同一档处理 —— 它也是整屏浮层。
    */
-  const overPanel = activePanel != null
+  /**
+   * 【航海志也是整屏浮层，不能当"没有面板"】册子走的是 `mapStore.recordsOpen`，
+   * 不是 `activePanel`。只判后者时，册子开着通知会被当成"在海上"放到顶部 ——
+   * 实测 320 / 390：卡片 52~119 直接压在「航海志」标题（32~56）与页签上；
+   * 1440 压在正文栏右上角。册子打开时同样要走"停在下沿"这一档。
+   */
+  const overPanel = activePanel != null || recordsOpen
   /**
    * 【面板开着 + 短视口：通知贴底，只盖脚注】
    * 844×390 实测：面板正文只有 285px，通知停在 bottom-20（244~310）时正好压在

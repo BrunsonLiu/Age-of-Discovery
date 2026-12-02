@@ -260,6 +260,63 @@ check(landscape.inView, `844：通知整条在屏内（${JSON.stringify(landscap
 check(!landscape.overlapsRow, '844：通知不压买入行（贴底只盖脚注）')
 check(!landscape.chip, '844：贴底档不摆「还有 N 条」小签（会把通知顶回买入行）')
 
+/* ── ⑥ 航海志开着：通知不许压页头与页签 ── */
+/*
+ * 册子走的是 mapStore.recordsOpen，不是 activePanel。只判后者时，册子开着
+ * 通知会被当成"在海上"放到顶部 —— 实测 320 / 390 卡片 52~119 直接压在
+ * 「航海志」标题（32~56）与页签上。现在册子与四块面板同一档：停在下沿。
+ */
+for (const vp of [
+  { width: 320, height: 720, name: '320' },
+  { width: 390, height: 844, name: '390' },
+  { width: 844, height: 390, name: '844x390' },
+  { width: 1440, height: 900, name: '1440' },
+]) {
+  await page.setViewport({ width: vp.width, height: vp.height, isMobile: vp.width < 1000, hasTouch: vp.width < 1000, deviceScaleFactor: 1 })
+  await page.goto(BASE, { waitUntil: 'networkidle2', timeout: 90000 })
+  await page.evaluate(() => { localStorage.clear(); sessionStorage.clear() })
+  await page.reload({ waitUntil: 'networkidle2', timeout: 90000 })
+  await page.waitForFunction(() => !!(window.__gameStore && window.__mapStore), { timeout: 30000 })
+  await page.addStyleTag({ content: '[aria-label$="的致辞"]{display:none!important}' })
+  await page.evaluate(() => {
+    const s = window.__gameStore.getState()
+    window.__gameStore.setState({
+      gamePhase: 'playing', tutorialStep: -1, showHelp: false, activePanel: null, nation: 'china',
+      fleet: { ...s.fleet, gold: 3000, currentPortId: 21, isSailing: false, day: 40 },
+    })
+    window.__mapStore.setState({ viewMode: 'chart' })
+    window.__mapStore.getState().openLogbook('task')
+  })
+  await page.waitForSelector('[data-testid="logbook-page-task"]', { visible: true, timeout: 20000 })
+  await sleep(800)
+  await page.evaluate(() => window.__gameStore.getState().addNotification(
+    { id: `book-${Math.random()}`, type: 'achievement', title: '初露锋芒', message: '第一次完成一笔跨港贸易，赚到 120 金' },
+  ))
+  await sleep(800)
+  const r = await page.evaluate(() => {
+    const card = document.querySelector('button[aria-label="关闭通知"]')?.parentElement
+    if (!card) return null
+    const cr = card.getBoundingClientRect()
+    const hitBox = (a, b) => !!a && !!b && !(a.right < b.left || b.right < a.left || a.bottom < b.top || b.bottom < a.top)
+    const h1 = [...document.querySelectorAll('h1')].find(x => /航海志/.test(x.textContent || ''))
+    const tabs = [...document.querySelectorAll('button')]
+      .filter(x => /^(任务|日志|图鉴|成就|船长)/.test((x.innerText || '').trim()))
+      .map(x => x.getBoundingClientRect())
+    return {
+      card: { l: Math.round(cr.left), t: Math.round(cr.top), r: Math.round(cr.right), b: Math.round(cr.bottom) },
+      inView: cr.top >= 0 && cr.left >= 0 && cr.right <= innerWidth + 1,
+      overlapsTitle: hitBox(cr, h1?.getBoundingClientRect()),
+      overlapsTabs: tabs.some(t => hitBox(cr, t)),
+      vw: innerWidth,
+    }
+  })
+  check(!!r, `${vp.name}·册子：通知仍渲染`)
+  check(!!r && !r.overlapsTitle, `${vp.name}·册子：通知不压「航海志」标题（卡 ${r?.card.t}~${r?.card.b}）`)
+  check(!!r && !r.overlapsTabs, `${vp.name}·册子：通知不压页签`)
+  check(!!r && r.inView && r.card.r <= r.vw + 1, `${vp.name}·册子：通知整条在屏内（${JSON.stringify(r?.card)}）`)
+  await page.screenshot({ path: `${SHOTS}/notification-book-${vp.name}.png` })
+}
+
 await page.screenshot({ path: `${SHOTS}/notification-landscape.png` })
 
 await page.screenshot({ path: `${SHOTS}/notification-mobile.png` })
