@@ -289,7 +289,7 @@ export default function FullScreenPanel({
             </span>
           )}
           {/* 手机页脚允许换两行；桌面空间足够时才单行截断。 */}
-          <span className="min-w-0 text-[12px] leading-snug md:truncate">{footer}</span>
+          <span className="min-w-0 text-[12px] leading-snug md:truncate" data-testid={`${testId}-footer`}>{footer}</span>
         </span>
         <span className={`${isTouch ? 'hidden' : 'hidden md:flex'} items-center gap-3 text-[12px] font-serif text-gold-600 tabular-nums shrink-0`}>
           <span>1–8 换面板</span>

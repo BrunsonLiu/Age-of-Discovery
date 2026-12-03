@@ -209,7 +209,12 @@ export default function PortDetail() {
       /* "都是真按钮"是写给自己的辩解，不是给玩家的信息：脚注要说清这里有什么 */
       footer={<>
         <span>修理 · 补给 · 招募 · 贸易 · 造船厂</span>
-        <span className="block md:inline">· 军官与船员在下面</span>
+        {/*
+          * 【320 换行后行首会剩一个孤零零的「·」】这段脚注是两截：手机折成两行，
+          * 第二行开头就是「· 军官与船员在下面」—— 一个没有前项的间隔号。
+          * 分隔号只在桌面并排时显示；手机另起一行时直接写字。
+          */}
+        <span className="block md:inline"><span className="hidden md:inline">· </span>军官与船员在下面</span>
       </>}
       onClose={() => setActivePanel(null)}
     >
@@ -303,7 +308,14 @@ export default function PortDetail() {
                   <span className={
                     att.tone === 'good' ? 'text-safe-400' : att.tone === 'bad' ? 'text-danger-400' : 'text-gold-500'
                   }>
-                    {att.label}（{rep > 0 ? '+' : ''}{rep}）
+                    {/*
+                      * 【原来只有一个括号里的数字】320 实测这一行是「中立（0）」——
+                      * 0 是什么？关系值、天数、还是这一港的货价档？界面里没有说。
+                      * 同一份数据在舰队面板叫"四方态度"，奖励行写"+2 声望"，
+                      * 这里也把词补上；括号换成间隔号，读起来是"中立 · 声望 0"。
+                      */}
+                    {att.label} <span className="text-gold-600" aria-hidden>·</span>{' '}声望{' '}
+                    <span className="font-mono tabular-nums">{rep > 0 ? '+' : ''}{rep}</span>
                   </span>
                 </div>
               )

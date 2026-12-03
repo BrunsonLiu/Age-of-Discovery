@@ -68,6 +68,32 @@ for (const vp of VIEWPORTS) {
   check(hasPanel, `${vp.name}：港口面板有五个铜牌`)
   if (!hasPanel) continue
 
+  /*
+   * ---- 归属行与脚注：两个"字面上的小口子" ----
+   * 实测（2026-12-03）：320 上「本港由王室话事」右侧只有一个「中立（0）」，
+   * 0 是什么没说；脚注折行后第二行以「· 军官与船员在下面」开头 ——
+   * 一个没有前项的间隔号。两处都已改，这里量文字本身，不量颜色。
+   */
+  const copy = await page.evaluate(() => {
+    const nameEl = [...document.querySelectorAll('span')].filter(el => /本港由.+话事/.test(el.textContent || '')).pop()
+    const row = nameEl?.parentElement
+    const rr = row?.getBoundingClientRect()
+    const footer = document.querySelector('[data-testid="port-panel-footer"]')
+    const lines = footer ? footer.innerText.split('\n').map(s => s.trim()).filter(Boolean) : []
+    return {
+      rowText: (row?.innerText || '').replace(/\s+/g, ' ').trim(),
+      rowH: rr ? Math.round(rr.height) : null,
+      rowW: rr ? Math.round(rr.width) : null,
+      lines, orphanDot: lines.some(l => l.startsWith('·')),
+    }
+  })
+  check(/声望\s*[+-]?\d+/.test(copy.rowText),
+    `${vp.name}：归属行写着「声望 + 数字」，不是光一个括号数字（「${copy.rowText}」）`)
+  check(!!copy.rowH && copy.rowH <= 40,
+    `${vp.name}：归属行仍是单行（高 ${copy.rowH}px ≤ 40，宽 ${copy.rowW}）`)
+  check(!copy.orphanDot,
+    `${vp.name}：页脚换行后没有以「·」开头的孤行（${copy.lines.map(l => `「${l}」`).join(' / ')}）`)
+
   for (const svc of ['repair', 'supply', 'recruit']) {
     // 滚回顶部，再点铜牌（真实触摸）
     await page.evaluate(() => {
