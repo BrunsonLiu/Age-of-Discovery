@@ -81,7 +81,16 @@ function BuyRow({ portId, pg, fleet, usedCapacity, totalCapacity, onBuy, recomme
               +2/件；而丝绸 89 金卖过去 +77/件。便宜 ≠ 能赚，这一步需要算，
               而玩家不该算。 */}
           {recommended && (
-            <span className="ml-1.5 text-gold-400 text-[12px] font-serif">· 掮客推荐</span>
+            /*
+             * 【320 上这个词被拆成「掮」+「客推荐」】商品名与标签在同一行内，
+             * 首列在 320 只有 64px（按钮列定宽 7.5rem + 单价列 4rem），
+             * CJK 逐字可断 —— 截图里是「蔗糖 · 掮 / 客推荐」。
+             * 标签整体不折（whitespace-nowrap），320 上省掉前面的间隔号另起一行，
+             * 390 起仍与商品名并排（`min-[380px]`）。
+             */
+            <span className="ml-1.5 max-[379px]:ml-0 whitespace-nowrap text-gold-400 text-[12px] font-serif">
+              <span className="hidden min-[380px]:inline">· </span>掮客推荐
+            </span>
           )}
         </span>
         {/* 手机上省掉"库存"整列，把它并进名称下方 */}
@@ -552,7 +561,7 @@ export default function TradePanel() {
                   掮客：<span className="text-gold-100">{deal.goodName}</span> ×{deal.qty}
                   <span className="text-gold-500 mx-1">→</span>
                   <span className="text-gold-100">{deal.toPortName}</span>
-                  <span className="text-gold-500 mx-1.5">·</span>
+                  <span className="text-gold-500 mx-1.5 max-[379px]:hidden">·</span>
                   {/*
                     【这三个数字不许省】
                     上一轮为了把它压成一行，删掉了「多少金 / 多少天」——
@@ -562,11 +571,20 @@ export default function TradePanel() {
                     现在用更短的写法把三样都塞回一行：
                     利润 / 天数（要算的东西）+ 本港与那边的单价（要对比的东西）。
                   */}
-                  <span className="tabular-nums text-gold-200">
-                    {deal.totalProfit} 金 / {dealDays ?? '?'} 天
-                  </span>
-                  <span className="text-gold-500 tabular-nums ml-1.5">
-                    （本港 {deal.buy} · 那边 {deal.sell}）
+                  {/*
+                    【「1720 金 / 4」+ 下一行「天」】320 实测：这句在 238px 宽里
+                    正好差两三个字，浏览器在「4」和「天」之间断了行 —— 数字和它的
+                    单位分家（更早一版还让第二行以「·」开头）。
+                    现在：整段利润/天数不折（whitespace-nowrap）；320 上让它与
+                    括号里的对比价**一起**整体挪到第二行（block），间隔号只给并排的那档。
+                  */}
+                  <span className="block min-[380px]:inline">
+                    <span className="tabular-nums text-gold-200 whitespace-nowrap">
+                      {deal.totalProfit} 金 / {dealDays ?? '?'} 天
+                    </span>
+                    <span className="text-gold-500 tabular-nums ml-1.5 whitespace-nowrap">
+                      （本港 {deal.buy} · 那边 {deal.sell}）
+                    </span>
                   </span>
                 </span>
               </p>

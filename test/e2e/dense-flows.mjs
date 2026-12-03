@@ -145,12 +145,54 @@ for (const vp of VIEWPORTS) {
         const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
         return { label: (b.innerText || '').trim(), w: Math.round(r.width), h: Math.round(r.height), hitSelf: !!hit && (hit === b || b.contains(hit)) }
       })
-      return { rowInView: rr.top >= br.top - 1 && rr.bottom <= br.bottom + 1, btns }
+      /*
+       * 【换行也要守】2026-12-03 在 320 上量到两处：
+       *   ① 掮客条「1720 金 / 4」+ 下一行「天」—— 数字与单位分家；
+       *   ② 商品名后的小签「· 掮客推荐」被拆成「· 掮」/「客推荐」。
+       * 这两处都不会让页面溢出、字号也够，审计量不到 —— 只能数"渲染成几行"。
+       * Range.getClientRects() 给的是真实行盒：一段文字必须只占 1 行。
+       */
+      /*
+       * 数"渲染成几行"：Range 会给**每个文本节点**一个 rect（`{a} 金 / {b} 天`
+       * 在 DOM 里是好几段文本），所以不能数 rect 个数，要按 top 去重。
+       */
+      const lineCount = (el) => {
+        if (!el) return null
+        const range = document.createRange()
+        range.selectNodeContents(el)
+        const rs = [...range.getClientRects()].filter(r => r.width > 2 && r.height > 2)
+        const tops = []
+        for (const r of rs) if (!tops.some(t => Math.abs(t - r.top) < 3)) tops.push(r.top)
+        return tops.length
+      }
+      const rec = panel.querySelector('[data-testid="trade-recommend"]')
+      /*
+       * 取"最里层"的匹配 span：外层容器（整句 span）也包含同样的文字，
+       * 拿外层去量必然是多行 —— 那是把容器当成了这一句。
+       */
+      const deepest = (root, pred) => {
+        const all = [...root.querySelectorAll('span')].filter(pred)
+        return all.filter(el => !all.some(o => o !== el && el.contains(o))).pop() ?? null
+      }
+      const profit = rec ? deepest(rec, s => /\d+\s*金\s*\/\s*\S+\s*天/.test(s.textContent || '')) : null
+      const paren = rec ? deepest(rec, s => /（本港/.test(s.textContent || '')) : null
+      const tag = deepest(r0, s => /掮客推荐/.test(s.textContent || ''))
+      return {
+        rowInView: rr.top >= br.top - 1 && rr.bottom <= br.bottom + 1, btns,
+        recommend: !!rec,
+        profitLines: lineCount(profit), parenLines: lineCount(paren), tagLines: lineCount(tag),
+      }
     })
     check(!!row, `${vp.name}·贸易：有买入行`)
     check(!!row?.rowInView, `${vp.name}·贸易：买入行整块在正文内`)
     check(!!row && row.btns.length >= 3 && row.btns.every(b => b.h >= 32), `${vp.name}·贸易：数量键 ${row?.btns.map(b => `${b.label}:${b.w}×${b.h}`).join(' ')}`)
     check(!!row && row.btns.every(b => b.hitSelf), `${vp.name}·贸易：数量键都真实命中`)
+    check(!!row?.recommend && row.profitLines === 1,
+      `${vp.name}·贸易：掮客条的「N 金 / N 天」整体在一行（${row?.profitLines} 行，不许把「天」挤到下一行）`)
+    check(!!row?.recommend && row.parenLines === 1,
+      `${vp.name}·贸易：括号里的对比价整体在一行（${row?.parenLines} 行）`)
+    check(!!row && row.tagLines === 1,
+      `${vp.name}·贸易：「掮客推荐」不被拆词（${row?.tagLines} 行）`)
     check(errors.length === 0, `${vp.name}·贸易：无页面错误${errors.length ? ' → ' + errors[0] : ''}`)
     await page.screenshot({ path: `${SHOTS}/dense-trade-${vp.name}.png` })
     await page.close()
