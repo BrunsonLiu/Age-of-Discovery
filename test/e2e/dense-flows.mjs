@@ -198,6 +198,76 @@ for (const vp of VIEWPORTS) {
     await page.close()
   }
 
+  // ── ②b 贸易卖出行：货物名/标签不许被拆成单字；脚注要跟页签走 ──
+  {
+    const { page, errors } = await open(vp)
+    await page.evaluate(() => {
+      const s = window.__gameStore.getState()
+      window.__gameStore.setState({
+        gamePhase: 'playing', tutorialStep: -1, showHelp: false, activePanel: 'trade', nation: 'ming',
+        fleet: {
+          ...s.fleet, gold: 5000, currentPortId: 21, isSailing: false, day: 40,
+          cargo: [{ goodId: 1, quantity: 40, avgPrice: 8 }, { goodId: 3, quantity: 12, avgPrice: 40 }],
+        },
+      })
+      window.__mapStore.setState({ viewMode: 'chart' })
+    })
+    await page.waitForSelector('[data-testid="trade-panel"]', { visible: true, timeout: 20000 })
+    await sleep(600)
+    await page.evaluate(() => {
+      const b = [...document.querySelectorAll('[data-testid="trade-panel"] button')].find(x => (x.textContent || '').trim() === '出售')
+      b?.click()
+    })
+    await sleep(700)
+    const sell = await page.evaluate(() => {
+      const panel = document.querySelector('[data-testid="trade-panel"]')
+      const rows = [...panel.querySelectorAll('[data-testid="trade-sell-row"]')]
+      /** 行盒 top 去重 = 渲染成几行 */
+      const lineCount = (el) => {
+        if (!el) return null
+        const r = document.createRange()
+        r.selectNodeContents(el)
+        const tops = []
+        for (const x of [...r.getClientRects()].filter(q => q.width > 2 && q.height > 2)) {
+          if (!tops.some(t => Math.abs(t - x.top) < 3)) tops.push(x.top)
+        }
+        return tops.length
+      }
+      /* 名字与标签在同一个 span 里：只量**名字那个文本节点**占几行
+         （整段 2 行是正常的：第一行名字、第二行「不收」；名字自己折成两行才是错）。 */
+      const nameLines = (row) => {
+        const span = row.querySelector('span')
+        const tn = span ? [...span.childNodes].find(n => n.nodeType === 3 && (n.textContent || '').trim()) : null
+        if (!tn) return null
+        const r = document.createRange()
+        r.selectNodeContents(tn)
+        return [...r.getClientRects()].filter(q => q.width > 2 && q.height > 2).length
+      }
+      return {
+        rows: rows.map(row => ({
+          h: Math.round(row.getBoundingClientRect().height),
+          nameLines: nameLines(row),
+          text: (row.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 28),
+        })),
+        footer: (panel.querySelector('[data-testid="trade-panel-footer"]')?.innerText || '').replace(/\s+/g, ' ').trim(),
+      }
+    })
+    check(sell.rows.length >= 2, `${vp.name}·出售：至少两行货（${sell.rows.length}）`)
+    /* 320 首列只有 64px：标签一旦被逐字拆开，行高会从 79 涨到 113 —— 96 是分界。
+       （「本港不收，折价」八字符在 64px 里必然断，所以窄屏只留「不收」一行。） */
+    if (vp.width < 380) {
+      check(sell.rows.every(r => r.h <= 96),
+        `${vp.name}·出售：一行货不超过三行字（行高 ${sell.rows.map(r => r.h).join('/')} ≤ 96）`)
+    }
+    check(sell.rows.every(r => r.nameLines === 1),
+      `${vp.name}·出售：货物名不被拆成单字（${sell.rows.map(r => `${r.nameLines}行「${r.text}」`).join(' / ')}）`)
+    check(/卖出/.test(sell.footer) && !/\+1/.test(sell.footer),
+      `${vp.name}·出售：脚注写「直接卖出」，不是买页的 +1/+5/+10（「${sell.footer}」）`)
+    check(errors.length === 0, `${vp.name}·出售：无页面错误${errors.length ? ' → ' + errors[0] : ''}`)
+    await page.screenshot({ path: `${SHOTS}/dense-sell-${vp.name}.png` })
+    await page.close()
+  }
+
   // ── ③ 港口朝贡行（china / 广州 / 船上有香料 9）──
   {
     const { page, errors } = await open(vp)

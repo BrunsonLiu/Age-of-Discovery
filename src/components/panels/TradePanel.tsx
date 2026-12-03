@@ -74,7 +74,7 @@ function BuyRow({ portId, pg, fleet, usedCapacity, totalCapacity, onBuy, recomme
       )}
 
       <div className="min-w-0">
-        <span className="text-gold-100 text-[14px] font-serif leading-none">
+        <span className="whitespace-nowrap text-gold-100 text-[14px] font-serif leading-none max-[379px]:block">
           {good.nameCn}
           {/* 标出"掮客让你买的这一件"。没有这个标记时，玩家在五件货里只能靠
               "哪件便宜"来选——实测开局最便宜的烟草 52 金，卖到最近的加的斯只
@@ -201,7 +201,24 @@ function SellRow({ portId, item, onSell }: {
       <div className="min-w-0">
         <span className="text-gold-100 text-[14px] font-serif leading-none">
           {good.nameCn}
-          {!tradedHere && <span className="text-gold-500 text-[12px]"> · 本港不收，折价</span>}
+          {/*
+            * 【320 上这行被拆成竖排】首列只有 64px，而「· 本港不收，折价」要 96px ——
+            * CJK 逐字可断，实测排成「朗姆酒 ·」/「本港不」/「收，折价」，
+            * 一张卖出行从 72px 涨到 113px，读起来像竖排标签。
+            * 现在只允许在「本港不收」与「（折价收）」之间换行，两截各自不折。
+            */}
+          {!tradedHere && (
+            <>
+              {/*
+                * 320 首列只有 64px：「· 本港不收，折价」要 96px，CJK 逐字可断 ——
+                * 实测排成「朗姆酒 ·」/「本港不」/「收，折价」，一张行从 72 涨到 113px；
+                * 只把标签缩短还不够 —— 名字会被挤成「烟 / 草」，所以窄屏让名字整块 nowrap、
+                * 标签单独起一行，只留「不收」（为什么这么便宜由脚注「本港不收的货按折价收」解释）。
+                */}
+              <span className="text-gold-500 text-[12px] max-[379px]:hidden"> · 本港不收<span className="whitespace-nowrap">（折价收）</span></span>
+              <span className="hidden text-gold-500 text-[12px] max-[379px]:block max-[379px]:mt-0.5">不收</span>
+            </>
+          )}
         </span>
         <span className="sm:hidden block text-gold-500 text-[12px] font-serif mt-0.5 tabular-nums">
           持有 {item.quantity}
@@ -376,7 +393,13 @@ export default function TradePanel() {
       width="lg"
       title="商品交易"
       subtitle={`${ports.find(p => p.id === portId)?.nameCn ?? ''} · 第 ${fleet.day} 天`}
-      footer="点 +1 / +5 / +10 直接成交；屏幕上的价格就是结算价"
+      /*
+       * 脚注以前是死字符串「点 +1 / +5 / +10」—— 出售页的按钮明明是 −1/−5/−10，
+       * 玩家照着脚注找「+1」找不到。按页签分两句，两句说的都是屏幕上真有的东西。
+       */
+      footer={tab === 'buy'
+        ? '点 +1 / +5 / +10 直接成交；屏幕上的价格就是结算价'
+        : '点 −1 / −5 / −10 直接卖出；本港不收的货按折价收'}
       onClose={() => setActivePanel(null)}
     >
       {/*
