@@ -19,7 +19,9 @@ const check = (ok, label) => {
   if (ok) { pass++; console.log(`  ✓ ${label}`) } else { fail++; console.log(`  ✗ ${label}`) }
 }
 
-const b = await puppeteer.launch({ executablePath: process.env.EDGE_PATH, headless: true, args: ['--no-sandbox'] })
+const b = await puppeteer.launch({ // 默认用本机 Edge：这三个脚本原来只读 env，没设变量时 puppeteer-core
+// 直接抛 `An executablePath or channel must be specified` —— 整条 seg3 链在这里断掉。
+  executablePath: process.env.EDGE_PATH ?? 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', headless: true, args: ['--no-sandbox'] })
 const page = await b.newPage()
 const errs = []
 page.on('pageerror', e => errs.push(e.message))

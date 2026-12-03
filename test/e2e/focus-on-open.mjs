@@ -50,8 +50,11 @@ const before = await page.evaluate(() => document.activeElement?.getAttribute('d
 check(before === 'map-mode-toggle', `先把焦点放在地图按钮上（${before}）`)
 
 // ① 按 7 开贸易
+// 固定 sleep(700) 在负载高时会漏（2026-12-03 在 seg3 链里偶发：面板还没挂上，
+// 后面那句 root.querySelectorAll 直接抛 null）。改成等选择器出现，再兜 200ms。
 await page.keyboard.press('7')
-await sleep(700)
+await page.waitForSelector('[data-testid="trade-panel"]', { visible: true, timeout: 5000 }).catch(() => {})
+await sleep(200)
 const inTrade = await page.evaluate(() => {
   const root = document.querySelector('[data-testid="trade-panel"]')
   const ae = document.activeElement
@@ -77,6 +80,8 @@ check(afterTab.inside, `Tab 的第一站在面板里（${afterTab.text || '空'}
 // "看得见的都不响应、响应的都看不见"。
 const loop = await page.evaluate(async () => {
   const root = document.querySelector('[data-testid="trade-panel"]')
+  // 面板没挂上时不要把 null 当元素用（会在链里整段崩掉，看起来像应用崩了）
+  if (!root) return { focusables: 0, missing: true }
   const focusables = [...root.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])')]
     .filter(el => el.offsetParent !== null || el.getClientRects().length > 0).length
   return { focusables }

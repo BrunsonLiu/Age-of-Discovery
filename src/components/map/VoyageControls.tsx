@@ -46,7 +46,8 @@ export default function VoyageControls({ placement = 'float' }: { placement?: 'f
   return (
     <div
       data-testid="voyage-controls"
-      className={placement === 'stack' ? 'px-2 pb-1.5' : 'absolute left-3 bottom-16 z-20'}
+      className={placement === 'stack' ? 'px-2 pb-1.5' : 'absolute left-3 z-20'}
+      style={placement === 'stack' ? undefined : { bottom: 'calc(var(--bar-h, 58px) + 8px)' }}
     >
       <div
         className="mx-auto flex w-fit max-w-full flex-wrap items-center gap-1 rounded-lg px-1.5 py-1"

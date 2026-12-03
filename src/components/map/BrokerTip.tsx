@@ -133,7 +133,9 @@ export default function BrokerTip({ placement = 'float', fallback }: { placement
       : `return:${portId}:${back!.toPortId}`
   if (dismissed === key) return fallback ?? null
 
-  const wrapper = placement === 'stack' ? 'px-2 pb-1.5' : 'absolute left-3 bottom-16 z-20'
+  const wrapper = placement === 'stack' ? 'px-2 pb-1.5' : 'absolute left-3 z-20'
+  // 底栏会折成两行（<1360 时实测 98px）：抬多高由 BottomBar 写进 --bar-h
+  const wrapperStyle = placement === 'stack' ? undefined : { bottom: 'calc(var(--bar-h, 58px) + 8px)' }
 
   const cardStyle = {
     maxWidth: 320,
@@ -229,7 +231,7 @@ export default function BrokerTip({ placement = 'float', fallback }: { placement
 
   if (compact) {
     return (
-      <div className={`${wrapper} pointer-events-none`}>
+      <div className={`${wrapper} pointer-events-none`} style={wrapperStyle}>
         <div className="mx-auto rounded-lg overflow-hidden pointer-events-none" style={cardStyle} data-broker-compact="1">
           <div className="flex items-center gap-x-2 pl-2 pr-1 py-1.5">
             {/*
@@ -273,7 +275,7 @@ export default function BrokerTip({ placement = 'float', fallback }: { placement
   }
 
   return (
-    <div className={`${wrapper} pointer-events-none`}>
+    <div className={`${wrapper} pointer-events-none`} style={wrapperStyle}>
       <div className="mx-auto rounded-lg overflow-hidden pointer-events-none" style={cardStyle} data-broker-compact="0">
         <div className="flex items-center justify-between pl-3 pr-1.5 pt-1.5">
           <span className="font-serif text-[13px] tracking-wide text-gold-400">

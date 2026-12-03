@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useLayoutEffect, useRef } from 'react'
 import { Anchor, Navigation, Coins, RotateCcw, Pause, Sailboat, Shield, Package, Skull, SlidersHorizontal, X } from 'lucide-react'
 import { useGameStore } from '@/store/useGameStore'
 import { useMapStore } from '@/store/useMapStore'
@@ -44,6 +44,26 @@ function ShipVital({ icon, pct, color, title }: {
 }
 
 export default function BottomBar({ compact = false }: { compact?: boolean }) {
+  /*
+   * 【底栏会折成两行，上面那些浮卡还按 52px 算】
+   * 这条梁是 `flex-wrap`（<1360 允许换行）。实测 1024/1100 宽下它高 **98px**，
+   * 而掮客卡与航行控件都写死 `bottom-16`（64px）—— 卡片的「买进并起航」
+   * 正好被梁盖住（1024×768 中心点命中的是 DIV.wood-beam--foot）。
+   * 把实测高度写成 CSS 变量，浮卡改成 `calc(var(--bar-h) + 8px)`：
+   * 梁是 58 就抬 66、是 98 就抬 106，谁折行都自动跟着走。
+   */
+  const barRef = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const el = barRef.current
+    if (!el) return
+    const apply = () => {
+      document.documentElement.style.setProperty('--bar-h', `${Math.round(el.getBoundingClientRect().height)}px`)
+    }
+    apply()
+    const ro = new ResizeObserver(apply)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
   // 船只详情浮层。常驻只留船图和船名，细节点开才出现（见 ShipCard 注释）
   const [showShipCard, setShowShipCard] = useState(false)
   // 手机紧凑栏：图层、声音、重开收进工具抽屉，常用读数与速度仍一眼可见。
@@ -499,6 +519,7 @@ export default function BottomBar({ compact = false }: { compact?: boolean }) {
         还能让的宽度：收到 8px 后总宽降 20px，四种状态（停泊/航行/事件/岸上）
         都不会再把内容挤到柱子外。justify-between 会在有余量时把间距补回去，
         所以宽屏观感不变。 */
+      ref={barRef}
       className="wood-beam--foot relative px-2 py-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 min-[1360px]:flex-nowrap md:py-2"
       style={{
         /* 与顶栏同一根梁的"下半截"：渐变方向反转（贴屏幕底边的一侧更亮），
