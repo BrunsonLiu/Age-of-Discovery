@@ -166,7 +166,13 @@ const mobile = await page.evaluate(() => {
 })
 check(mobile.scrollable, '整屏可滚（内容高于视口时不会把下面的按钮切掉）')
 check(mobile.btnBottom != null, `「接着看海」按钮在 DOM 里（底边 ${mobile.btnBottom} / 视口 ${mobile.vh}）`)
-// 按钮在首屏之外是正常的（内容长）；但必须能滚到 —— scrollIntoView 后中心点要命中自己
+/*
+ * 2026-12-03 改口径：按钮行现在是 **sticky 贴底**，所以"不用滚就看得到"才是对的。
+ * 改之前实测 320×720 内容 990 高、按钮在 896 —— 翻船后第一眼没有任何出口，
+ * 而这一屏的出路只有这两颗。
+ */
+check(!mobile.clipped, `不滚动就能看到「接着看海」（底边 ${mobile.btnBottom} ≤ 视口 ${mobile.vh}）`)
+// 滚到底之后中心点仍要命中自己（sticky 不能把它顶到别的东西后面）
 const hit = await page.evaluate(async () => {
   const btn = document.querySelector('[data-testid="continue-as-visitor"]')
   if (!btn) return null
@@ -182,6 +188,28 @@ const hit = await page.evaluate(async () => {
   }
 })
 check(!!hit && hit.ok, `滚到之后中心点命中自己（rect ${hit?.rect} / 命中 ${hit?.tag}.${hit?.cls}）`)
+
+/*
+ * 七·b 320×720：这一档内容最挤（990 高 / 视口 720），是最容易"看不到出口"的尺寸。
+ * 两颗按钮都必须在不滚动时就落在视口内。
+ */
+await page.setViewport({ width: 320, height: 720 })
+await sleep(700)
+const small = await page.evaluate(() => {
+  const ids = ['continue-as-visitor', 'gameover-reset']
+  const out = {}
+  for (const id of ids) {
+    const el = document.querySelector(`[data-testid="${id}"]`) ??
+      [...document.querySelectorAll('button')].find(b => /重新起航/.test(b.textContent || ''))
+    const r = el?.getBoundingClientRect()
+    out[id] = r ? { bottom: Math.round(r.bottom), inView: r.top >= 0 && r.bottom <= innerHeight + 1 } : null
+  }
+  return { out, vh: innerHeight }
+})
+check(!!small.out['continue-as-visitor'] && small.out['continue-as-visitor'].inView,
+  `320·不滚动就能看到「接着看海」（底边 ${small.out['continue-as-visitor']?.bottom} ≤ ${small.vh}）`)
+check(Object.values(small.out).filter(Boolean).every(b => b.inView),
+  `320·「重新起航」也在视口内（底边 ${Object.values(small.out).map(b => b?.bottom).join(' / ')}）`)
 
 /* ── 八、点「接着看海」真的进参观模式（进度不清） ── */
 console.log('\n=== 接着看海 ===')

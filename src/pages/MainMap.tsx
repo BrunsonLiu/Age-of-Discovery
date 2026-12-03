@@ -1163,6 +1163,15 @@ export default function MainMap() {
               翻船不再只有「重新起航」一条路。日志、图鉴、称号是这一局攒下的东西，
               因为一次士气归零全清掉，等于前面所有"会累积"的承诺一次性作废。
             */}
+            {/*
+              * 【终局的出路在每一台手机上都掉到首屏之外】实测 320×720：内容 990 高，
+              * 「接着看海」在 896、「重新起航」在 948 —— 玩家翻船后第一眼看不到任何出口，
+              * 得先往下滚。上面那条注释写的就是"唯一的出路不该需要滚一下才看得见"，
+              * 1440×900 收间距只能治大屏，手机上还是够不着。
+              * 现在把按钮行 sticky 到滚动区底部（带一层深色渐隐，避免正文从底下透出来），
+              * 滚到哪儿都能点；滚动到底时它自然落回内容末尾，不遮最后一段。
+              */}
+            <div className="sticky bottom-0 z-10 -mx-3 px-3 pt-6 pb-2 backdrop-blur-[3px] bg-gradient-to-t from-[#0b0906] from-45% via-[#0b0906]/85 to-transparent">
             <div className="flex flex-wrap items-center justify-center gap-2">
               <button
                 onClick={continueAsVisitor}
@@ -1179,6 +1188,7 @@ export default function MainMap() {
                 {gamePhase === 'retired' ? '以新船长再来一局' : '重新起航'}
               </button>
             </div>
+</div>
           </div>
         </div>
       )}
