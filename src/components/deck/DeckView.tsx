@@ -2471,17 +2471,15 @@ export default function DeckView() {
         远洋 · 视野内无陆地
       </div>
       {/*
-        * 「你在哪」的常驻提示。舱内与甲板是两个空间，而画面里看不出边界
-        * （舱内四面都是木板）—— 一行小字比一个弹窗省事得多。
+        * 【舱内不再单独挂一枚「船长室」徽标】
+        * 左边那枚 HUD 进舱后本来就改口成「船长室 · 海图桌」（见帧循环里的
+        * hudRef.textContent）—— 同一行走廊的同一高度上再钉一枚居中的
+        * 「船长室」，两枚小签说的是同一句话：
+        *   · 320 上左边 HUD 到 x≈145、居中徽标从 x≈126 起，**两块直接压在一起**；
+        *   · 844 上不重叠，但读起来像"同一个标签写了两次"。
+        * 位置感由 HUD 那句「船长室 · 海图桌」给（比单独的「船长室」还多说了
+        * 桌上有海图），回甲板后它的文字自动回到海岸距离。
         */}
-      {walking && inCabin ? (
-        <div
-          data-testid="deck-cabin-badge"
-          className="pointer-events-none absolute left-1/2 top-[5.5rem] -translate-x-1/2 rounded-md border border-gold-600/30 bg-black/45 px-3 py-1 text-xs tracking-[0.2em] text-gold-300 backdrop-blur-sm"
-        >
-          船长室
-        </div>
-      ) : null}
       {walking && spot ? (
         <DeckSpotPanel
           spot={spot}

@@ -11995,6 +11995,14 @@ console.log('\n== 天数口径守卫 ==')
 {
   const view = readFileSync(join(process.cwd(), 'src', 'components', 'deck', 'DeckView.tsx'), 'utf8')
   assert(/post\.render\(scene, camera\)/.test(view), '船上视角要走后处理')
+  /*
+   * 舱内的"你在哪"只有一处说法：左边 HUD 进舱后改口成「船长室 · 海图桌」。
+   * 曾经另挂一枚居中徽标（deck-cabin-badge）说同一句话 —— 320 上左边 HUD 到
+   * x≈145、居中徽标从 x≈126 起，两块直接压在一起。删掉后不再加回来。
+   */
+  assert(!/deck-cabin-badge/.test(stripComments(view)),
+    '舱内不再挂第二枚「船长室」徽标（与 HUD 重复，320 会叠字）')
+  assert(/船长室 · 海图桌/.test(view), '进舱后 HUD 改口成「船长室 · 海图桌」')
   assert(!/^\s*renderer\.render\(scene, camera\)/m.test(view), '不许留一条绕过 post 的渲染路径')
   assert(/post\.setThreshold\(/.test(view), '阈值要按场景单独设定')
   /*

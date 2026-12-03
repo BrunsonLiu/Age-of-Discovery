@@ -49,7 +49,7 @@ const DECK = process.argv.includes('--deck')
  * 可选：进船上视角后**再站上甲板**（--deck-walk）。
  * 站着走动时 HUD 上的字最多（货舱/载重/航速/下一步天数 + 底部两行提示），
  * 而它们全都压在海面或船板上 —— 只审"贴着海面"那一态不够。
- * 这一态还带船长室分支（`deck-cabin-badge`），也必须算进去。
+ * 这一态还带船长室分支（进舱后 HUD 改口成「船长室 · 海图桌」），也必须算进去。
  */
 const DECK_WALK = process.argv.includes('--deck-walk')
 const DECK_ANY = DECK || DECK_WALK

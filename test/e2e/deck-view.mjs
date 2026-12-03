@@ -324,19 +324,24 @@ const c1 = await crewNow()
 check(c1.shown.length === 0, `船员清零后甲板上没人（实测 ${c1.shown.length} 个还在）`)
 
 // ---- ⑤e 船长室：点舱门进舱、舱内撞墙不出界、点门回甲板 ----
+/*
+ * 舱内的"身份标签"只有一处：左边那枚 HUD（进舱后改口成「船长室 · 海图桌」）。
+ * 曾经还有一枚居中徽标（deck-cabin-badge），与 HUD 说同一句话，320 上两块
+ * 直接压在一起 —— 已删，判据改成数"舱内标签出现几次"，多一处就红。
+ */
 const cabinState = () => page.evaluate(() => {
   const w = window.__deckWalk?.get()
-  return {
-    walk: w,
-    hud: document.querySelector('[data-testid=deck-coast-hud]')?.textContent ?? '',
-    badge: !!document.querySelector('[data-testid=deck-cabin-badge]'),
-  }
+  const hud = document.querySelector('[data-testid=deck-coast-hud]')?.textContent ?? ''
+  /* 数"提到船长室的节点"：应当只有左边那枚 HUD 一个（它写的是「船长室 · 海图桌」） */
+  const labels = [...document.querySelectorAll('div,span')]
+    .filter(el => el.children.length === 0 && /船长室/.test((el.textContent || '').trim())).length
+  return { walk: w, hud, labels }
 })
 // 站到舵轮右后方，正对舱门
 await page.evaluate(() => window.__deckWalk?.set({ x: 1.5, z: -9.2, yaw: Math.PI - 0.12, pitch: -0.18 }))
 await sleep(1200)
 const before = await cabinState()
-check(!before.badge, '进舱前没有「船长室」提示')
+check(!before.hud.includes('船长室'), '进舱前 HUD 报的是海岸距离，不是「船长室」')
 const doorPt = await page.evaluate(() => {
   const THREE = window.__THREE, o = window.__deckScene.getObjectByName('ship-cabin-door')
   if (!o) return null
@@ -357,8 +362,8 @@ if (doorPt) {
   await sleep(1200)
   const inside = await cabinState()
   check(inside.walk.z < -12.4, `点舱门后站进了舱里（z=${inside.walk.z?.toFixed(2)}）`)
-  check(inside.hud.includes('船长室'), '舱内 HUD 换成「船长室」（不再报海岸距离）')
-  check(inside.badge, '舱内有「船长室」提示')
+  check(inside.hud.includes('船长室'), '舱内 HUD 换成「船长室 · 海图桌」（不再报海岸距离）')
+  check(inside.labels === 1, `舱内只有一处写着「船长室」（实际 ${inside.labels} 处，多一处就会在 320 上叠字）`)
   // 舱内朝船尾一直走：不许穿出后壁
   await page.evaluate(() => window.__deckWalk?.set({ x: 0, z: -14.5, yaw: Math.PI, pitch: 0 }))
   await sleep(400)
@@ -389,7 +394,7 @@ if (doorPt) {
   await sleep(1200)
   const out = await cabinState()
   check(out.walk.z > -12.4, `点内门后回到甲板（z=${out.walk.z?.toFixed(2)}）`)
-  check(!out.badge, '回甲板后「船长室」提示消失')
+  check(!out.hud.includes('船长室'), '回甲板后 HUD 回到海岸距离')
 }
 
 // ---- ⑤f 桅顶三角旗：数量、方向跟着 windDir 转；水线带贴在船壳上 ----
@@ -1075,7 +1080,7 @@ check(await page.evaluate(() => !window.__deckScene), '关闭时把 __deckScene 
   })
   if (doorPt3) await page.mouse.click(doorPt3.x, doorPt3.y)
   await sleep(1100)
-  check(await page.evaluate(() => !!document.querySelector('[data-testid=deck-cabin-badge]')), '（前置）又站进了船长室')
+  check(await page.evaluate(() => (window.__deckWalk?.get?.()?.z ?? 0) < -12.4), '（前置）又站进了船长室')
 
   /*
    * 走到桌子正面、低头看那张图。
