@@ -200,17 +200,29 @@ const mobileToast = await page.evaluate(() => {
     inView: cr.left >= 0 && cr.top >= 0 && cr.right <= innerWidth + 1 && cr.bottom <= innerHeight + 1,
     msgCls: msg?.className || '',
     msgLines: mr ? Math.round(mr.height / 18) : 0,
-    msgClipped: msg ? msg.scrollHeight > msg.clientHeight + 1 : false,
+    msgW: msg ? Math.round(msg.clientWidth) : null,
+    msgSW: msg ? Math.round(msg.scrollWidth) : null,
+    msgClipped: msg ? msg.scrollWidth > msg.clientWidth + 1 : false,
+    vw: innerWidth,
   }
 })
 check(!!mobileToast, '390：面板打开时通知仍渲染')
 check(!!mobileToast?.inView, `390：通知整条在屏内（${JSON.stringify(mobileToast?.card)}）`)
-check(!!mobileToast && !mobileToast.msgClipped, `390：成就正文两行装得下、数字没被截（高 ${mobileToast?.msgLines} 行）`)
-check(!!mobileToast && !/truncate/.test(mobileToast.msgCls), '390：成就正文走两行而不是单行 truncate')
-/* 手机上的通知是定宽 352 居中，不是"左右各 8px 的通栏"：
-   844×390 实测通栏是 828px（一句话铺满 98% 屏）且压住「船上 / 2D 海图」那一行。 */
-check(!!mobileToast && mobileToast.card.r - mobileToast.card.l <= 360,
-  `390：通知是定宽条（${mobileToast ? mobileToast.card.r - mobileToast.card.l : '?'}px ≤ 360）`)
+/*
+ * 【口径 2026-12-03 再改一次】面板 / 册子 / 帮助任一打开时，通知统一做成
+ * "贴底一条"（单行、内边距 1、只显示一条），理由是位置：
+ * 桌面停在 bottom-20 与短视口贴底都会压到正文行（844 的面板正文只有 285px，
+ * 停在中段正好盖住货物表头与掮客那一行）。既然铁定要盖，就只盖脚注那条静态说明。
+ * 于是这里不再要求"两行"，改守两件更要紧的事：
+ *   ① 正文没有被截——数字被切一半比不显示更糟（320 实测 216px 够放 19 字）；
+ *   ② 条宽 ≤ 视口 − 16（不是通栏），高度 ≤ 52（只盖脚注 + 一点点正文）。
+ */
+check(!!mobileToast && !mobileToast.msgClipped,
+  `390：贴底条的正文没被截（可用 ${mobileToast?.msgW}px / 需要 ${mobileToast?.msgSW}px）`)
+check(!!mobileToast && mobileToast.card.r - mobileToast.card.l <= mobileToast.vw - 8,
+  `390：贴底条不是通栏（${mobileToast ? mobileToast.card.r - mobileToast.card.l : '?'}px ≤ 视口 − 16）`)
+check(!!mobileToast && mobileToast.card.b - mobileToast.card.t <= 52,
+  `390：贴底条高度只盖脚注（${mobileToast ? mobileToast.card.b - mobileToast.card.t : '?'}px ≤ 52）`)
 
 /* ── ⑤ 844×390 + 面板：通知贴底，不许压住买入行 ── */
 /*
@@ -315,6 +327,70 @@ for (const vp of [
   check(!!r && !r.overlapsTabs, `${vp.name}·册子：通知不压页签`)
   check(!!r && r.inView && r.card.r <= r.vw + 1, `${vp.name}·册子：通知整条在屏内（${JSON.stringify(r?.card)}）`)
   await page.screenshot({ path: `${SHOTS}/notification-book-${vp.name}.png` })
+}
+
+/* ── ⑦ 帮助开着：通知不许落在手册正文里（看起来像"书里夹了张卡"） ── */
+/*
+ * 帮助的开关是 showHelp（第三块整屏浮层，与 activePanel / recordsOpen 并列）。
+ * 只判前两个时，帮助开着通知回到"海上"的顶部位置：320 实测卡片 52~119 卡在
+ * 「航海指南」标题与目录之间；1440 落在正文栏顶部。现在与面板/册子同一档：贴底一条。
+ */
+for (const vp of [
+  { width: 320, height: 720, name: '320' },
+  { width: 390, height: 844, name: '390' },
+  { width: 844, height: 390, name: '844x390' },
+  { width: 1440, height: 900, name: '1440' },
+]) {
+  await page.setViewport({ width: vp.width, height: vp.height, isMobile: vp.width < 1000, hasTouch: vp.width < 1000, deviceScaleFactor: 1 })
+  await page.goto(BASE, { waitUntil: 'networkidle2', timeout: 90000 })
+  await page.evaluate(() => { localStorage.clear(); sessionStorage.clear() })
+  await page.reload({ waitUntil: 'networkidle2', timeout: 90000 })
+  await page.waitForFunction(() => !!(window.__gameStore && window.__mapStore), { timeout: 30000 })
+  await page.addStyleTag({ content: '[aria-label$="的致辞"]{display:none!important}' })
+  await page.evaluate(() => {
+    const s = window.__gameStore.getState()
+    window.__gameStore.setState({
+      gamePhase: 'playing', tutorialStep: -1, showHelp: true, activePanel: null,
+      fleet: { ...s.fleet, gold: 1000, currentPortId: 1, isSailing: false, day: 20 },
+    })
+    window.__mapStore.setState({ viewMode: 'chart' })
+  })
+  await page.waitForSelector('[data-testid="help-panel"]', { visible: true, timeout: 20000 })
+  await sleep(700)
+  await page.evaluate(() => window.__gameStore.getState().addNotification(
+    { id: `help-${Math.random()}`, type: 'achievement', title: '初露锋芒', message: '第一次完成一笔跨港贸易，赚到 120 金' },
+  ))
+  await sleep(800)
+  const h = await page.evaluate(() => {
+    const card = document.querySelector('button[aria-label="关闭通知"]')?.parentElement
+    if (!card) return null
+    const cr = card.getBoundingClientRect()
+    const hitBox = (a, b) => !!a && !!b && !(a.right < b.left || b.right < a.left || a.bottom < b.top || b.bottom < a.top)
+    const help = document.querySelector('[data-testid="help-panel"]')
+    const h1 = help.querySelector('h1')
+    const close = [...help.querySelectorAll('button')].find(x => /回海图/.test(x.textContent || ''))
+    const dirs = [...help.querySelectorAll('nav[aria-label="目录"] button')].map(b => b.getBoundingClientRect())
+    return {
+      card: { l: Math.round(cr.left), t: Math.round(cr.top), r: Math.round(cr.right), b: Math.round(cr.bottom) },
+      overlapsTitle: hitBox(cr, h1.getBoundingClientRect()),
+      overlapsClose: hitBox(cr, close?.getBoundingClientRect()),
+      overlapsToc: dirs.some(d => {
+        /* 6px 容差：贴底条顶边（340）会压到目录最后一行的 3px 内边距，文字不重合 */
+        const vert = Math.min(cr.bottom, d.bottom) - Math.max(cr.top, d.top)
+        const horiz = Math.min(cr.right, d.right) - Math.max(cr.left, d.left)
+        return vert > 6 && horiz > 0
+      }),
+      /* 用帮助面板自己的底边，不用 innerHeight：移动仿真下 innerHeight 会报到 1300+ */
+      nearBottom: Math.abs((help.getBoundingClientRect().bottom) - cr.bottom) <= 8,
+      vw: innerWidth,
+    }
+  })
+  check(!!h, `${vp.name}·帮助：通知仍渲染`)
+  check(!!h && !h.overlapsTitle, `${vp.name}·帮助：通知不压「航海指南」标题`)
+  check(!!h && !h.overlapsClose, `${vp.name}·帮助：通知不压「回海图」`)
+  check(!!h && !h.overlapsToc, `${vp.name}·帮助：通知不压在目录项上`)
+  check(!!h && h.nearBottom && h.card.r <= h.vw + 1, `${vp.name}·帮助：通知贴底（底边距屏 ${h ? Math.round(h.card.b) : '?'}/${h?.card.r}）`)
+  await page.screenshot({ path: `${SHOTS}/notification-help-${vp.name}.png` })
 }
 
 await page.screenshot({ path: `${SHOTS}/notification-landscape.png` })

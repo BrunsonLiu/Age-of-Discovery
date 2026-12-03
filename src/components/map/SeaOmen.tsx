@@ -170,8 +170,9 @@ function omenAnchor(): { left: string; top: string } {
 export default function SeaOmen() {
   const omen = useGameStore(s => s.seaOmen)
   const panel = useGameStore(s => s.activePanel)
-  /* 册子也是整屏浮层（recordsOpen），开着时同样不该在海面上讲故事 */
+  /* 册子（recordsOpen）与帮助（showHelp）都是整屏浮层，开着时同样不该在海面上讲故事 */
   const recordsOpen = useMapStore(s => s.recordsOpen)
+  const showHelp = useGameStore(s => s.showHelp)
   const [shown, setShown] = useState<{ kind: string; text: string; day: number } | null>(null)
   const lastDayRef = useRef<number>(-1)
 
@@ -185,7 +186,7 @@ export default function SeaOmen() {
   }, [omen])
 
   // 面板/册子打开时不抢戏：玩家正在看数据，不需要海面同时讲故事
-  if (!shown || panel || recordsOpen) return null
+  if (!shown || panel || recordsOpen || showHelp) return null
 
   const layout = LAYOUT[shown.kind] ?? LAYOUT.lights
 

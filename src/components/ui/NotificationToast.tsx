@@ -56,6 +56,7 @@ const MAX_VISIBLE = 2
 export default function NotificationToast() {
   const notifications = useGameStore(s => s.notifications)
   const activePanel = useGameStore(s => s.activePanel)
+  const showHelp = useGameStore(s => s.showHelp)
   const removeNotification = useGameStore(s => s.removeNotification)
   const [visible, setVisible] = useState<VisibleNotification[]>([])
   const visibleRef = useRef<VisibleNotification[]>([])
@@ -125,16 +126,20 @@ export default function NotificationToast() {
    * 实测 320 / 390：卡片 52~119 直接压在「航海志」标题（32~56）与页签上；
    * 1440 压在正文栏右上角。册子打开时同样要走"停在下沿"这一档。
    */
-  const overPanel = activePanel != null || recordsOpen
+  const overPanel = activePanel != null || recordsOpen || showHelp
   /**
-   * 【面板开着 + 短视口：通知贴底，只盖脚注】
-   * 844×390 实测：面板正文只有 285px，通知停在 bottom-20（244~310）时正好压在
-   * 货物表头与掮客那一行上（「掮客：蔗糖 ×40 → 圣胡安 · 1480 金」）——
-   * 玩家刚成交、通知弹出，盖住的正是他下一步要看的数。
-   * 短视口改成贴到最下沿（只盖脚注那 40px 静态说明），并且**只显示一条**、
-   * 正文压成单行、内边距收到 1.5：高度 48px，不再压买入行（该行底 339）。
+   * 【整屏浮层开着：通知一律做成"贴底一条"】
+   *
+   * 三块整屏浮层各有各的开关（四块操作面板 `activePanel`、航海志 `recordsOpen`、
+   * 帮助 `showHelp`），原先只判了前两个 —— 帮助开着时通知落回"海上"那套顶部位置：
+   * 320 实测卡片 52~119 卡在「航海指南」标题与目录之间，**读起来像手册里夹了一张卡**；
+   * 1440 落在正文栏顶部。
+   *
+   * 位置也不再分"桌面 bottom-20 / 短视口贴底"：两者都会压到正文行（844×390 的面板
+   * 正文只有 285px，停在中段正好盖住货物表头与掮客那一行）。现在统一贴到最下沿，
+   * 只盖脚注那 36~40px 静态说明，高度 48px、只显示一条、正文单行。
    */
-  const compactOverPanel = overPanel && short
+  const compactOverPanel = overPanel
 
   const maxVisible = compactOverPanel ? 1 : MAX_VISIBLE
   const shown = visible.slice(0, maxVisible)
@@ -152,8 +157,6 @@ export default function NotificationToast() {
       className={`absolute flex flex-col gap-2 pointer-events-none ${
         compactOverPanel
           ? 'bottom-0 left-1/2 -translate-x-1/2 w-[min(26rem,calc(100vw-1rem))] pb-0.5'
-          : overPanel
-            ? 'bottom-20 left-1/2 -translate-x-1/2 w-[min(22rem,calc(100vw-2rem))]'
           : isMobile
             ? `${short ? 'top-[6.5rem]' : 'top-[3.25rem]'} left-1/2 -translate-x-1/2 w-[min(22rem,calc(100vw-1rem))]`
             /* 固定 320 宽，不是 max-w：两条通知同时在场时，`max-w` 会让短标题那条

@@ -10462,16 +10462,18 @@ console.log('\n== 天数口径守卫 ==')
    *   ② 只显示一条（第二条等前一条 3.5 秒后退场再上）；
    *   ③ 不摆「还有 N 条」小签 —— 它会把整叠通知顶高 28px，一顶就压回买入行。
    */
-  assert(/const compactOverPanel = overPanel && short/.test(toast), '通知区分「面板开着 + 短视口」这一档')
+  assert(/^\s*const compactOverPanel = overPanel$/m.test(toast),
+    '浮层开着时通知一律做成贴底一条（位置不再分桌面 bottom-20 / 短视口贴底）')
   assert(/compactOverPanel\s*\? 'bottom-0/.test(toast), '贴底档用 bottom-0（不再停在 bottom-20 压住正文）')
+  assert(!/'bottom-20 left-1\/2/.test(toast), '不许再留 bottom-20 那条老分支（它会压在正文行上）')
   assert(/const maxVisible = compactOverPanel \? 1 : MAX_VISIBLE/.test(toast), '贴底档只显示一条通知')
   assert(/overflow > 0 && !compactOverPanel/.test(toast), '贴底档不摆「还有 N 条」小签（会顶高通知）')
   /*
    * 航海志（mapStore.recordsOpen）也是整屏浮层。只判 activePanel 时，册子开着
    * 通知会被当成"在海上"放到顶部 —— 320/390 实测压在「航海志」标题与页签上。
    */
-  assert(/const overPanel = activePanel != null \|\| recordsOpen/.test(toast),
-    '航海志也算整屏浮层（通知同样停在下沿，不压页头页签）')
+  assert(/const overPanel = activePanel != null \|\| recordsOpen \|\| showHelp/.test(toast),
+    '三块整屏浮层（面板 / 册子 / 帮助）都算"浮层开着"（通知同样贴底）')
 
   /*
    * 【两套整屏开关，凡"面板打开时该怎样"都要一起判】
@@ -10485,8 +10487,8 @@ console.log('\n== 天数口径守卫 ==')
   assert(/activePanel, showHelp, recordsOpen,/.test(mainMap),
     '把 recordsOpen 放进 effect 依赖 —— 关册子时重跑，把刚才让掉的彩蛋补上')
   const omen = readFileSync(join(process.cwd(), 'src', 'components', 'map', 'SeaOmen.tsx'), 'utf8')
-  assert(/if \(!shown \|\| panel \|\| recordsOpen\) return null/.test(omen),
-    '海上异闻在册子打开时也不抢戏')
+  assert(/if \(!shown \|\| panel \|\| recordsOpen \|\| showHelp\) return null/.test(omen),
+    '海上异闻在册子/帮助打开时也不抢戏')
   assert(/useMapStore\(s => s\.recordsOpen\)/.test(toast), '通知读 recordsOpen 判断册子是否开着')
 
   // 类型联合里必须有 market，否则 store 与 toast 会各说各话
