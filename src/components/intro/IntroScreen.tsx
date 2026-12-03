@@ -297,7 +297,13 @@ export default function IntroScreen() {
       content: (
         <>
           <h2 className="pirate-title text-2xl sm:text-3xl text-gold-300 mb-3 sm:mb-5 [@media(max-height:520px)]:text-xl [@media(max-height:520px)]:mb-1.5">选择你的天赋</h2>
-          <p className="font-serif text-gold-200 text-sm leading-relaxed max-w-md mb-3 sm:mb-4 [@media(max-height:520px)]:hidden">
+          {/*
+            * 【320 上第 5 张天赋读不完】这段开篇说明在 320 占 91px（4 行），
+            * 加上五张卡正好把「随船医生」的效果压到折叠线以下 —— 截图里是
+            * 「事件中船员损失降低 25%（整…」被切一半。窄屏藏掉这段味道文字
+            * （选项本身才是这一屏的决策信息），五张卡就都读得全。
+            */}
+          <p className="font-serif text-gold-200 text-sm leading-relaxed max-w-md mb-3 sm:mb-4 [@media(max-height:520px)]:hidden max-[379px]:hidden">
             每一位传奇船长都有自己的立身之道。选择一项天赋，它将伴随你整个航海生涯，影响贸易、海战与探索的每一次抉择。
           </p>
           {/*

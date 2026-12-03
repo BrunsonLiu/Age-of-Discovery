@@ -123,6 +123,25 @@ for (const vp of VIEWPORTS) {
       check(info.cardsOut === 0,
         `${vp.name} · 第${step + 1}屏（${info.label}）：选项卡全在折叠线以上（屏外 ${info.cardsOut} 张）`)
     }
+    /*
+     * 天赋页（第 4 屏）的**决策文字**必须读得到：2026-12-03 实测 320×640，
+     * 开篇那段 4 行说明把第 5 张卡的效果压到折叠线下 ——
+     * 屏上是「事件中船员损失降低 25%（整…」半句。窄屏已把那段落藏掉。
+     */
+    if (step === 3) {
+      const last = await page.evaluate(() => {
+        const body = document.querySelector('[data-testid="intro-screen"] .scroll-parchment')
+        const grid = body?.querySelector('.grid')
+        const card = grid?.lastElementChild
+        const effect = card?.querySelector('p')
+        if (!body || !effect) return null
+        const bb = body.getBoundingClientRect()
+        const eb = effect.getBoundingClientRect()
+        return { bottom: Math.round(eb.bottom), limit: Math.round(bb.bottom), text: effect.textContent.trim().slice(0, 18) }
+      })
+      check(!!last && last.bottom <= last.limit + 1,
+        `${vp.name} · 第4屏：最后一项天赋的效果整行可读（${last?.bottom} ≤ ${last?.limit}「${last?.text}」）`)
+    }
 
     /*
      * 首屏（标题页）**不许需要滚动**。2026-12-03 实测 844×390：
