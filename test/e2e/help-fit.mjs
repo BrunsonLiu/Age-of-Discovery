@@ -95,6 +95,24 @@ for (const vp of VIEWPORTS) {
   }
   check(toc.docWidth <= toc.W + 1, `${vp.name}：无横向溢出（${toc.docWidth}/${toc.W}）`)
 
+  /*
+   * 帮助是第三块整屏浮层：地图那套浮层（侧栏 / 下一站 / 掮客 / 船上入口）
+   * 与册子一样要**卸下来**，不是盖住。实测（修复前）320 用 elementsFromPoint
+   * 四个点全命中帮助面板，肉眼看不出——但任何地图按钮把 z 提到 66 以上就是事故。
+   */
+  const mapGone = await page.evaluate(() => ({
+    sidebar: !!document.querySelector('button[aria-label="舰队"]:not([data-testid="mobile-tab-bar"] *)'),
+    hint: !!document.querySelector('[data-testid="next-port-hint"]'),
+    viewSwitch: !!document.querySelector('[data-testid="view-mode-switch"]'),
+  }))
+  /* 只判桌面档（宽度过 1024 且不是"宽度到 md、高度是手机"的混合档）：
+     1024×500 走的是手机那套底部标签栏，标签栏本身常挂（帮助也从它打开），
+     它里面的「上岸」按钮同样带 view-mode-switch 这个 testid。 */
+  if (vp.width >= 1024 && vp.height >= 520) {
+    check(!mapGone.sidebar && !mapGone.hint && !mapGone.viewSwitch,
+      `${vp.name}：帮助打开时地图浮层不挂（侧栏 ${mapGone.sidebar} / 下一站 ${mapGone.hint} / 空间切换 ${mapGone.viewSwitch}）`)
+  }
+
   // ④ 渐隐：可滚→出现，装得下→不出现
   check(toc.bodyScrollable ? toc.fade.opacity >= 0.9 : toc.fade.opacity <= 0.05,
     `${vp.name}：渐隐与"能不能滚"一致（可滚 ${toc.bodyScrollable} / opacity ${toc.fade.opacity}）`)

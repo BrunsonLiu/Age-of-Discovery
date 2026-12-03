@@ -10484,6 +10484,8 @@ console.log('\n== 天数口径守卫 ==')
   const mainMap = readFileSync(join(process.cwd(), 'src', 'pages', 'MainMap.tsx'), 'utf8')
   assert(/if \(activePanel \|\| showHelp \|\| recordsOpen\) return/.test(mainMap),
     '彩蛋对白在「面板 / 帮助 / 册子」任一打开时都不弹')
+  assert(/const chartUiVisible = viewMode !== 'harbor' && !recordsOpen && !showHelp/.test(mainMap),
+    '三块整屏浮层开着时地图浮层一律卸下（帮助过去只是"被盖住"，z 一提就冒出来）')
   assert(/activePanel, showHelp, recordsOpen,/.test(mainMap),
     '把 recordsOpen 放进 effect 依赖 —— 关册子时重跑，把刚才让掉的彩蛋补上')
   const omen = readFileSync(join(process.cwd(), 'src', 'components', 'map', 'SeaOmen.tsx'), 'utf8')

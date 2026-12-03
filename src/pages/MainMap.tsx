@@ -461,7 +461,14 @@ export default function MainMap() {
    * 它在岸上也开着（岸上是整屏、自带服务按钮，不需要让位，反正被盖住），
    * 在海图/甲板上要让开。岸上那份 chart UI 本来就由 viewMode 排除了。
    */
-  const chartUiVisible = viewMode !== 'harbor' && !recordsOpen
+  /*
+   * 帮助也是整屏浮层（第三个开关 `showHelp`）。它一直没被算进来：地图那套浮层
+   * 在帮助打开时**仍然挂着**，只是被盖在下面 —— 实测 320 用 elementsFromPoint
+   * 四个点全部命中帮助面板，所以肉眼看不出来。但这是一颗定时炸弹：任何地图侧
+   * 按钮把 z 提到 66 以上（历史上「船上」入口就是 z-900），就会从手册上冒出来。
+   * 册子早就是这么做的（`recordsOpen` 一并排除），帮助跟它对齐。
+   */
+  const chartUiVisible = viewMode !== 'harbor' && !recordsOpen && !showHelp
 
   const viewLabel = viewMode === 'harbor' ? '回海图' : '上岸走走'
   const toggleViewMode = () => {
