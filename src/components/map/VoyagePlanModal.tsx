@@ -463,30 +463,22 @@ export default function VoyagePlanModal() {
           */}
           {windows?.better && (() => {
             /*
-             * 【两行横条，不是一句话】原来是「等 30 天 / 21 天到 / 比现在少 3 天」——
-             * 三个数字一句话，玩家得在脑子里把它们对上才看出"短了"。
-             * 而这正是本项目的第一条禁令：**别让玩家做算术**。
-             * 改成两根按天数的比例的横条，长短就是答案；数字留在条尾，只做核对。
+             * 【两根条画在"航程天数"上，于是"等 60 天再走 8 天"看起来比"现在走 11 天"更好】
+             * 全航路表实测（420 对港口、第 6 天、按部就班）：35 对会给出等待窗口，
+             * 而这 35 对**没有一对能更早到** —— 果阿→埃尔米纳现在 62 天，等 60 天后走
+             * 27 天 = 第 87 天才到；320 上看到的广州→马六甲是 11 天 vs 等 60 天走 8 天
+             * = 第 68 天。绿色短条在说"更划算"，而它多花 57 天的粮水、士气与风险。
+             *
+             * 现在两根条都画在**"多久之后到"**这条轴上：长短就是结论。
+             * 真出现"等一等更早到"的航线时，第二根自然更短 —— 数据对了图就对了。
              */
-            const maxDays = Math.max(windows.nowDays, windows.better.days, 1)
+            const totalNow = windows.nowDays
+            const totalWait = windows.better.waitDays + windows.better.days
+            const maxDays = Math.max(totalNow, totalWait, 1)
             const pct = (days: number) => `${Math.max(0, Math.round((days / maxDays) * 100))}%`
-            /*
-             * `tail` = 「省下来的那一段」：从"等一等"的天数画到"现在"的天数，
-             * 用绿半透明盖在现在那条的尾巴上。**差值本身是一条可见的色块**，
-             * 而不是两个数字相减 —— 玩家扫一眼就知道短在哪里。
-             */
-            const bar = (days: number, cls: string, tail?: { from: number }) => (
+            const bar = (days: number, cls: string) => (
               <span className="relative h-[6px] flex-1 overflow-hidden rounded-sm bg-black/35">
-                <span
-                  className={`absolute inset-y-0 left-0 rounded-sm ${cls}`}
-                  style={{ width: pct(Math.max(days, maxDays * 0.04)) }}
-                />
-                {tail && (
-                  <span
-                    className="absolute inset-y-0 bg-safe-400/40"
-                    style={{ left: pct(tail.from), width: pct(days - tail.from) }}
-                  />
-                )}
+                <span className={`absolute inset-y-0 left-0 rounded-sm ${cls}`} style={{ width: pct(days) }} />
               </span>
             )
             return (
@@ -497,22 +489,24 @@ export default function VoyagePlanModal() {
                 data-wait={windows.better.waitDays}
                 data-days={windows.better.days}
                 data-saved={windows.better.saved}
-                title={`等 ${windows.better.waitDays} 天再走：${windows.better.days} 天到，比现在少 ${windows.better.saved} 天`}
+                data-now={totalNow}
+                data-total={totalWait}
+                title={`等 ${windows.better.waitDays} 天再走：${windows.better.days} 天航程，${totalWait} 天后到（现在走 ${totalNow} 天后到）`}
               >
                 <div className="flex items-center gap-2">
                   <span className="w-[46px] shrink-0 font-serif text-[12px] text-gold-600">现在走</span>
-                  {bar(windows.nowDays, 'bg-gold-600', { from: windows.better.days })}
-                  <span className="w-[38px] shrink-0 text-right font-mono text-[12px] tabular-nums text-gold-400">
-                    {windows.nowDays} 天
+                  {bar(totalNow, 'bg-gold-600')}
+                  <span className="w-[46px] shrink-0 whitespace-nowrap text-right font-mono text-[12px] tabular-nums text-gold-400">
+                    {totalNow} 天到
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="w-[46px] shrink-0 font-serif text-[12px] text-gold-400">
                     等 {windows.better.waitDays} 天
                   </span>
-                  {bar(windows.better.days, 'bg-safe-400')}
-                  <span className="w-[38px] shrink-0 text-right font-mono text-[12px] tabular-nums text-safe-400">
-                    {windows.better.days} 天
+                  {bar(totalWait, 'bg-gold-700')}
+                  <span className="w-[46px] shrink-0 whitespace-nowrap text-right font-mono text-[12px] tabular-nums text-gold-500">
+                    {totalWait} 天到
                   </span>
                 </div>
               </div>

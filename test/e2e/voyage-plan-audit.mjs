@@ -137,6 +137,45 @@ for (const vp of VIEWPORTS) {
   check(r.inner ? (r.inner.sh - r.inner.ch <= 2 ? r.fadeOpacity === 0 : r.fadeOpacity === 1) : false,
     `${vp.name}：能滚时才显示底部渐隐（${r.scrollable ? `可滚 ${r.inner?.sh}>${r.inner?.ch}` : '无需滚动'}，opacity=${r.fadeOpacity}）`)
   console.log('   · 读数', JSON.stringify({ shell: r.shell, dest: r.dest, verdict: r.verdict?.slice(0, 40), btns: r.btns.map(b => `${b.label}:${b.w}×${b.h}@${b.top}`) }))
+  /*
+   * 等待窗口：「等 60 天再走」那两根条必须画在**同一条"多久之后到"的轴**上。
+   * 2026-12-03 实测（全航路表 420 对）：35 对会给出等待窗口，没有一对能更早到 ——
+   * 果阿→埃尔米纳现在 62 天，等 60 天后走 27 天 = 第 87 天才到。
+   * 旧图按"航程天数"画，于是"等 60 天走 8 天"的条比"现在走 11 天"短、还是绿的，
+   * 一眼看过去像更划算，实际多花 57 天粮水。
+   */
+  const win = await page.evaluate(() => {
+    const box = document.querySelector('[data-testid="departure-window"]')
+    if (!box) return null
+    const rows = [...box.children]
+    const measure = row => {
+      const track = row.querySelector('span.relative')
+      const fill = track?.firstElementChild
+      const num = row.lastElementChild
+      return {
+        tw: Math.round(track.getBoundingClientRect().width),
+        fw: Math.round(fill.getBoundingClientRect().width),
+        num: (num.textContent || '').trim(),
+        numClip: num.scrollWidth > num.clientWidth + 1,
+      }
+    }
+    return { now: Number(box.dataset.now), wait: Number(box.dataset.wait), days: Number(box.dataset.days), total: Number(box.dataset.total), rows: rows.map(measure) }
+  })
+  if (win) {
+    check(win.total === win.wait + win.days,
+      `${vp.name}：等待窗口的"第几天到"= 等待 + 航程（${win.wait}+${win.days}=${win.total}）`)
+    const ratio = (fw, tw) => (tw ? fw / tw : 0)
+    const nowR = ratio(win.rows[0].fw, win.rows[0].tw)
+    const waitR = ratio(win.rows[1].fw, win.rows[1].tw)
+    const maxDays = Math.max(win.now, win.total)
+    check(Math.abs(nowR - win.now / maxDays) < 0.04 && Math.abs(waitR - win.total / maxDays) < 0.04,
+      `${vp.name}：两根条按"到达天数"等比（现在 ${Math.round(nowR * 100)}% / 等一等 ${Math.round(waitR * 100)}%）`)
+    check(win.total >= win.now || waitR <= nowR + 0.02,
+      `${vp.name}：等到更晚时第二根条不许更短（${win.total} ≥ ${win.now} → ${Math.round(waitR * 100)}% vs ${Math.round(nowR * 100)}%）`)
+    check(win.rows.every(x => /天到$/.test(x.num) && !x.numClip),
+      `${vp.name}：两行都写明"天到"且不被裁（${win.rows.map(x => x.num).join(' / ')}）`)
+  }
+
   await page.screenshot({ path: `${SHOTS}/plan-${vp.name}.png` })
 
   await page.evaluate(() => window.__gameStore.getState().cancelVoyage?.())

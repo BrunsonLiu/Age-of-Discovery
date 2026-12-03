@@ -17098,11 +17098,14 @@ console.log('== 帧率撑不住时，画质预设是最后一道闸 ==')
  * 之前两行都是三段字：「这一趟 / 往来频繁 / 帆影比平时多，事也多」、
  * 「等 30 天 / 21 天到 / 比现在少 3 天」—— 强度和差值本来该是看出来的。
  *
- * 现在：脾气是四柱小表（亮到第几根 = 几档），等待窗口是两根按天数比例的横条
- * + 差值色块。判据盯的是"**图形与数据同源**"，不是"有没有画东西"：
+ * 现在：脾气是四柱小表（亮到第几根 = 几档），等待窗口是两根**按"多少天后到"**
+ * 等比的横条。判据盯的是"**图形与数据同源**"，不是"有没有画东西"：
  *   · `level` 必须与 `eventMul` 同序 —— 否则柱子画出来的强弱会和真实事件率反着走，
  *     那比没有柱子更糟（本项目对"屏幕数字≠实际"零容忍）；
- *   · 横条宽度按 `nowDays / better.days` 的比例算，差值色块从 `better.days` 起画。
+ *   · 横条宽度按 `nowDays / (waitDays + days)` 的比例算。
+ *     2026-12-03 之前画的是**航程天数**：于是"等 60 天再走 8 天"的条比"现在走 11 天"
+ *     短、还涂成绿色，读起来是"更划算"。全航路表实测 420 对港口里 35 对会给出这种
+ *     建议，而没有一对能更早到（果阿→埃尔米纳：现在 62 天，等 60 天再走 27 天 = 第 87 天）。
  */
 {
   const src = readFileSync(join(process.cwd(), 'src', 'data', 'voyageModifiers.ts'), 'utf8')
@@ -17116,10 +17119,14 @@ console.log('== 帧率撑不住时，画质预设是最后一道闸 ==')
   assert(/n <= voyageMod\.level/.test(modal), '① 亮几根由 level 决定（不是画死的四根）')
   assert(/data-level=\{voyageMod\.level\}/.test(modal), '① level 上屏，供 e2e 核对')
   assert(/text-\[12px\] text-gold-500 sm:inline/.test(modal), '① 那句解释在窄屏隐藏（手机上只剩「这一趟 ▮▮ 名字」）')
-  assert(/const pct = \(days: number\) =>/.test(modal) && /pct\(days - tail\.from\)/.test(modal),
-    '② 横条宽度按天数比例算，差值色块从等一等那天起画')
-  assert(/bar\(windows\.nowDays, 'bg-gold-600', \{ from: windows\.better\.days \}\)/.test(modal),
-    '② 差值色块画在"现在走"那条的尾巴上（差值本身是可见的色块，不是两个数字相减）')
+  assert(/const totalWait = windows\.better\.waitDays \+ windows\.better\.days/.test(modal),
+    '② 第二根条画的是"等待 + 航程"（不是只画航程天数）')
+  assert(/bar\(totalNow, 'bg-gold-600'\)/.test(modal) && /bar\(totalWait, 'bg-gold-700'\)/.test(modal),
+    '② 两根条按同一条"多久之后到"的轴等比（长短本身才是结论）')
+  assert(/data-total=\{totalWait\}/.test(modal) && /data-now=\{totalNow\}/.test(modal),
+    '② 两个到达天数上屏（供 e2e 核对，不靠读文案）')
+  assert(!/bg-safe-400\/40/.test(modal),
+    '② 等待那条不再涂绿（它多数时候更晚到，绿色在说反话）')
 }
 
 /* ============ R2：一趟航行有自己的"脾气"，且只有一条推导 ============ */
