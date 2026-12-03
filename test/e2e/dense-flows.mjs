@@ -259,6 +259,44 @@ for (const vp of VIEWPORTS) {
     check(a.smallText === 0, `${vp.name}·${pg}：中文 ≥12px（${a.smallText} 处）`)
     check(a.clipped.length === 0, `${vp.name}·${pg}：没有文字被裁（${a.clipped.join('、') || '无'}）`)
     check(a.smallBtns.length === 0, `${vp.name}·${pg}：可点元素 ≥32（${a.smallBtns.join('、') || '无'}）`)
+
+    /*
+     * ---- 任务标题：不许截、也不许只剩一个字 ----
+     * auditJs 把带 `truncate` 的当"有意为之"放过，而任务卡的标题恰恰曾经是 truncate：
+     * 320 实测「送一船生丝去满剌加」渲染成「送一船生丝去满…」—— 送货单最重要的
+     * 目的地没了。改成换行后又出现第二行只有一个「加」。
+     * 这里单独量"卡片标题"（15px 的 h3，locked 列表的 13px 行不算）：
+     * 不截断；若折行，末行不能短于 1.6 个字号（≈一个孤字）。
+     */
+    if (pg === 'task') {
+      const titles = await page.evaluate(() => {
+        const root = document.querySelector('[data-testid="logbook-page-task"]')
+        const hs = [...root.querySelectorAll('h3')].filter(h => Math.abs(parseFloat(getComputedStyle(h).fontSize) - 15) < 0.5)
+        return hs.map(h => {
+          const r = document.createRange()
+          r.selectNodeContents(h)
+          const rects = [...r.getClientRects()].filter(x => x.width > 2 && x.height > 2)
+          const lines = []
+          for (const x of rects) {
+            const hit = lines.find(l => Math.abs(l.top - x.top) < 3)
+            if (hit) hit.w = Math.max(hit.w, x.width)
+            else lines.push({ top: x.top, w: x.width })
+          }
+          return {
+            t: h.textContent.trim(),
+            clip: h.scrollWidth > h.clientWidth + 1,
+            lines: lines.length,
+            lastW: Math.round(lines[lines.length - 1]?.w || 0),
+            fs: parseFloat(getComputedStyle(h).fontSize),
+          }
+        })
+      })
+      check(titles.length > 0, `${vp.name}·task：这一港有任务卡（${titles.length} 张）`)
+      check(titles.every(x => !x.clip),
+        `${vp.name}·task：任务标题不截断（${titles.filter(x => x.clip).map(x => x.t).join('、') || '无'}）`)
+      check(titles.every(x => x.lines === 1 || x.lastW >= x.fs * 1.6),
+        `${vp.name}·task：折行的标题末行不是孤字（${titles.map(x => `${x.lines}行/${x.lastW}px`).join(' ')}）`)
+    }
     check(errors.length === 0, `${vp.name}·${pg}：无页面错误${errors.length ? ' → ' + errors[0] : ''}`)
     await page.screenshot({ path: `${SHOTS}/dense-${pg}-${vp.name}.png` })
     await page.close()

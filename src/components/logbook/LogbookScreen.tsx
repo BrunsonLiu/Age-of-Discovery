@@ -355,9 +355,17 @@ function TaskPage() {
           ) : available.map(t => (
             <Row key={t.id}>
               <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2">
+                {/*
+                  【320 上标题被截掉的正好是目的地】实测「送一船生丝去满剌加」
+                  渲染成「送一船生丝去满…」—— 送货单最重要的两个字没了。
+                  这一行右边有一颗「接下」按钮，标题可用宽只剩 122px；
+                  截断在这里等于把任务目标砍掉半句。改成**换行**：
+                  卡片本来就跟着说明文字长高，多一行不会压坏任何东西。
+                  用 items-baseline 让类型签对齐标题第一行的基线。
+                */}
+                <div className="flex items-baseline gap-2">
                   <Tag>{TYPE_LABEL[t.type] ?? t.type}</Tag>
-                  <h3 className="font-serif text-[15px] text-gold-200 truncate">{t.title}</h3>
+                  <h3 className="min-w-0 font-serif text-[15px] text-gold-200 leading-snug [text-wrap:balance]">{t.title}</h3>
                 </div>
                 <p className="text-[13px] font-serif text-gold-500 mt-1 leading-relaxed">{t.description}</p>
                 <Reward gold={gold(t.reward.gold, t.type)} fame={t.reward.fame} />
@@ -380,9 +388,10 @@ function TaskPage() {
             return (
               <Row key={t.id}>
                 <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2">
+                  {/* 同一件事：手上这单的标题也不许截（没有右侧按钮，但行更窄） */}
+                  <div className="flex items-baseline gap-2">
                     <Tag>{TYPE_LABEL[t.type] ?? t.type}</Tag>
-                    <h3 className="font-serif text-[15px] text-gold-200 truncate">{t.title}</h3>
+                    <h3 className="min-w-0 font-serif text-[15px] text-gold-200 leading-snug [text-wrap:balance]">{t.title}</h3>
                   </div>
                   <p className="text-[13px] font-serif text-gold-500 mt-1">
                     目的地：{ports.find(p => p.id === (t.targetPortId ?? t.portId))?.nameCn ?? '—'}
@@ -946,7 +955,8 @@ function RivalPage() {
             <span className="text-right pr-[26px]">金币</span>
             <span className="text-right pr-[26px]">声望</span>
             <span className="text-right pr-[26px]">探索</span>
-            <span className="text-right">比你</span>
+            {/* 「比你」说了"和谁"，没说"比什么"：这一列只给金币差 */}
+            <span className="text-right">金币差</span>
           </div>
           {board.map(b => {
             /*
@@ -1012,7 +1022,7 @@ function RivalPage() {
                   是"同一行里有一个数字比别人小一号"。去掉 text-xs 即可。
                 */}
                 <span data-field="gap" data-text={gapText} className={`text-right tabular-nums ${b.item.you ? 'text-gold-600' : gap > 0 ? 'text-gold-400' : 'text-gold-600'}`}>
-                  <span className="mr-1 text-gold-600 md:hidden">比你</span>
+                  <span className="mr-1 text-gold-600 md:hidden">金币差</span>
                   {gapText}
                 </span>
               </div>

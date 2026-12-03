@@ -105,6 +105,19 @@ const board = await readBoard()
 check(board.length === 4, `四行（你 + 三位对手，实际 ${board.length}）`)
 check(board.filter(r => r.you).length === 1, '"你"只有一行')
 check(board.every(r => r.gold && r.fame && r.ports), '每行的金币/声望/探索都能解析出「数值 + 名次」')
+/*
+ * 最后一列只给金币差。原来表头写「比你」—— 说了"和谁"，没说"比什么"，
+ * 数字又落在「探索」那一行右侧（320 实测「探索 3/21 #2   比你 -4400」），
+ * 读起来像探索的差。表头与手机行内标签都必须点明是金币。
+ */
+const gapHead = await page.evaluate(() => {
+  const t = document.querySelector('[data-testid="rival-standings"]')
+  const head = [...t.querySelectorAll('div')].find(d => /hidden md:grid/.test(String(d.className)))
+  const last = head?.lastElementChild
+  return { head: (head?.textContent || '').trim(), last: (last?.textContent || '').trim() }
+})
+check(gapHead.last === '金币差',
+  `最后一列的表头写明比的是金币（列名「${gapHead.last}」，整行「${gapHead.head.replace(/\s+/g, ' ')}」）`)
 
 /* ── 二、行序 = 金币降序 ── */
 const goldOrder = board.map(r => r.gold.value)
