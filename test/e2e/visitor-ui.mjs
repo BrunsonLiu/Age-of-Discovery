@@ -77,12 +77,25 @@ for (const vp of VIEWPORTS) {
     let minGap = null
     for (let i = 1; i < ticks.length; i++) minGap = minGap === null ? ticks[i] - ticks[i - 1] : Math.min(minGap, ticks[i] - ticks[i - 1])
     const hit = document.elementFromPoint(br.x + br.width / 2, br.y + br.height / 2)
+    /*
+     * 名望块：320/390 实测曾经只有一个奖章图标 + 「0」—— 玩家看不出它在数什么
+     * （像"成就 0"），而它其实是声望。这一栏本来就 min-w-[74px] 有 45px 空隙，
+     * 补中文标签不占宽度。这里连"字是不是真的在屏内、有没有被裁"一起量。
+     */
+    const fame = document.querySelector('[data-testid="fame-badge"]')
+    const fr = fame?.getBoundingClientRect()
     return {
       badge: { w: Math.round(br.width), h: Math.round(br.height) },
       badgeHit: !!hit && (hit === badge || badge.contains(hit)),
       trackW: Math.round(tr.width),
       overlap: !(br.right <= tr.left || tr.right <= br.left),
       ticks: ticks.length, minGap,
+      fame: fame ? {
+        text: fame.textContent.trim(),
+        inside: fr.right <= innerWidth + 1 && fr.left >= 0,
+        clip: fame.scrollWidth > fame.clientWidth + 1,
+        gap: Math.round(fr.left - tr.right),
+      } : null,
       docW: document.documentElement.scrollWidth, W: innerWidth,
     }
   })
@@ -93,6 +106,11 @@ for (const vp of VIEWPORTS) {
   check(!!bar && bar.trackW >= vp.minTrack,
     `${vp.name}：时间轴 ${bar?.trackW}px ≥ ${vp.minTrack}（158 年 / ${bar?.ticks} 尺，最小间隔 ${bar?.minGap}px）`)
   check(!!bar && bar.docW <= bar.W + 1, `${vp.name}：顶栏不横向溢出（${bar?.docW}/${bar?.W}）`)
+  check(!!bar && bar.fame && /^声望\s*\d+$/.test(bar.fame.text),
+    `${vp.name}：名望块写着「声望 + 数字」，不是光一个数字（「${bar?.fame?.text}」）`)
+  check(!!bar && !!bar.fame?.inside && !bar.fame?.clip,
+    `${vp.name}：名望块完整在屏内、不被裁（间距 ${bar?.fame?.gap}px）`)
+  check(!!bar && (bar.fame?.gap ?? -1) >= 0, `${vp.name}：名望块与时间轴不重叠（间距 ${bar?.fame?.gap}px）`)
 
   /* 点徽标 → 帮助，且帮助里写着当前模式 */
   const pt = await page.evaluate(() => {

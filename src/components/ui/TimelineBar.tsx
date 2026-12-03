@@ -226,12 +226,21 @@ export default function TimelineBar() {
       <MoonPhase day={day} />
 
       {/* 声望：天然的进度指标，此前只在结局画面出现，玩家全程看不到自己在往上走 */}
+      {/*
+        * 【光一个奖章 + 数字，没人知道它在数什么】320/390 实测顶栏右侧只有
+        * 「🏅 0」：奖章像"成就"，0 像"没拿到成就"，而它其实是**声望**（发现港口、
+        * 完成冒险累积，到 60 名号翻倍）。这一栏本来就 `min-w-[74px]` 留了固定宽度，
+        * 数字右对齐后前面空着 45px —— 把中文标签放进这段空隙里，宽度一点没多用
+        * （实测 320 时间轴仍是 142px、390 仍是 196px，与改前逐像素一致）。
+        */}
       <div
+        data-testid="fame-badge"
         className="flex items-center gap-1.5 text-gold-300 font-serif text-[13px] min-w-[74px] justify-end"
-        title="声望：发现新港口与完成冒险都会累积"
+        title="声望：发现新港口与完成冒险都会累积，到 60 名号翻倍"
       >
-        <Award size={15} className="text-gold-400" />
-        <span className="font-mono">{fame}</span>
+        <Award size={15} className="shrink-0 text-gold-400" />
+        <span className="text-[12px] text-gold-500">声望</span>
+        <span className="font-mono tabular-nums">{fame}</span>
       </div>
     </div>
   )
