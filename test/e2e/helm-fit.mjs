@@ -119,6 +119,28 @@ for (const vp of VIEWPORTS) {
   })
   await sleep(900)
   const running = await audit(`${vp.name} · 进行中`)
+  /*
+   * 右上角那两行（第 N 段 / 当前方针）必须是"两行"，不能各自再折。
+   * 2026-12-03 实测 320：进行中的副标题换成 28 个字的长句后，左边变宽，
+   * 右边没有 nowrap —— 「按部就」/「班」被 CJK 逐字拆开，第二行还被卡片边切掉。
+   * 用 Range 的行盒 top 去重数行数：正常是 2 行（<br/> 分的那两行），折字就是 3 行。
+   */
+  const headFit = await page.evaluate(() => {
+    const dlg = document.querySelector('[aria-label="操舵挑战"]')
+    const card = dlg.firstElementChild
+    const right = card.firstElementChild.lastElementChild
+    const rr = right.getBoundingClientRect()
+    const cr = card.getBoundingClientRect()
+    const range = document.createRange()
+    range.selectNodeContents(right)
+    const tops = []
+    for (const r of [...range.getClientRects()].filter(x => x.width > 2 && x.height > 2)) {
+      if (!tops.some(t => Math.abs(t - r.top) < 3)) tops.push(r.top)
+    }
+    return { lines: tops.length, right: Math.round(rr.right), card: Math.round(cr.right), text: right.textContent.replace(/\s+/g, ' ').trim() }
+  })
+  check(headFit.lines === 2, `${vp.name} · 进行中：右上「段数 / 方针」各占一行、不折字（${headFit.lines} 行「${headFit.text}」）`)
+  check(headFit.right <= headFit.card + 1, `${vp.name} · 进行中：段数/方针不越出卡片（${headFit.right} ≤ ${headFit.card}）`)
   check(running.btns.some(b => /收舵/.test(b.label)), `${vp.name} · 进行中：有「收舵」按钮`)
   const keypad = await page.evaluate(() => {
     const keys = [...document.querySelectorAll('[aria-label="操舵挑战"] button')]

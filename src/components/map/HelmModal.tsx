@@ -322,8 +322,16 @@ export default function HelmModal() {
       <div className="my-auto w-[30rem] max-w-[94vw] border border-gold-700/40 rounded-xl shadow-2xl overflow-hidden animate-fade-in-scale"
         style={{ backgroundColor: '#14100b' }}>
         {/* 标题 */}
-        <div className="px-4 py-3 [@media(max-height:520px)]:py-1.5 border-b border-gold-700/30 bg-black/25 flex items-center justify-between">
-          <div>
+        <div className="px-4 py-3 [@media(max-height:520px)]:py-1.5 border-b border-gold-700/30 bg-black/25 flex items-center justify-between gap-2">
+          {/*
+            * 【320 上右侧会被挤成两行、再被卡片边切掉】
+            * 开场那句副标题只有 15 个字，进行中换成「守在绿色风区里，阵风来袭前提前调向」
+            * （28 个字）—— 左边变宽，右侧「第 1/8 段 / ■ 按部就班」没有 min-w，
+            * 于是按 CJK 逐字换行：「按部就」/「班」，第二行还被 overflow-hidden 切掉半截。
+            * 现在：右边 shrink-0 + nowrap（换行只发生在它自己那个 <br/> 上），
+            * 左边 min-w-0，副标题该折就折。
+            */}
+          <div className="min-w-0">
             <h2 className="pirate-title flex items-center gap-1.5 text-lg text-gold-300">
               <Compass size={16} strokeWidth={1.6} aria-hidden="true" />
               操舵挑战
@@ -335,7 +343,7 @@ export default function HelmModal() {
             </p>
           </div>
           {pendingHelm && (
-            <span className="text-gold-600 font-serif text-xs text-right leading-tight">
+            <span className="shrink-0 whitespace-nowrap text-gold-600 font-serif text-xs text-right leading-tight">
               第 {pendingHelm.segmentIndex + 1}/{segmentCount} 段<br />
               <span className="text-gold-700">{STANCES[stance].icon} {STANCES[stance].name}</span>
             </span>
