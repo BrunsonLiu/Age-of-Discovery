@@ -387,12 +387,12 @@ export default function CannonGame({ modifiers, onDone, enemyShip = 'navy' }: {
         </div>
 
         {/* 敌舰：弓朝左（对着我们） */}
-        <div className={`absolute left-1/2 -translate-x-1/2 ${short ? 'top-2 w-24 h-24' : 'top-9 w-32 h-32'} flex items-center justify-center pointer-events-none`}>
+        <div className={`absolute left-1/2 -translate-x-1/2 ${short ? 'top-2 w-24 h-24' : 'top-9 w-[28%] max-w-[128px] aspect-square'} flex items-center justify-center pointer-events-none`}>
           <img
             src={CANNON_ENEMY_SPRITE[enemyShip]}
             alt="敌舰"
             draggable={false}
-            className={`${short ? 'w-24 h-24' : 'w-32 h-32'} select-none`}
+            className={`${short ? 'w-24 h-24' : 'w-full h-full object-contain'} select-none`}
             style={{ transform: 'rotate(-90deg)' }}
           />
         </div>
@@ -428,12 +428,19 @@ export default function CannonGame({ modifiers, onDone, enemyShip = 'navy' }: {
         </div>
 
         {/* 己方旗舰：弓朝右 */}
-        <div ref={ownShipRef} className={`absolute left-1 ${short ? 'bottom-2 w-28 h-28' : 'bottom-8 w-40 h-40'} flex items-end justify-center pointer-events-none`}>
+        {/*
+          * 【320 上两艘船糊成一团】船原来是定宽：己舰 160px、敌舰 128px 居中。
+          * 战场在 320 只有 254px 宽 —— 己舰 4~164、敌舰 63~191，重叠 101px，
+          * 截图里读成"一条船被劈成两半"。改成按战场宽度取比例（34% / 28%），
+          * 254px 时己舰 86、敌舰 71，刚好在中间留出缝；462px（横屏）仍是原尺寸。
+          * 特效锚点本来就是百分比（己炮 21% / 敌壳 50%），尺寸变小不影响落点。
+          */}
+        <div ref={ownShipRef} className={`absolute left-1 ${short ? 'bottom-2 w-28 h-28' : 'bottom-8 w-[34%] max-w-[160px] aspect-square'} flex items-end justify-center pointer-events-none`}>
           <img
             src={ownSprite}
             alt="己舰"
             draggable={false}
-            className={`${short ? 'w-28 h-28' : 'w-36 h-36'} select-none`}
+            className={`${short ? 'w-28 h-28' : 'w-full h-full object-contain'} select-none`}
             style={{ transform: 'rotate(90deg)' }}
           />
         <span

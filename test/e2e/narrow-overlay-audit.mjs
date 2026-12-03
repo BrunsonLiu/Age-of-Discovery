@@ -285,6 +285,26 @@ for (const vp of [
   await clickTestId('minigame-start')
   await page.waitForSelector('[data-testid="cannon-scene"]', { visible: true, timeout: 10000 })
   await audit('炮战进行中', `narrow-${vp.name}-cannon.png`)
+  /*
+   * 两艘船不许叠在一起。2026-12-03 实测 320：己舰定宽 160、敌舰 128 居中，
+   * 而战场只有 254 宽 —— 重叠 101px，截图里读成"一条船被劈成两半"。
+   * 现在尺寸按战场宽度取比例（34% / 28%），254px 时刚好在中间留缝。
+   */
+  const ships = await page.evaluate(() => {
+    const own = document.querySelector('[data-testid="cannon-scene"] img[alt="己舰"]')
+    const foe = document.querySelector('[data-testid="cannon-scene"] img[alt="敌舰"]')
+    if (!own || !foe) return null
+    const a = own.getBoundingClientRect(), b = foe.getBoundingClientRect()
+    return {
+      ox: Math.round(Math.min(a.right, b.right) - Math.max(a.left, b.left)),
+      oy: Math.round(Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top)),
+      ownW: Math.round(a.width), foeW: Math.round(b.width),
+      ownRight: Math.round(a.right), foeLeft: Math.round(b.left),
+    }
+  })
+  // 只有**两个轴同时相交**才算叠在一起：两船上下错开时纵向范围本来就会重叠。
+  check(!!ships && !(ships.ox > 4 && ships.oy > 4),
+    `炮战：己舰与敌舰不叠在一起（横向重叠 ${ships?.ox}px，己 ${ships?.ownW}px 右缘 ${ships?.ownRight} / 敌 ${ships?.foeW}px 左缘 ${ships?.foeLeft}）`)
   if (vp.height < 520) {
     const controlsVisible = await page.evaluate(() => {
       const ids = ['cannon-scene', 'cannon-fire', 'cannon-brace', 'minigame-exit']
