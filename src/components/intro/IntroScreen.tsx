@@ -85,14 +85,21 @@ export default function IntroScreen() {
         <>
           {/* 首屏主视觉：原来是一个 72px 的彩色 emoji ⛵。
               换成 ui_compass_rose（金铜手绘罗盘），和整块铜木金边的材质同源。 */}
+          {/*
+            * 【844×390：这一页装不进 232px 的滚动区】实测内容 274 > 232 ——
+            * 补上「21 座港口…」那行之后，它正好落在折叠线以下：先被裁一半，
+            * 再被下面的「翻开日志」按钮压住（elementFromPoint 在它中心命中的是按钮）。
+            * 标题页不该需要滚动。短视口把罗盘/标题/副标题/统计行的间距各收一档：
+            * 112→64 的罗盘、60→36 的标题、mb-5→mb-2、mt-6→mt-2，合计省 ~110px。
+            */}
           <img
             src={UI_ASSETS.compassRose}
             alt=""
             draggable={false}
-            className="w-28 h-28 mx-auto mb-5 animate-ship-sway select-none drop-shadow-[0_6px_18px_rgba(0,0,0,0.6)]"
+            className="w-28 h-28 mx-auto mb-5 [@media(max-height:520px)]:w-16 [@media(max-height:520px)]:h-16 [@media(max-height:520px)]:mb-2 animate-ship-sway select-none drop-shadow-[0_6px_18px_rgba(0,0,0,0.6)]"
           />
-          <h1 className="pirate-title text-6xl text-gold-300 mb-3">大航海时代</h1>
-          <p className="text-gold-500 font-serif text-xl tracking-widest">Age of Discovery</p>
+          <h1 className="pirate-title text-6xl text-gold-300 mb-3 [@media(max-height:520px)]:text-4xl [@media(max-height:520px)]:mb-1">大航海时代</h1>
+          <p className="text-gold-500 font-serif text-xl tracking-widest [@media(max-height:520px)]:text-base">Age of Discovery</p>
           {/*
             【标题页底下那句"世界的规模"】
             标题页原来只有三行字（罗盘 / 中文名 / 拉丁名），而内容区是
@@ -105,7 +112,7 @@ export default function IntroScreen() {
           {/* 这一行必须是 gold-300：卡片底不是平色，是**顶部提亮的径向渐变** ——
                 我先按"取一个背景采样点"算出 gold-400 有 6.7:1，实测（intro-check 的
                 像素直方图）只有 **4.14:1**，12px 要 4.5。**渐变底上的对比度只能量，不能算。** */}
-          <p className="text-gold-300 font-serif text-[12px] tracking-[0.16em] mt-6 tabular-nums">
+          <p className="text-gold-300 font-serif text-[12px] tracking-[0.16em] mt-6 [@media(max-height:520px)]:mt-2 tabular-nums">
             {ports.length} 座港口 · {NATIONS.length} 面旗 · {achievements.length} 项成就
           </p>
         </>

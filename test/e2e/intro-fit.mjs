@@ -98,6 +98,34 @@ for (const vp of VIEWPORTS) {
     check(info.topReachable, `${vp.name} · 第${step + 1}屏：正文顶部够得着（不被居中顶出可视区）`)
     check(info.body ? (info.canScroll ? info.fadeOpacity >= 0.9 : info.fadeOpacity <= 0.05) : false,
       `${vp.name} · 第${step + 1}屏：能滚时才给渐隐（${info.canScroll ? `可滚 ${info.body?.sh}>${info.body?.ch}` : '无需滚动'}，opacity=${info.fadeOpacity}）`)
+
+    /*
+     * 首屏（标题页）**不许需要滚动**。2026-12-03 实测 844×390：
+     * 内容 274 > 滚动区 232 —— 补上的「21 座港口…」正好掉到折叠线下，
+     * 先被裁一半、再被「翻开日志」按钮压住（elementFromPoint 在它中心命中按钮）。
+     * 这条与"能滚时才给渐隐"不同：那种是允许别的页滚，标题页本身不该滚。
+     */
+    if (step === 0) {
+      const firstScreen = await page.evaluate(() => {
+        const root = document.querySelector('[data-testid="intro-screen"]')
+        const bodyEl = root.querySelector('.scroll-parchment')
+        const stats = [...root.querySelectorAll('p')].find(p => /座港口/.test(p.textContent || ''))
+        if (!stats) return { missing: true }
+        const b = stats.getBoundingClientRect()
+        const hit = document.elementFromPoint((b.left + b.right) / 2, (b.top + b.bottom) / 2)
+        return {
+          text: stats.textContent.replace(/\s+/g, ' ').trim(),
+          fits: !!bodyEl && bodyEl.scrollHeight <= bodyEl.clientHeight + 2,
+          sh: bodyEl?.scrollHeight, ch: bodyEl?.clientHeight,
+          visible: b.top >= 0 && b.bottom <= innerHeight + 1,
+          hitSelf: !!hit && (hit === stats || stats.contains(hit)),
+        }
+      })
+      check(!!firstScreen && firstScreen.fits,
+        `${vp.name} · 首屏：标题页装得下、不需要滚动（${firstScreen?.sh}/${firstScreen?.ch}）`)
+      check(!!firstScreen && firstScreen.visible && firstScreen.hitSelf,
+        `${vp.name} · 首屏：规模行完整可见、没被按钮压住（「${firstScreen?.text}」）`)
+    }
     console.log(`   · 第${step + 1}屏 ${info.label}：卡 ${info.card.w}×${info.card.h} @${info.card.top}~${info.card.bottom}，按钮 ${info.btn?.w}×${info.btn?.h} @${info.btn?.top}`)
     if (vp.mobile) await page.screenshot({ path: `${SHOTS}/intro-${vp.name}-p${step + 1}.png` })
 
