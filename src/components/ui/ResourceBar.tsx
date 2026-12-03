@@ -75,13 +75,20 @@ export default function ResourceBar({
         轨道右端不在同一条线上的时候，50% 看起来比 75% 还长。
         现在这列固定 5.5rem，没提示时留空，四条轨道的左右端点逐像素一致。
       */}
+      {/*
+        【320 这一行装不下，数字被挤到卡片外面】四列定宽 + 最小轨道 48：
+        15(图标)+8+32(标签)+8+48(轨道)+8+88(提示)+8+72(数值)=287 > 320 的 280，
+        实测「100/200」右缘到 306 —— 卡片右缘在 300，数字画在边框上。
+        窄屏把提示与数值两列各收一档（68/56），轨道仍有 59~77，
+        四条轨道的右端仍在同一条线上（这两列是定宽，四行共用）。
+      */}
       <span
         aria-hidden={hint ? undefined : true}
-        className={`block shrink-0 w-[5.5rem] text-right text-[12px] font-serif truncate ${hintColor}`}
+        className={`block shrink-0 w-[5.5rem] max-[379px]:w-[4.25rem] text-right text-[12px] font-serif truncate ${hintColor}`}
       >
         {hint ?? ''}
       </span>
-      <span className="text-[13px] sm:text-[15px] text-gold-400 font-mono tabular-nums w-[4.5rem] text-right shrink-0">
+      <span className="text-[13px] sm:text-[15px] text-gold-400 font-mono tabular-nums w-[4.5rem] max-[379px]:w-[3.5rem] text-right shrink-0">
         {value}/{maxValue}
       </span>
     </div>

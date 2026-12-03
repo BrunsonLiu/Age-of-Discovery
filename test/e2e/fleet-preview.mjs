@@ -56,6 +56,39 @@ for (const vp of VIEWPORTS) {
   await page.waitForSelector('[data-testid="fleet-panel"]', { visible: true, timeout: 20000 })
   await sleep(1200)
 
+  /*
+   * ---- 资源条不许挤出卡片 ----
+   * 2026-12-03 在 320 实测：四列定宽（标签 32 + 提示 88 + 数值 72）+ 最小轨道 48
+   * 合计 287 > 正文 280 ——「100/200」右缘到 306，而卡片右缘在 300，
+   * 数字直接压在边框上（舰船卡的「60/60」更远，超出 22px）。
+   * 窄屏把提示/数值两列各收一档后，这里守三件事：行不横向溢出、数值右缘不超行右缘、
+   * 提示与数值都没被截成省略号。
+   */
+  const bars = await page.evaluate(() => {
+    const panel = document.querySelector('[data-testid="fleet-panel"]')
+    const rows = [...panel.querySelectorAll('div')]
+      .filter(d => /flex items-center gap-2/.test(String(d.className)) && d.children.length === 5)
+    return rows.map(d => {
+      const kids = [...d.children]
+      const val = kids[kids.length - 1]
+      const hint = kids[kids.length - 2]
+      const db = d.getBoundingClientRect()
+      const vb = val.getBoundingClientRect()
+      return {
+        row: [Math.round(db.left), Math.round(db.right)],
+        overflow: d.scrollWidth > d.clientWidth + 1,
+        valRight: Math.round(vb.right), rowRight: Math.round(db.right),
+        hintClip: hint.scrollWidth > hint.clientWidth + 1,
+        valClip: val.scrollWidth > val.clientWidth + 1,
+      }
+    })
+  })
+  check(bars.length >= 4, `${vp.name}：舰队里有 ${bars.length} 条资源行`)
+  check(bars.length >= 4 && bars.every(b => !b.overflow && b.valRight <= b.rowRight + 1),
+    `${vp.name}：资源条不溢出卡片（${bars.map(b => `${b.valRight}/${b.rowRight}`).join(' ')}）`)
+  check(bars.length >= 4 && bars.every(b => !b.hintClip && !b.valClip),
+    `${vp.name}：资源条的提示与数值都没被截成省略号`)
+
   // 把「查看 3D」滚进来，用真实命中确认可点
   const hit = await page.evaluate(() => {
     const panel = document.querySelector('[data-testid="fleet-panel"]')
