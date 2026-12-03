@@ -209,6 +209,42 @@ for (const vp of [
   await clickTestId('port-panel-close')
   await sleep(250)
 
+  /*
+   * ---- 航行底栏 ----
+   * 2026-12-03 实测 320：第二行（粮/水/士气）右边那枚「按部就班」被挤到
+   * x=310~372 —— 只露出 10px，整块状态长期在屏幕外。这一条不需要新判据，
+   * 用 audit 的「可见元素无横向越界」就能抓住；缺的只是"没人把船开起来再量"。
+   */
+  await page.evaluate(async () => {
+    /*
+     * 直接摆一个"航行中 + 粮水都不够"的状态，而不是真开船 ——
+     * 真开船要跑几十秒才到"差 N 天"的区间，而且起点随存档漂。
+     * 距离 7600 海里、粮 60 / 水 40：两条警告都会出现，第二行最宽。
+     */
+    const s = window.__gameStore.getState()
+    window.__gameStore.setState({
+      gamePhase: 'playing', activePanel: null, showHelp: false, stance: 'steady',
+      fleet: { ...s.fleet, gold: 800, currentPortId: null, isSailing: true, day: 20, food: 60, water: 40, morale: 60 },
+      currentRoute: { id: -1, fromPortId: 1, toPortId: 6, distance: 7600, dangerLevel: 1, windFavor: 1, phenomenonFactor: 1 },
+      routeProgress: 0.12, shipPosition: [23.1, -40],
+      pendingVoyage: null, pendingHelm: null, pendingSegment: null,
+    })
+    window.__mapStore.setState({ viewMode: 'chart', renderMode: '2d', recordsOpen: false })
+    for (let i = 0; i < 20 && window.__dialogueStore?.getState?.().scriptId; i++) window.__dialogueStore.getState().skip()
+  })
+  await sleep(1200)
+  const sailing = await page.evaluate(() => window.__gameStore.getState().fleet.isSailing)
+  check(sailing, '（前置）船真的在航行')
+  await audit('航行底栏', `narrow-${vp.name}-sailing.png`)
+  await page.evaluate(() => {
+    const s = window.__gameStore.getState()
+    window.__gameStore.setState({
+      fleet: { ...s.fleet, isSailing: false, currentPortId: 1 },
+      currentRoute: null, routeProgress: 0, pendingSegment: null, pendingHelm: null,
+    })
+  })
+  await sleep(300)
+
   await page.evaluate(async () => {
     const { events } = await import('/Age-of-Discovery/src/data/events.ts')
     const ev = events.find(e => e.choices.some(c => c.miniGame === 'cannon')) ?? events[0]

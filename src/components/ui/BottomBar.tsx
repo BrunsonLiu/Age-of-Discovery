@@ -434,16 +434,31 @@ export default function BottomBar({ compact = false }: { compact?: boolean }) {
         {/* 第二行：三条生死读数，永远不折行、不进抽屉 */}
         <div className="mt-1 flex items-center justify-between gap-2">
           <ResourceCluster />
-          {fleet.isSailing && (
-            <span className="shrink-0 rounded-sm border border-gold-700/25 bg-black/20 px-1.5 py-1 font-serif text-[12px] text-gold-400">
-              {stanceProfile.name}
-            </span>
-          )}
         </div>
 
-        {/* 第三行：速度、跳日、工具抽屉 */}
+        {/*
+          * 【方针签从第二行挪到第三行】320 实测（航行中、粮水都不够）：
+          * 第二行是「粮 60 差5天 · 水 40 差22天 · 士气 60」—— ResourceCluster
+          * 自己就占满 284px，右边那枚「按部就班」被挤到 x=299~361，**41px 在屏幕外**，
+          * 露出一条金边。补给越紧张行越宽，而这个状态恰恰最需要看见当前方针。
+          *
+          * 第三行是「1x·3x·8x ｜ +1天 ｜ 工具」，左侧 96px、右侧 85px，
+          * 中间还有 90px 空档：把方针紧挨着倍速档放在左边（两者都是"这一趟跑多快"），
+          * 320 实测落在 150~212，行的两端（速度左缘、工具右缘）一个像素都没动。
+          */}
+        {/* 第三行：速度与方针、跳日、工具抽屉 */}
         <div className="mt-1 flex items-center justify-between gap-2">
-          {speedControl}
+          <div className="flex min-w-0 items-center gap-2">
+            {speedControl}
+            {fleet.isSailing && (
+              <span
+                title={`当前方针：${stanceProfile.name}——${stanceProfile.hint}`}
+                className="shrink-0 rounded-sm border border-gold-700/25 bg-black/20 px-1.5 py-1 font-serif text-[12px] text-gold-400"
+              >
+                {stanceProfile.name}
+              </span>
+            )}
+          </div>
           <div className="flex items-center gap-1.5">
             {dayControl}
             <button
