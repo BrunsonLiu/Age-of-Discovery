@@ -137,6 +137,60 @@ for (const vp of VIEWPORTS) {
   console.log('   · 读数', JSON.stringify({ hud: r.hud, topRight: r.topRight, coast: r.coast, hint: r.hint, keypad: r.keypad }))
   await page.screenshot({ path: `${SHOTS}/deck-mobile-${vp.name}.png` })
 
+  /*
+   * ---- 打开热点面板（舱口）----
+   * 【为什么量这一条】第 35 轮实测 320：面板占 y 485~624、方向键占 500~656，
+   * 四枚箭头直接画在「载重 / 粮 / 水 / 士气」上；而「收起」只有 40×16，
+   * 它的点击中心还被方向键里**空格子**（那四个占位 span，48×48）吃掉。
+   * 三条判据：面板不被压 → 面板读得清；出口 ≥32 → 关得掉；中心命中自己 → 真的点得到。
+   */
+  await page.evaluate(() => window.__deckWalk?.set({ x: 0, z: -5.2, yaw: 0, pitch: -0.05 }))
+  await sleep(900)
+  const hatchPt = await page.evaluate(() => {
+    const THREE = window.__THREE, o = window.__deckScene?.getObjectByName('ship-hatch')
+    if (!o) return null
+    const v = new THREE.Vector3(); o.getWorldPosition(v)
+    window.__deckCam.updateMatrixWorld(true); v.project(window.__deckCam)
+    return { x: Math.round(((v.x + 1) / 2) * innerWidth), y: Math.round(((-v.y + 1) / 2) * innerHeight) }
+  })
+  check(!!hatchPt && hatchPt.x > 0 && hatchPt.y > 0 && hatchPt.x < vp.width && hatchPt.y < vp.height,
+    `${vp.name}：舱口在屏内可点（${hatchPt ? hatchPt.x + ',' + hatchPt.y : '未投影出来'}）`)
+  if (hatchPt) await page.mouse.click(hatchPt.x, hatchPt.y)
+  await sleep(900)
+  const panel = await page.evaluate(() => {
+    const el = document.querySelector('[data-testid=deck-spot-hatch]')
+    if (!el) return null
+    const b = el.getBoundingClientRect()
+    const box = { l: Math.round(b.left), t: Math.round(b.top), r: Math.round(b.right), b: Math.round(b.bottom) }
+    const pad = [...document.querySelectorAll('[data-testid="deck-view"] button[aria-label]')].map(k => k.getBoundingClientRect())
+    const keypadVisible = pad.length > 0 && pad[0].width > 1
+    const keypad = keypadVisible ? { l: Math.round(Math.min(...pad.map(r => r.left))), t: Math.round(Math.min(...pad.map(r => r.top))), r: Math.round(Math.max(...pad.map(r => r.right))), b: Math.round(Math.max(...pad.map(r => r.bottom))) } : null
+    const overlap = (a, c) => a && c && Math.min(a.r, c.r) - Math.max(a.l, c.l) > 0 && Math.min(a.b, c.b) - Math.max(a.t, c.t) > 0
+    const close = [...el.querySelectorAll('button')].find(x => /收起/.test(x.textContent || ''))
+    const cb = close.getBoundingClientRect()
+    const hit = document.elementFromPoint(cb.left + cb.width / 2, cb.top + cb.height / 2)
+    return {
+      box, keypadVisible, keypad, overlap: overlap(box, keypad),
+      closeW: Math.round(cb.width), closeH: Math.round(cb.height),
+      closeHitSelf: hit === close || close.contains(hit),
+      inScreen: box.l >= 0 && box.r <= innerWidth + 1 && box.t >= 0 && box.b <= innerHeight + 1,
+      clip: el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1,
+      hint: document.querySelector('[data-testid=deck-walk-hint]')?.innerText.trim() || '',
+      docW: document.documentElement.scrollWidth,
+    }
+  })
+  check(!!panel, `${vp.name}：点舱口能打开货舱面板`)
+  if (panel) {
+    check(!panel.overlap, `${vp.name}：面板不与方向键相交（面板 ${panel.box.t}~${panel.box.b}，键盘 ${panel.keypadVisible ? panel.keypad.t + '~' + panel.keypad.b : '已收起'}）`)
+    check(!panel.keypadVisible, `${vp.name}：读面板时方向键收起（避免箭头压在数字上）`)
+    check(panel.closeW >= 32 && panel.closeH >= 32, `${vp.name}：「收起」热区 ≥32（${panel.closeW}×${panel.closeH}）`)
+    check(panel.closeHitSelf, `${vp.name}：「收起」中心点命中自己（空格子不能吃点击）`)
+    check(panel.inScreen && !panel.clip, `${vp.name}：面板完整在屏内、内容不被截断（${panel.box.t}~${panel.box.b} / ${vp.height}）`)
+    check(/收起/.test(panel.hint), `${vp.name}：面板开着时提示改口教「收起」，不再教方向键（「${panel.hint}」）`)
+    check(panel.docW <= vp.width + 1, `${vp.name}：面板打开后无横向溢出（${panel.docW}/${vp.width}）`)
+  }
+  await page.screenshot({ path: `${SHOTS}/deck-mobile-panel-${vp.name}.png` })
+
   await page.evaluate(() => window.__mapStore.setState({ deckView: false }))
   await sleep(400)
 }

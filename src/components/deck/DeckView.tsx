@@ -134,10 +134,17 @@ function DeckSpotPanel({
             : spot === 'crow' ? '桅顶瞭望台'
             : '海图桌'}
         </div>
+        {/*
+          * 【这是面板唯一的出口，触屏上必须够大】
+          * 原来只有 `px-1.5 text-xs`，实测 **40×16** —— 12px 字加左右内边距，
+          * 没有纵向内边距。手机上它是"关掉面板"的唯一按钮（方向键的空格子还会
+          * 从上面吃掉点击，见下面 grid 里那四个 span），16px 高的可点区域
+          * 远低于 32px 底线。min-h-8 + inline-flex 把它撑到 32，而不是靠 py 猜。
+          */}
         <button
           type="button"
           onClick={onClose}
-          className="rounded px-1.5 text-xs text-parchment-200/70 hover:text-parchment-100"
+          className="inline-flex min-h-8 min-w-8 items-center justify-center rounded px-2 text-xs text-parchment-200/70 hover:text-parchment-100"
         >
           收起
         </button>
@@ -2506,7 +2513,9 @@ export default function DeckView() {
               「回看船 / 回海图」按钮自己写着名字，不必在提示里重复。
             */}
             {isTouch
-              ? (inCabin ? '右下方向盘走动 · 点桌上的海图' : '右下方向盘走动 · 拖动转视角')
+              ? (spot
+                ? '点「收起」关掉面板 · 拖动转视角'
+                : inCabin ? '右下方向盘走动 · 点桌上的海图' : '右下方向盘走动 · 拖动转视角')
               : (inCabin ? 'WASD 走动 ｜ 拖拽转头 ｜ 点桌上的海图摊开航路' : 'WASD 走动 ｜ 拖拽转头 ｜ F 回看船')}
           </div>
           {/*
@@ -2519,10 +2528,18 @@ export default function DeckView() {
             还在教「右下方向盘走动」。判据改成 pointer:coarse（与提示文案同一把尺子），
             键盘玩家（含 1440 桌面）仍然没有这块，靠 WASD。
           */}
-          <div className={`absolute bottom-16 right-4 grid grid-cols-3 gap-1.5 ${isTouch ? '' : 'hidden'}`}>
+          {/*
+            * 【打开热点面板时收起方向盘】320 实测：面板占 485~624，方向盘占 500~656，
+             * 两者横向 148~304 完整相交 —— 四枚箭头直接画在「载重 / 粮 / 水 / 士气」上，
+             * 面板读不了、箭头也点不准。此时要做的事是"读这张面板"，走动不是；
+             * 出口是面板右上角那枚「收起」（≥32px），提示文案同步改口，不教一个不存在的盘。
+          */}
+          <div className={`absolute bottom-16 right-4 grid grid-cols-3 gap-1.5 ${isTouch && !spot ? '' : 'hidden'}`}>
             {([['', 'f', ''], ['l', '', 'r'], ['', 'b', '']] as const).map((row, ri) =>
               row.map((dir, ci) => {
-                if (!dir) return <span key={`${ri}-${ci}`} />
+                // 空格子只是占位：不给 pointer-events，否则它是一块 48×48 的
+                // 隐形挡板（实测截走「收起」下半截的点击）。
+                if (!dir) return <span key={`${ri}-${ci}`} aria-hidden className="pointer-events-none" />
                 const label = dir === 'f' ? '↑' : dir === 'b' ? '↓' : dir === 'l' ? '←' : '→'
                 return (
                   <button
