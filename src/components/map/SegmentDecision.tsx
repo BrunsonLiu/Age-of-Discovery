@@ -157,6 +157,22 @@ export default function SegmentDecision() {
   const pickedRef = useRef<StanceId | null>(null)
   /** 细账表格是否展开。默认收起——多数玩家只需要"几天"，不需要五个维度 */
   const [showLedger, setShowLedger] = useState(false)
+  /*
+   * 展开细账后正文会比金框高（844×390：562 → 收到 374）。
+   * 截断处必须给出"下面还有"的信号，否则表格被齐腰切开，读起来像卡片坏了 ——
+   * 与岸上滚动区同一条规矩：**只有真能滚时才加渐隐**。
+   */
+  const bodyRef = useRef<HTMLDivElement>(null)
+  const [bodyScrollable, setBodyScrollable] = useState(false)
+  useEffect(() => {
+    const el = bodyRef.current
+    if (!el) return
+    const apply = () => setBodyScrollable(el.scrollHeight > el.clientHeight + 2)
+    apply()
+    const ro = new ResizeObserver(apply)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [showLedger, short, pending])
 
   // 每次进入新的航段抉择时清空「已选」状态。
   //
@@ -246,10 +262,19 @@ export default function SegmentDecision() {
       style={{ zIndex: 85 }}
     >
       <div
-        className="my-auto w-[32rem] max-w-[94vw] overflow-hidden"
+        /*
+         * 【展开细账后面板比屏幕高】844×390 收起时 372（刚好装下），
+         * 展开后 **562** —— 金框下边整条在屏幕外，320×640 也超 28。
+         * 细账里还有两段解释（"为什么三个方针同序"），折叠时不需要它，
+         * 展开时也不该把整块金框顶出去。
+         * 给面板一个视口上限，正文自己滚：金框始终完整，
+         * 卡片与细账在同一块里往下翻，键盘 1/2/3 不受影响。
+         */
+        className="my-auto flex w-[32rem] max-w-[94vw] flex-col overflow-hidden"
         style={{
           // 底色跟其余面板同族（原来是 bg-ocean-900/95 冷黑蓝）
           backgroundColor: '#14100b',
+          maxHeight: short ? 'calc(100dvh - 16px)' : 'calc(100dvh - 24px)',
           // 与事件卡 / 出航计划**同一套金质九宫格外壳**（见 VoyagePlanModal 的说明）。
           // 三个面板放在同一条动线上（出航 → 择方针 → 遇事件），
           // 之前只有事件卡有金框，另外两个是 1px 细线，切换时风格会跳。
@@ -274,7 +299,14 @@ export default function SegmentDecision() {
           </p>
         </div>
 
-        <div className={short ? 'p-2' : 'p-3'}>
+        <div
+          ref={bodyRef}
+          className={`min-h-0 flex-1 overflow-y-auto overscroll-contain ${short ? 'p-2' : 'p-3'}`}
+          style={bodyScrollable ? {
+            maskImage: 'linear-gradient(to bottom, #000 calc(100% - 16px), transparent)',
+            WebkitMaskImage: 'linear-gradient(to bottom, #000 calc(100% - 16px), transparent)',
+          } : undefined}
+        >
           {/* 三张方针卡：竖排（每张一行，天数在右） */}
           <div className={short ? 'space-y-1' : 'space-y-1.5'}>
             {STANCE_ORDER.map((id, i) => {
