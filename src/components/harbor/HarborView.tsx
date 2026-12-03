@@ -737,17 +737,25 @@ export default function HarborView() {
             【横屏是"宽但矮"】844×390 宽度过了 md，但 useIsMobile 因高度 <520
             仍判成移动端：底部是紧凑底栏 + 标签栏（实测整块 96px），
             而 `md:bottom-0` 按宽度断，会把见闻板整块压在底栏下面。短视口用 96px。
-            滚动区只到 294px，边缘会给见闻板"切一刀"——再给最后 30px 一道遮罩渐隐，
+            滚动区只到 294px，边缘会给见闻板"切一刀"——再给最后 18px 一道遮罩渐隐，
             读起来就是"下面还有"；滚到底时 pb-8 的余量让正文不被淡化。
+            （18 而不是 30：320 上折线正落在「商行 / 港务」两枚卡名中间，30px 会把
+            卡名一起压暗 —— 实测卡名在 441~459，18px 的淡出带从 453 起，卡名仍读得清。）
+
+            【这道渐隐原来只给横屏，竖屏是硬切】320×720 实测：滚动区止于 471，
+            而「港务」那张卡的第二行正落在 460~475 —— 屏幕上留下「补给 · 修理 · 招」
+            这样半截字，看着像卡坏了。竖屏同样在"读一段被切断的文字"，
+            判据不该按"矮"分。改成所有移动视口都加同一道 18px 渐隐（桌面仍不加：
+            桌面滚动区铺满整屏，底部是 52px 底栏，本来就没有硬边）。
           */}
           <div
             data-testid="harbor-scroll"
             className={`absolute inset-x-0 top-0 overflow-y-auto overscroll-contain px-4 md:px-28 pt-12 md:pt-16 pb-8 md:pb-40 ${
               shortViewport ? 'bottom-24' : isMobile ? 'bottom-[249px]' : 'bottom-0'
             }`}
-            style={shortViewport ? {
-              maskImage: 'linear-gradient(to bottom, #000 calc(100% - 30px), transparent)',
-              WebkitMaskImage: 'linear-gradient(to bottom, #000 calc(100% - 30px), transparent)',
+            style={isMobile ? {
+              maskImage: 'linear-gradient(to bottom, #000 calc(100% - 18px), transparent)',
+              WebkitMaskImage: 'linear-gradient(to bottom, #000 calc(100% - 18px), transparent)',
             } : undefined}
           >
         <div className="mx-auto max-w-6xl">

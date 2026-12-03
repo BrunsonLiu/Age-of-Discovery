@@ -480,6 +480,46 @@ await until(() => window.__gameStore.getState().activePanel === null)
   check(land.scrollBottom != null && land.scrollBottom <= land.chromeTop + 2,
     `横屏岸上滚动区止于底栏上沿（${land.scrollBottom} ≤ ${land.chromeTop}，视口 ${land.vh}，css ${land.cssBottom}，root ${land.rootBottom}）`)
   check(land.mask, '横屏岸上滚动区边缘有渐隐（不是硬切一刀）')
+
+  /*
+   * ---- 9b. 竖屏 320：同一道渐隐也必须有 ----
+   * 2026-12-03 实测：滚动区止于 471，而「港务」卡的第二行正落在 460~475，
+   * 屏幕上是「补给 · 修理 · 招」半截字 —— 渐隐原来只给 `shortViewport`，
+   * 竖屏是硬切。判据改成"所有移动视口"后，这里守竖屏这一档。
+   */
+  await page.setViewport({ width: 320, height: 720, isMobile: true, hasTouch: true })
+  await page.reload({ waitUntil: 'networkidle2', timeout: 60000 })
+  await page.waitForFunction(() => !!(window.__gameStore && window.__mapStore), { timeout: 30000 })
+  await page.evaluate(async () => {
+    const d = await import('/Age-of-Discovery/src/utils/dialogue.ts')
+    const s = window.__gameStore.getState()
+    window.__gameStore.setState({
+      gamePhase: 'playing', tutorialStep: -1,
+      dialogueSeen: d.DIALOGUE_SCRIPTS.map(x => x.id),
+      activePanel: null, currentEvent: null, showHelp: false,
+      fleet: { ...s.fleet, currentPortId: 1, isSailing: false },
+    })
+    window.__mapStore.setState({ viewMode: 'harbor', deckView: false, recordsOpen: false })
+    for (let i = 0; i < 20 && window.__dialogueStore?.getState?.().scriptId; i++) window.__dialogueStore.getState().skip()
+  })
+  await until(() => !!document.querySelector('[data-testid="harbor-scroll"]'))
+  await new Promise(r => setTimeout(r, 700))
+  const tall = await page.evaluate(() => {
+    const bar = document.querySelector('[data-testid="mobile-bottom-bar"]')
+    const nav = [...document.querySelectorAll('nav')].find(n => n.getBoundingClientRect().bottom >= innerHeight - 2)
+    const chromeTop = Math.min(...[bar, nav].filter(Boolean).map(e => Math.round(e.getBoundingClientRect().top)))
+    const sc = document.querySelector('[data-testid="harbor-scroll"]')
+    const r = sc?.getBoundingClientRect()
+    return {
+      chromeTop, scrollBottom: r ? Math.round(r.bottom) : null,
+      mask: sc ? (getComputedStyle(sc).maskImage || '').includes('linear-gradient') : false,
+      scrollable: sc ? sc.scrollHeight > sc.clientHeight + 1 : false,
+    }
+  })
+  check(tall.scrollBottom != null && tall.scrollBottom <= tall.chromeTop + 2,
+    `320 岸上滚动区止于底栏上沿（${tall.scrollBottom} ≤ ${tall.chromeTop}）`)
+  check(tall.mask, '320 岸上滚动区边缘有渐隐（「补给·修理·招募」不再被硬切成半截字）')
+  check(tall.scrollable, '320 岸上确实需要滚动（渐隐不是给一屏装得下的内容加一层雾）')
   await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true })
   await new Promise(r => setTimeout(r, 300))
 }
