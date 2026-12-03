@@ -11,7 +11,7 @@ import {
   pushPlank,
 } from '@/utils/miniGame'
 import { useMiniGameLoop } from '@/hooks/useMiniGameLoop'
-import { useIsTouchPrimary } from '@/hooks/useIsMobile'
+import { useIsTouchPrimary, useShortViewport } from '@/hooks/useIsMobile'
 import { useFxStore as useFx } from '@/store/useFxStore'
 
 /**
@@ -23,6 +23,7 @@ export default function BoardingGame({ modifiers, onDone }: {
 }) {
   const stateRef = useRef<BoardingState | null>(null)
   const touch = useIsTouchPrimary()
+  const short = useShortViewport()
   const [hint, setHint] = useState('')
 
   const plankRefs = useRef<(HTMLButtonElement | null)[]>([])
@@ -89,8 +90,16 @@ export default function BoardingGame({ modifiers, onDone }: {
     },
   })
 
+  /*
+   * 【844×390 上这张卡比屏幕还高 7px】其它六个小游戏在横屏里都落在 362~389，
+   * 只有接舷是 391：p-5 上下各 20 + 跳板 h-40（160）+ 三处 space-y-3 +
+   * 进度行 + 两行说明 + 页脚 —— 卡片底边被屏幕切掉一条边框，
+   * 「退出挑战」正好贴着最后一像素。
+   * 短视口把内边距收一档、跳板从 160 降到 112：整卡 391→327，仍在 378 的可视区内，
+   * 而跳板最窄也有 112px 高，点按区不受影响。
+   */
   return (
-    <div className="p-5 space-y-3">
+    <div className={`space-y-3 ${short ? 'p-3' : 'p-5'}`}>
       {/* 三条跳板：上沿是甲板横线，下方是海，登船者从海里往上爬 */}
       <div className="grid grid-cols-3 gap-2">
         {Array.from({ length: BOARDING_PLANKS }, (_, i) => (
@@ -115,7 +124,7 @@ export default function BoardingGame({ modifiers, onDone }: {
                 setHint('扑空了——那儿没人')
               }
             }}
-            className="plank relative h-40 rounded-lg border border-gold-700/30 bg-ocean-800/60 overflow-hidden press transition-all"
+            className={`plank relative rounded-lg border border-gold-700/30 bg-ocean-800/60 overflow-hidden press transition-all ${short ? 'h-28' : 'h-40'}`}
           >
             <div className="absolute inset-0 bg-gradient-to-b from-ocean-700/25 via-ocean-800/40 to-ocean-950/70" />
             <div className="absolute left-0 right-0 top-0 h-[3px] bg-gold-600/70 z-20" />

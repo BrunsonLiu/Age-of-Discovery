@@ -177,10 +177,17 @@ export default function HaggleGame({ modifiers, onDone }: {
             style={{ left: '50%', background: '#7dd3a0' }}
           />
         </div>
+        {/*
+          * 【320 上三段标签挤成一句话】三段的实宽是 86 + 54 + 103 = 243，
+          * 而行内只有 254 —— 相邻只隔 5px，读起来是
+          * 「他肯卖的最低 60 危险线 118 他能接受的最高 130」一整句。
+          * 窄屏只省掉两个「他」：主语在这一屏里只有一个人（对手），
+          * 省下 24px 后两处间隙 5→17px，三段各自成段；≥380 文案一字不动。
+          */}
         <div className="flex justify-between text-xs font-serif text-gold-600 mt-1">
-          <span className="text-danger-300">他肯卖的最低 {HAGGLE_FLOOR}</span>
+          <span className="text-danger-300"><span className="max-[379px]:hidden">他</span>肯卖的最低 {HAGGLE_FLOOR}</span>
           <span className="text-gold-500">危险线 {HAGGLE_DANGER_LINE}</span>
-          <span>他能接受的最高 {HAGGLE_CEILING}</span>
+          <span><span className="max-[379px]:hidden">他</span>能接受的最高 {HAGGLE_CEILING}</span>
         </div>
       </div>
 

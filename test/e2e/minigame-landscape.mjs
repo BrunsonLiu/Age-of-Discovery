@@ -76,11 +76,20 @@ async function run(id, startSelector, label, extra) {
     const key = document.querySelector(selector)
     const exit = document.querySelector('[data-testid="minigame-exit"]')
     const cancel = document.querySelector('[data-testid="minigame-cancel"]')
-    const text = document.querySelector('[data-testid="minigame-panel"]')?.textContent || ''
+    const panel = document.querySelector('[data-testid="minigame-panel"]')
+    const pb = panel?.getBoundingClientRect()
+    const text = panel?.textContent || ''
     return {
       key: inView(key), exit: inView(exit), cancel: inView(cancel),
       keyBottom: key ? Math.round(key.getBoundingClientRect().bottom) : null,
       exitBottom: exit ? Math.round(exit.getBoundingClientRect().bottom) : null,
+      /*
+       * 整张卡的边框也必须在屏内。2026-12-03 实测 844×390：
+       * 接舷那张卡高 391、底边 397 —— 边框被切掉一条，「退出挑战」正好压在最下像素。
+       * 只判"按钮在屏内"是抓不到的（它的底边刚好 390）。
+       */
+      panelFits: !!pb && pb.top >= -1 && pb.bottom <= innerHeight + 1,
+      panelRect: pb ? [Math.round(pb.top), Math.round(pb.bottom)] : null,
       keyboardCopy: /方向键或 WASD|空格/.test(text),
       vh: innerHeight,
     }
@@ -88,8 +97,9 @@ async function run(id, startSelector, label, extra) {
   check(r.key, `${label}：主操作在首屏内（底边 ${r.keyBottom} ≤ ${r.vh}）`)
   check(r.exit, `${label}：文字退出在首屏内（底边 ${r.exitBottom} ≤ ${r.vh}）`)
   check(r.cancel, `${label}：标题栏取消在首屏内`)
+  check(r.panelFits, `${label}：整张卡在屏内、边框没被切（${r.panelRect?.join('~')} ≤ ${r.vh}）`)
   check(!r.keyboardCopy, `${label}：触屏文案不含键盘键位（空格 / 方向键 / WASD）`)
-  if (extra) extra(r)
+  if (extra) await extra(r)
   await page.evaluate(() => document.querySelector('[data-testid="minigame-cancel"]')?.click())
   await page.waitForFunction(() => !document.querySelector('[data-testid="minigame-panel"]'), { timeout: 5000 })
   await page.evaluate(() => window.__gameStore.setState({ currentEvent: null, gamePhase: 'playing' }))
@@ -103,7 +113,29 @@ await run('escape', '[data-testid="escape-dir-up"]', '方向格挡')
 await run('lookout', '[data-testid="touch-keypad"]', '瞭望方向键')
 await run('cannon', '[data-testid="cannon-fire"]', '舷炮')
 await run('gamble', '[data-testid="gamble-bet-high"]', '对赌')
-await run('haggle', '[data-testid="haggle-raise"]', '议价')
+await run('haggle', '[data-testid="haggle-raise"]', '议价', async () => {
+  /*
+   * 刻度下面那三段标签（最低 / 危险线 / 上限）必须自分段。
+   * 2026-12-03 实测 320：三段实宽 243、行宽 254 —— 相邻只隔 5px，
+   * 读起来是「他肯卖的最低 60 危险线 118 他能接受的最高 130」一整句。
+   * 窄屏省掉两个「他」后间隙 17px。判据取"相邻间隙 ≥ 8px"，
+   * 因为 12px 的中文小字靠 5px 分隔是分不出来的（人的眼距分辨约半个字）。
+   */
+  const gaps = await page.evaluate(() => {
+    const row = [...document.querySelectorAll('[data-testid="minigame-panel"] div')]
+      .find(d => /肯卖的最低/.test(d.textContent || '') && d.children.length === 3
+        && [...d.children].every(c => c.tagName === 'SPAN'))
+    if (!row) return null
+    const rects = [...row.children].map(c => c.getBoundingClientRect())
+    return {
+      gaps: rects.slice(1).map((r, i) => Math.round(r.left - rects[i].right)),
+      widths: rects.map(r => Math.round(r.width)),
+      text: row.textContent.replace(/\s+/g, ' ').trim(),
+    }
+  })
+  check(!!gaps && gaps.gaps.every(g => g >= 8),
+    `议价：刻度下三段标签各自成段（间隙 ${gaps?.gaps.join('/')}px ≥ 8，宽 ${gaps?.widths.join('/')}）`)
+})
 
 check(errors.length === 0, `全程运行时错误 0 条${errors.length ? ' → ' + errors.slice(0, 3).join(' | ') : ''}`)
 console.log(`\n结果：${pass} 通过 / ${fails.length} 失败`)
