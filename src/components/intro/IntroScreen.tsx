@@ -123,7 +123,7 @@ export default function IntroScreen() {
       content: (
         <>
           <h2 className="pirate-title text-2xl sm:text-3xl text-gold-300 mb-2">你为谁出海？</h2>
-          <p className="hidden sm:block font-serif text-gold-200 text-sm leading-relaxed max-w-md mb-3">
+          <p className="hidden sm:block [@media(max-height:520px)]:hidden font-serif text-gold-200 text-sm leading-relaxed max-w-md mb-3">
             1492 年前后，五面旗正往五个方向去。选一面旗，船就停在那个港里。
           </p>
           {/*
@@ -152,7 +152,7 @@ export default function IntroScreen() {
                   onClick={() => setSelectedNation(n.id)}
                   data-nation={n.id}
                   aria-pressed={selected}
-                  className={`${wide ? 'col-span-2 ' : ''}relative overflow-hidden text-left rounded-lg border p-1 sm:p-2.5 transition-all inlay ${
+                  className={`${wide ? 'col-span-2 ' : ''}relative overflow-hidden text-left rounded-lg border p-1 sm:p-2.5 [@media(max-height:520px)]:p-1 transition-all inlay ${
                     selected
                       ? 'border-gold-200 shadow-[inset_0_0_0_1px_rgba(240,216,138,0.35),0_0_16px_rgba(212,168,56,0.22)]'
                       : 'border-gold-700/30 hover:border-gold-500/50'
@@ -179,7 +179,13 @@ export default function IntroScreen() {
                     <span className={`pirate-title text-base sm:text-lg whitespace-nowrap ${selected ? 'text-gold-100' : 'text-gold-200'}`}>{n.name}</span>
                   </div>
                   <div className="text-gold-300 text-xs font-serif mt-0.5 whitespace-nowrap">{port?.nameCn}</div>
-                  <p className="text-gold-200 text-[12px] font-serif mt-1 leading-relaxed">{n.perk}</p>
+                  {/*
+                    * 【844×390 只看得见 3 面旗】卡高 150px、两行 300 > 正文区 232 ——
+                    * 荷兰与大明整块掉到折叠线以下，玩家会以为只有三个国别。
+                    * 短视口把卡里的 perk 段落藏掉（选中哪面旗，右边故事面板里
+                    * 本来就写着它的 perk 与声望变化），卡只剩「徽章+国名 / 港口」两行。
+                    */}
+                  <p className="text-gold-200 text-[12px] font-serif mt-1 leading-relaxed [@media(max-height:520px)]:hidden">{n.perk}</p>
                 </button>
               )
             })}
@@ -290,7 +296,7 @@ export default function IntroScreen() {
     {
       content: (
         <>
-          <h2 className="pirate-title text-2xl sm:text-3xl text-gold-300 mb-3 sm:mb-5">选择你的天赋</h2>
+          <h2 className="pirate-title text-2xl sm:text-3xl text-gold-300 mb-3 sm:mb-5 [@media(max-height:520px)]:text-xl [@media(max-height:520px)]:mb-1.5">选择你的天赋</h2>
           <p className="font-serif text-gold-200 text-sm leading-relaxed max-w-md mb-3 sm:mb-4 [@media(max-height:520px)]:hidden">
             每一位传奇船长都有自己的立身之道。选择一项天赋，它将伴随你整个航海生涯，影响贸易、海战与探索的每一次抉择。
           </p>
@@ -300,14 +306,19 @@ export default function IntroScreen() {
             收紧的三处是"内边距 / 卡片间距 / 标题字号"，**不动徽章尺寸** ——
             徽章是这屏唯一的识别线索，缩回去就又变回棕色糊块。
           */}
-          <div className="grid grid-cols-1 [@media(max-height:520px)]:grid-cols-2 gap-1.5 sm:gap-2 w-full max-w-md [@media(max-height:520px)]:max-w-3xl">
+          {/*
+            * 【844×390 只看得见 4 项天赋】两列 × 3 行 = 276px > 正文区 232，
+            * 第 5 项（随船医生）整块被裁掉 —— 五选一变成四选一。
+            * 短视口改三列：5 张压成两行（≈184px），一屏装得下。
+            */}
+          <div className="grid grid-cols-1 [@media(max-height:520px)]:grid-cols-3 gap-1.5 sm:gap-2 w-full max-w-md [@media(max-height:520px)]:max-w-3xl">
             {traits.map(trait => {
               const selected = selectedTrait === trait.id
               return (
                 <button
                   key={trait.id}
                   onClick={() => setSelectedTrait(trait.id)}
-                  className={`relative overflow-hidden text-left rounded-lg border p-2 sm:p-2.5 transition-all inlay ${
+                  className={`relative overflow-hidden text-left rounded-lg border p-2 sm:p-2.5 [@media(max-height:520px)]:p-1.5 transition-all inlay ${
                     selected
                       ? 'border-gold-200 shadow-[inset_0_0_0_1px_rgba(240,216,138,0.35),0_0_16px_rgba(212,168,56,0.22)]'
                       : 'border-gold-700/30 hover:border-gold-500/50'
@@ -359,7 +370,7 @@ export default function IntroScreen() {
                         比头衔亮一档、字号 12 → 13。原来 gold-500 + 12px，
                         在选中卡上实测只有 3.18:1。
                       */}
-                      <p className="text-gold-200 text-[13px] font-serif mt-0.5 leading-relaxed">{trait.effect}</p>
+                      <p className="text-gold-200 text-[13px] font-serif mt-0.5 leading-relaxed [@media(max-height:520px)]:line-clamp-2">{trait.effect}</p>
                     </div>
                   </div>
                 </button>

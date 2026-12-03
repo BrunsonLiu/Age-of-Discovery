@@ -84,6 +84,21 @@ for (const vp of VIEWPORTS) {
         topReachable: fRect && br2 ? fRect.top >= br2.top - 1 : true,
         fadeOpacity: fadeEl ? Number(getComputedStyle(fadeEl).opacity) : -1,
         clips: [...new Set(clips)].slice(0, 4), small: [...new Set(small)].slice(0, 4),
+        /*
+         * 选项卡必须整块落在正文可视区内。2026-12-03 实测 844×390：
+         * 国别页只看得见 3 面旗（荷/明 掉到折叠线下）、天赋页只看得见 4 项
+         * （随船医生被裁）—— 五选一变成三选一/四选一，而「继续/启航」还在屏上，
+         * 玩家完全可能没意识到下面还有选项。
+         */
+        cardsOut: (() => {
+          const bodyRect = bodyEl?.getBoundingClientRect()
+          const grid = bodyEl?.querySelector('.grid')
+          if (!bodyRect || !grid) return 0
+          return [...grid.children]
+            .map(c => c.getBoundingClientRect())
+            .filter(r => r.bottom > bodyRect.bottom + 1 || r.top < bodyRect.top - 1)
+            .length
+        })(),
       }
     })
 
@@ -98,6 +113,16 @@ for (const vp of VIEWPORTS) {
     check(info.topReachable, `${vp.name} · 第${step + 1}屏：正文顶部够得着（不被居中顶出可视区）`)
     check(info.body ? (info.canScroll ? info.fadeOpacity >= 0.9 : info.fadeOpacity <= 0.05) : false,
       `${vp.name} · 第${step + 1}屏：能滚时才给渐隐（${info.canScroll ? `可滚 ${info.body?.sh}>${info.body?.ch}` : '无需滚动'}，opacity=${info.fadeOpacity}）`)
+    /*
+     * 只对**横屏（<520 高）**要求"选项卡全在折叠线以上"：
+     * 这个尺寸下正文区只有 232px、而「继续/启航」紧贴在下面 —— 被裁掉的选项
+     * 没有任何"下面还有"的提示。竖屏小屏（320×640）是另一回事：五张卡 ×90px
+     * 天然装不进 492px，滚动条与渐隐都在，属于列表正常用法。
+     */
+    if (vp.height < 520) {
+      check(info.cardsOut === 0,
+        `${vp.name} · 第${step + 1}屏（${info.label}）：选项卡全在折叠线以上（屏外 ${info.cardsOut} 张）`)
+    }
 
     /*
      * 首屏（标题页）**不许需要滚动**。2026-12-03 实测 844×390：
