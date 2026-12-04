@@ -290,7 +290,13 @@ function PortAtlasCard({ port, onClick }: { port: Port; onClick: () => void }) {
       </span>
       <span className="flex items-baseline gap-1.5 px-1.5 py-1">
         <Anchor size={11} className="shrink-0 text-gold-300" aria-hidden="true" />
-        <span className="t-caption font-serif truncate text-gold-200">{port.nameCn}</span>
+        {/*
+          【卡名要比地区大一号】原来港名与地区同为 12px，只靠颜色分 —— 图鉴是全站
+          12px 占比最高的一屏（实测 84% 的汉字），"这是哪座港"和"它在哪个海域"
+          读起来是同一层。xl 起（4 列、每格 246px 宽）名提到 14px；
+          手机不动 —— 390 下两列每格 172，长港名（韦拉克鲁斯）再大就要截断。
+        */}
+        <span className="t-caption xl:text-[14px] font-serif truncate text-gold-200">{port.nameCn}</span>
         <span className="ml-auto shrink-0 text-xs font-serif text-gold-500">{region}</span>
       </span>
     </button>

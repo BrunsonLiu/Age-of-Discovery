@@ -125,6 +125,24 @@ check(imgs.every(i => i.nw === 400 && i.nh === 225),
   `3 张图都是 400×225 的小图（实际 ${imgs.map(i => `${i.nw}×${i.nh}`).join(' / ')}）`)
 check(imgs.every(i => /\/thumb\//.test(i.src || '')), '图的地址落在 thumb/ 目录')
 
+/*
+ * 卡名要比「地区」大一档。
+ * 图鉴是全站 12px 占比最高的一屏（实测 84% 的汉字），而港名与地区原来同为 12px，
+ * 只靠颜色分 ——「这是哪座港」和「它在哪个海域」读起来是同一层。
+ * xl（4 列、每格 ~246px）港名 14px；手机两列每格 172，长港名再大就要截断，保持 12。
+ */
+const typo = await page.evaluate(() => {
+  const card = document.querySelector('[data-testid^="atlas-port-"]')
+  if (!card) return null
+  const leaves = [...card.querySelectorAll('span')].filter(x => !x.children.length && (x.textContent || '').trim())
+  const region = leaves.find(x => /加勒比|欧洲|东方|非洲/.test(x.textContent || ''))
+  const name = leaves.find(x => x !== region)
+  const px = el => (el ? parseFloat(getComputedStyle(el).fontSize) : null)
+  return { name: px(name), region: px(region), text: name?.textContent?.trim() ?? '' }
+})
+check(!!typo && typo.name > typo.region,
+  `1440：卡名比地区大一档（名 ${typo?.name}px / 地区 ${typo?.region}px「${typo?.text}」）`)
+
 // 未发现的港：画廊里一张卡都没有
 const unfoundInGallery = await page.evaluate(() => {
   // 未发现那组的小格没有 atlas-port-* 这个 testid，用 aria-label 反查港口中文名
