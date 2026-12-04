@@ -520,7 +520,20 @@ export default function BottomBar({ compact = false }: { compact?: boolean }) {
         都不会再把内容挤到柱子外。justify-between 会在有余量时把间距补回去，
         所以宽屏观感不变。 */
       ref={barRef}
-      className="wood-beam--foot relative px-2 py-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 min-[1360px]:flex-nowrap md:py-2"
+      /*
+       * 【1360 那条 flex-nowrap 会把右侧控件切掉】实测（第 61 天、航行中、补给紧张）：
+       * 这一条的自然宽度是 **1410px**，而 nowrap 从 1360 就生效 —— 1360~1409 这段
+       * 右端最后一个控件（音量/重开）被窗口边缘切掉一半，`bar.scrollWidth 1410 > clientWidth`。
+       * 数字更大时更糟：金币 999999 + 第 999 天的状态在 **1680** 宽下仍然溢出 10px。
+       *
+       * 「元素越界」类的巡检抓不到它：祖先有 overflow:hidden，documentElement.scrollWidth
+       * 不增长，只有底栏自己知道自己被切了。
+       *
+       * 修法不是把阈值往上挪（那是猜一个数），而是**交给 flex-wrap 自己决定**：
+       * 装得下就是一行（1440 现状不变），装不下就折成两行（98px）——
+       * 折行比切掉半边控件好。`--bar-h` 会跟着实测高度走，贴底浮层自动上移。
+       */
+      className="wood-beam--foot relative px-2 py-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 md:py-2"
       style={{
         /* 与顶栏同一根梁的"下半截"：渐变方向反转（贴屏幕底边的一侧更亮），
            这样上下两条边读起来是同一个材质的两个端面，而不是两条独立的黑条。
