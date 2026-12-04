@@ -1087,7 +1087,11 @@ function RivalPage() {
                         {it.k} 第 {it.n}
                       </span>
                     ))}
-                    <span className="ml-auto text-gold-600">共 {total}</span>
+                    {/*
+                      原来写「共 4」——同一页页头已经有「4 位船长」，这个 4 没有名词，
+                      读起来像"共 4 次 / 共 4 项"。补上单位，让它说的是"这一榜共几个人"。
+                    */}
+                    <span className="ml-auto text-gold-600">共 {total} 人</span>
                   </div>
                 </div>
               </div>
@@ -1099,7 +1103,8 @@ function RivalPage() {
 
       {/* ── 酒馆里传的话 ── */}
       <div>
-        <PageSection title="酒馆里传的话" right={`${news.length}`} />
+        {/* 裸数字必须有单位：这一格原来只写「0」，读不出是"0 条"还是"0 天" */}
+        <PageSection title="酒馆里传的话" right={`${news.length} 条`} />
         <div className="mt-2" />
         {news.length === 0 ? (
           <Empty>还没人提起这一代的船长。等几天，传闻自己会飘过来。</Empty>

@@ -245,6 +245,27 @@ const narrow = await page.evaluate(() => {
 check(narrow.rowW > 0 && narrow.rowW <= narrow.w, `1024 下座次表不横向溢出（行 ${narrow.rowW} / 表 ${narrow.w}）`)
 await page.screenshot({ path: `${SHOTS}/rival-standings-1024.png` })
 
+/*
+ * 【裸数字要有单位】
+ * 竞争船长卡右边原来写「共 4」——同一页页头已经有「4 位船长」，这个 4 没有名词，
+ * 读起来像"共 4 次 / 共 4 项"；「酒馆里传的话」那一格的计数更是只有一个「0」。
+ * 判据落在屏幕上：卡片上必须出现「共 N 人」，传闻计数必须带「条」。
+ */
+await page.setViewport({ width: 1440, height: 900 })
+await sleep(400)
+await quiet()
+const units = await page.evaluate(() => {
+  const root = document.body.innerText
+  return {
+    totals: (root.match(/共 \d+ ?人/g) || []).length,
+    bare: (root.match(/共 \d+(?! ?人)/g) || []).length,
+    rumor: /酒馆里传的话[\s\S]{0,40}?\d+ 条/.test(root.replace(/\n/g, ' ')),
+  }
+})
+check(units.totals >= 3 && units.bare === 0,
+  `竞争船长卡写「共 N 人」而不是裸数字（${units.totals} 处带单位 / ${units.bare} 处裸的）`)
+check(units.rumor, '「酒馆里传的话」的计数带「条」')
+
 check(errs.length === 0, `无 pageerror（${errs.slice(0, 2).join(' | ')}）`)
 
 console.log(`\n${pass} 通过 / ${fails.length} 失败`)
