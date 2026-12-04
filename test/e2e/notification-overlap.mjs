@@ -256,7 +256,13 @@ const landscape = await page.evaluate(() => {
   const cards = [...document.querySelectorAll('button[aria-label="关闭通知"]')].map(x => x.parentElement.getBoundingClientRect())
   const row = document.querySelector('[data-testid="trade-buy-row"]')
   const rr = row?.getBoundingClientRect()
-  const hitBox = (a, b) => !(a.right < b.left || b.right < a.left || a.bottom < b.top || b.bottom < a.top)
+  /*
+   * 【贴边不算压】通知锚在屏幕最底部，买入行的底边正好是脚注条的顶边 ——
+   * 实测两者都是 y=340：通知 340~388、买入行 291~340，**相接但不重叠**。
+   * 原来的判据用严格小于（`a.bottom < b.top`），相接会被算成重叠，
+   * 边界上卡死自己。留 1px 容差：真的压进去 2px 以上仍然会红。
+   */
+  const hitBox = (a, b) => !(a.right <= b.left + 1 || b.right <= a.left + 1 || a.bottom <= b.top + 1 || b.bottom <= a.top + 1)
   const chip = [...document.querySelectorAll('div')].some(d => /还有 \d+ 条通知/.test(d.textContent || '') && d.children.length === 0)
   return {
     count: cards.length,
