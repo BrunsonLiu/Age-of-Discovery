@@ -211,10 +211,10 @@ export default function FleetPanel() {
               截图里根本看不见）—— 玩家读到的是一条连续的清单，看不出换组了。
               现在段落 = 分隔线 + 标题 + 内容，三条线各自有名字。
             */}
-            <h4 className="text-gold-400 font-serif text-[13px] tracking-[0.16em] flex items-center gap-1">
+            <h4 className="text-gold-400 font-serif t-body tracking-[0.16em] flex items-center gap-1">
               <Star size={11} aria-hidden="true" />船长
             </h4>
-            <div className="flex items-center justify-between text-[13px] font-serif">
+            <div className="flex items-center justify-between t-body font-serif">
               {/* 段落标题已经有一枚星了，这一行再挂一枚纯属重复 */}
               <span className="text-gold-500">声望</span>
               <span className="text-gold-300">
@@ -231,7 +231,7 @@ export default function FleetPanel() {
               </span>
             </div>
             {fleetTrait && (
-              <div className="flex items-center justify-between text-[13px] font-serif">
+              <div className="flex items-center justify-between t-body font-serif">
                 <span className="text-gold-500 flex items-center gap-1">
                   <Badge kind="trait" id={fleetTrait.id} fallback={fleetTrait.icon} size={15} />
                   天赋
@@ -240,7 +240,7 @@ export default function FleetPanel() {
               </div>
             )}
             {captainTitle && (
-              <div className="flex items-center justify-between text-[13px] font-serif">
+              <div className="flex items-center justify-between t-body font-serif">
                 <span className="text-gold-500 flex items-center gap-1"><Tag size={11} aria-hidden="true" />海上人称</span>
                 <span className="text-gold-300">{captainTitle.name} · {captainTitle.effect}</span>
               </div>
@@ -251,7 +251,7 @@ export default function FleetPanel() {
           {/* 军官栏：按日支薪的团队成员 */}
           {officers.length > 0 && (
             <div className="rounded p-2 inlay border border-gold-700/20 space-y-1">
-              <div className="flex items-center justify-between text-[13px] font-serif">
+              <div className="flex items-center justify-between t-body font-serif">
                 <span className="flex items-center gap-1 text-gold-500"><Award size={11} aria-hidden="true" />军官团</span>
                 <span className="text-gold-400">日薪合计 {totalWage} 金</span>
               </div>
@@ -259,7 +259,7 @@ export default function FleetPanel() {
                 const o = OFFICER_MAP.get(id)
                 if (!o) return null
                 return (
-                  <div key={id} className="flex items-center justify-between text-[13px] font-serif">
+                  <div key={id} className="flex items-center justify-between t-body font-serif">
                     <span className="flex items-center gap-1 text-gold-300"><o.icon size={11} aria-hidden="true" />{o.name}</span>
                     <span className="text-ink-muted text-xs">{o.effect}</span>
                   </div>
@@ -271,7 +271,7 @@ export default function FleetPanel() {
           {/* 名船员栏：有名字、有忠诚、会离船也会死的人 */}
           {crewRoster.length > 0 && (
             <div className="rounded p-2 inlay border border-gold-700/20 space-y-1.5">
-              <div className="flex items-center justify-between text-[13px] font-serif">
+              <div className="flex items-center justify-between t-body font-serif">
                 <span className="text-gold-500 flex items-center gap-1"><Users size={11} /> 船上的人</span>
                 <span className="text-gold-400 text-xs">忠诚低会离船</span>
               </div>
@@ -280,7 +280,7 @@ export default function FleetPanel() {
                 if (!def) return null
                 const portrait = crewPortrait(m.id)
                 return (
-                  <div key={m.id} className="text-[13px] font-serif">
+                  <div key={m.id} className="t-body font-serif">
                     <div className="flex items-center justify-between">
                       <span className="text-gold-300 flex items-center gap-1.5">
                         {portrait && (
@@ -326,7 +326,7 @@ export default function FleetPanel() {
           )}
 
           <div className="border-t border-gold-700/60 pt-3 space-y-1.5">
-            <h4 className="text-gold-400 font-serif text-[13px] tracking-[0.16em] flex items-center gap-1">
+            <h4 className="text-gold-400 font-serif t-body tracking-[0.16em] flex items-center gap-1">
               <Heart size={11} aria-hidden="true" />船况
             </h4>
             {/* 阈值的两处细节：
@@ -384,7 +384,7 @@ export default function FleetPanel() {
           </div>
 
           <div className="border-t border-gold-700/60 pt-3 space-y-2">
-            <h4 className="text-gold-400 font-serif text-[13px] tracking-[0.16em] flex items-center gap-1">
+            <h4 className="text-gold-400 font-serif t-body tracking-[0.16em] flex items-center gap-1">
               <Ship size={11} aria-hidden="true" />船只
             </h4>
             {fleet.ships.map(ship => {
@@ -411,7 +411,7 @@ export default function FleetPanel() {
                     */}
                     {ship.name}
                     <span aria-hidden="true" className="text-gold-700 mx-1">·</span>
-                    <span className="text-gold-400 text-[13px]">{shipTypeNames[ship.type]}</span>
+                    <span className="text-gold-400 t-body">{shipTypeNames[ship.type]}</span>
                   </span>
                   <button
                     onClick={() => {
@@ -440,7 +440,7 @@ export default function FleetPanel() {
                         })
                       }
                     }}
-                    className="text-gold-500 hover:text-gold-300 text-[13px] font-serif transition-colors
+                    className="text-gold-500 hover:text-gold-300 t-body font-serif transition-colors
                       px-1 py-1.5 underline decoration-dotted decoration-gold-700/70 underline-offset-4"
                     aria-expanded={previewId === ship.id}
                   >
@@ -448,7 +448,7 @@ export default function FleetPanel() {
                   </button>
                 </div>
                 <ResourceBar value={ship.durability} maxValue={ship.maxDurability} label="耐久" icon={<Ship size={12} />} />
-                <div className="flex justify-between items-center text-[13px] text-gold-500 mt-1">
+                <div className="flex justify-between items-center t-body text-gold-500 mt-1">
                   <span>船员 {ship.crew}/{ship.maxCrew}</span>
                   <span>货舱 {ship.usedCapacity}/{ship.capacity}</span>
                   {isFlagship ? (
@@ -489,7 +489,7 @@ export default function FleetPanel() {
               */}
               {availableRoutes.length > 0 && (
                 <>
-                  <h4 className="font-pirate text-gold-500 text-[13px] mb-1.5 flex items-center gap-1">
+                  <h4 className="font-pirate text-gold-500 t-body mb-1.5 flex items-center gap-1">
                     <Anchor size={12} /> 推荐航线
                   </h4>
                   <ScrollFade className="space-y-1.5 max-h-32 overflow-y-auto scroll-parchment">
@@ -534,7 +534,7 @@ export default function FleetPanel() {
                             if (isSelected) handleConfirmRoute()
                             else setSelectedRouteId(route.id)
                           }}
-                          className={`relative w-full text-left rounded p-1.5 pl-2.5 text-[13px] transition-all ${
+                          className={`relative w-full text-left rounded p-1.5 pl-2.5 t-body transition-all ${
                             isSelected
                               ? 'bg-gold-700/40 border border-gold-500/70'
                               : 'inlay--flat border border-transparent hover:border-gold-700/30'
@@ -559,7 +559,7 @@ export default function FleetPanel() {
                             <span className="text-gold-200 font-serif flex items-center gap-1">
                               <Map size={11} /> {toPort?.nameCn}
                             </span>
-                            <span className={`text-[13px] ${
+                            <span className={`t-body ${
                               route.dangerLevel >= 4 ? 'text-danger-400' :
                               route.dangerLevel >= 3 ? 'text-gold-400' : 'text-safe-400'
                             }`}>
@@ -594,7 +594,7 @@ export default function FleetPanel() {
           {/* 派系态度：世界上有人记得你做过什么 */}
           <div className="border-t border-gold-700/60 pt-3 space-y-2">
             <div className="flex items-center justify-between">
-              <h4 className="text-gold-400 font-serif text-[13px] tracking-[0.16em] flex items-center gap-1">
+              <h4 className="text-gold-400 font-serif t-body tracking-[0.16em] flex items-center gap-1">
                 <Globe size={11} aria-hidden="true" />四方态度
               </h4>
               <span className="text-gold-600 text-[12px] font-serif">同一行为，两副面孔</span>
@@ -618,7 +618,7 @@ export default function FleetPanel() {
               const next = nextPerks(f, rep)
               const owned = ownedPerks(f, rep)
               return (
-                <div key={f.id} className="text-[13px] font-serif pt-2 first:pt-0">
+                <div key={f.id} className="t-body font-serif pt-2 first:pt-0">
                   <div className="flex items-center justify-between">
                     <span className="text-gold-400 flex items-center gap-1.5">
                       <Badge kind="faction" id={f.id} fallback={f.icon} size={15} />

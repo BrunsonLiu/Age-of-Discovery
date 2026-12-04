@@ -157,7 +157,7 @@ export default function FullScreenPanel({
           {subtitle && (
             <>
               <span aria-hidden="true" className="hidden sm:block h-4 w-px bg-gold-700/55 shrink-0" />
-              <span className="hidden sm:block text-[13px] font-serif text-gold-500 truncate">{subtitle}</span>
+              <span className="hidden sm:block t-body font-serif text-gold-500 truncate">{subtitle}</span>
             </>
           )}
           {tabs && tabs.length > 1 && (
@@ -180,7 +180,7 @@ export default function FullScreenPanel({
                     onClick={() => onTab?.(t.key)}
                     aria-current={on ? 'page' : undefined}
                     data-testid={`dock-tab-${t.key}`}
-                    className={`relative min-h-[32px] flex-1 px-2 pb-2 pt-3 font-serif text-[13px] leading-none transition-colors md:flex-none md:px-3 ${
+                    className={`relative min-h-[32px] flex-1 px-2 pb-2 pt-3 font-serif t-body leading-none transition-colors md:flex-none md:px-3 ${
                       on ? 'text-gold-200' : 'text-gold-600 hover:text-gold-300'
                     }`}
                   >

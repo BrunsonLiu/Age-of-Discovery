@@ -28,7 +28,7 @@ export default function VoyageNextCard() {
     // 全部走完：给一句结束语，而不是留一张空卡
     return (
       <div data-testid="voyage-next-card" className="rounded-sm border border-gold-700/30 bg-black/20 p-3.5">
-        <div className="flex items-center gap-1.5 text-gold-200 font-serif text-[13px]">
+        <div className="flex items-center gap-1.5 text-gold-200 font-serif t-body">
           <Anchor size={13} aria-hidden="true" />
           航路走完了
         </div>
@@ -43,7 +43,7 @@ export default function VoyageNextCard() {
   return (
     <div data-testid="voyage-next-card" className="rounded-sm border border-gold-700/30 bg-black/20 p-3.5">
       <div className="flex items-center justify-between">
-        <span className="flex items-center gap-1.5 text-[13px] font-serif text-gold-200">
+        <span className="flex items-center gap-1.5 t-body font-serif text-gold-200">
           <Anchor size={13} aria-hidden="true" />
           航路 · {target.title}
         </span>
@@ -69,7 +69,7 @@ export default function VoyageNextCard() {
             港名只剩 95px —— 「下一站：埃尔米纳」被截成「下一站：埃尔…」。
             窄屏让港名独占一行，里程换到第二行右对齐；360 以上仍是一行。
           */}
-          <span className="flex min-w-0 basis-full items-center gap-1 text-gold-100 font-serif text-[13px] min-[360px]:basis-auto">
+          <span className="flex min-w-0 basis-full items-center gap-1 text-gold-100 font-serif t-body min-[360px]:basis-auto">
             <MapPin size={12} aria-hidden="true" className="shrink-0" />
             <span className="truncate">下一站：{suggest.nameCn}</span>
           </span>

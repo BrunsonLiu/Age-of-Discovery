@@ -74,9 +74,9 @@ export function SightingsView() {
         /* 空册子也要说清"接下来会发生什么"，不能只摆一个图标 */
         <div className="text-center py-6">
           <ScrollText size={30} className="mx-auto text-gold-500/60 mb-2" />
-          <p className="text-gold-300 text-[13px] font-serif">这本册子还是空的</p>
+          <p className="text-gold-300 t-body font-serif">这本册子还是空的</p>
           {/* textWrap: balance —— 320 实测第一句断在「一句去 / 处。」，末字落单 */}
-          <p className="text-gold-400 text-[13px] font-serif mt-1 leading-relaxed"
+          <p className="text-gold-400 t-body font-serif mt-1 leading-relaxed"
             style={{ textWrap: 'balance' }}>
             每靠一次岸，就多一页见闻和一句去处。<br />不赶时间，也没人催。
           </p>
@@ -164,7 +164,7 @@ export function SightingsView() {
                     <span className="ml-auto text-gold-500 text-[12px] font-serif tabular-nums">第 {entry.day} 天</span>
                   </div>
 
-                  <p className="text-gold-300 text-[13px] font-serif leading-relaxed mt-1.5">{entry.text}</p>
+                  <p className="text-gold-300 t-body font-serif leading-relaxed mt-1.5">{entry.text}</p>
                   <p className="text-gold-500 text-[12px] font-serif mt-1 pl-2 border-l border-gold-700/40">
                     {entry.aside}
                   </p>

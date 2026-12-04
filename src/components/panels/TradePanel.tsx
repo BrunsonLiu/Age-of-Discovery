@@ -101,7 +101,7 @@ function BuyRow({ portId, pg, fleet, usedCapacity, totalCapacity, onBuy, recomme
         </span>
       </div>
 
-      <span className="hidden sm:block text-right text-gold-500 text-[13px] font-serif tabular-nums">
+      <span className="hidden sm:block text-right text-gold-500 t-body font-serif tabular-nums">
         {stock}
       </span>
 
@@ -234,7 +234,7 @@ function SellRow({ portId, item, onSell }: {
         </span>
       </div>
 
-      <span className="hidden sm:block text-right text-gold-500 text-[13px] font-serif tabular-nums">
+      <span className="hidden sm:block text-right text-gold-500 t-body font-serif tabular-nums">
         {item.quantity}
       </span>
 
@@ -436,7 +436,7 @@ export default function TradePanel() {
               <span className={`text-gold-200 font-serif tabular-nums leading-none ${shortViewport ? 'text-[17px]' : 'text-[18px] md:text-[21px]'}`}>
                 {fleet.gold}
               </span>
-              <span className="text-ink-muted text-[13px] font-serif">金</span>
+              <span className="text-ink-muted t-body font-serif">金</span>
             </div>
           </div>
           <div className={`px-3 md:px-4 min-w-0 ${shortViewport ? 'py-1.5' : 'py-2.5'}`}>
@@ -445,7 +445,7 @@ export default function TradePanel() {
               <span className={`text-gold-200 font-serif tabular-nums leading-none ${shortViewport ? 'text-[17px]' : 'text-[18px] md:text-[21px]'}`}>
                 {usedCapacity}
               </span>
-              <span className="text-ink-muted text-[13px] font-serif tabular-nums">/ {totalCapacity}</span>
+              <span className="text-ink-muted t-body font-serif tabular-nums">/ {totalCapacity}</span>
             </div>
           </div>
           {/* 第三格是"建议"，不是"我的状态" —— 给一层极淡的金底把它分出来，
@@ -493,7 +493,7 @@ export default function TradePanel() {
           合成一行、用 · 分隔，宽屏能全放下，窄屏自然折行。
         */}
         {(specialties.length > 0 || demands.length > 0 || sellableHigh.length > 0) && (
-          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] font-serif px-1">
+          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 t-body font-serif px-1">
             {specialties.length > 0 && (
               <span className="text-safe-400 flex items-center gap-1">
                 <Sprout size={11} className="shrink-0" />本地出产 {specialties.join('、')}
@@ -559,7 +559,7 @@ export default function TradePanel() {
             <button
               onClick={() => setTab('buy')}
               aria-pressed={tab === 'buy'}
-              className={`px-7 py-1.5 text-[13px] font-serif rounded-sm transition-all duration-150 ${
+              className={`px-7 py-1.5 t-body font-serif rounded-sm transition-all duration-150 ${
                 tab === 'buy' ? 'plate-btn text-gold-200' : 'text-gold-500 hover:text-gold-300'
               }`}
             >
@@ -568,7 +568,7 @@ export default function TradePanel() {
             <button
               onClick={() => setTab('sell')}
               aria-pressed={tab === 'sell'}
-              className={`px-7 py-1.5 text-[13px] font-serif rounded-sm transition-all duration-150 ${
+              className={`px-7 py-1.5 t-body font-serif rounded-sm transition-all duration-150 ${
                 tab === 'sell' ? 'plate-btn text-gold-200' : 'text-gold-500 hover:text-gold-300'
               }`}
             >
@@ -587,7 +587,7 @@ export default function TradePanel() {
                 高度不一致就永远是"两个按钮没对齐"。
                 价差不能删（它决定玩家在哪个港买），并到句尾用 · 断开。
               */}
-              <p className="text-gold-300 text-[13px] font-serif flex items-center gap-1 leading-none">
+              <p className="text-gold-300 t-body font-serif flex items-center gap-1 leading-none">
                 <HandCoins size={12} className="shrink-0" />
                 <span className="min-w-0">
                   掮客：<span className="text-gold-100">{deal.goodName}</span> ×{deal.qty}
@@ -686,7 +686,7 @@ export default function TradePanel() {
           {tab === 'sell' && (
             <div>
               {fleet.cargo.length === 0 ? (
-                <p className="text-gold-500 text-[13px] font-serif text-center py-10">
+                <p className="text-gold-500 t-body font-serif text-center py-10">
                   货舱空空如也 —— 先回到「购买」进一批货
                 </p>
               ) : (

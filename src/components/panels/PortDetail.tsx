@@ -296,7 +296,7 @@ export default function PortDetail() {
                  * 就是这两行。正文用**暖白**（parchment-200，压在 #14100b 上约 12:1），
                  * 金色留给数值与可点，淡墨留给"读了有用的补充"。
                  */}
-            <p className="text-parchment-200 text-[13px] font-serif leading-relaxed">{port.description}</p>
+            <p className="text-parchment-200 t-body font-serif leading-relaxed [text-wrap:balance]">{port.description}</p>
 
             {/* 本港势力态度：第二条线的本地视角 */}
             {(() => {
@@ -306,7 +306,7 @@ export default function PortDetail() {
               const rep = factionRep[fid] ?? 0
               const att = factionAttitude(rep)
               return (
-                <div className="flex items-center justify-between inlay border border-gold-700/20 rounded p-1.5 text-[13px] font-serif">
+                <div className="flex items-center justify-between inlay border border-gold-700/20 rounded p-1.5 t-body font-serif">
                   <span className="text-gold-500 flex items-center gap-1.5">
                     <Badge kind="faction" id={fid} fallback={f.icon} size={15} />
                     本港由{f.name}话事
@@ -328,7 +328,7 @@ export default function PortDetail() {
             })()}
 
             {!isAtPort && (
-              <div className="flex items-center gap-1.5 inlay border border-gold-700/20 rounded p-2 text-[13px] text-gold-400 font-serif">
+              <div className="flex items-center gap-1.5 inlay border border-gold-700/20 rounded p-2 t-body text-gold-400 font-serif">
                 <Ship size={12} aria-hidden="true" className="shrink-0" />
                 你当前不在此港，点击地图航行前往
               </div>
@@ -360,7 +360,7 @@ export default function PortDetail() {
 
         <div className={`space-y-3 ${short ? 'mt-2.5' : 'mt-4'}`}>          {isAtPort && (
             <div className="border-t border-gold-700/60 pt-3">
-              <h4 className="text-gold-400 font-serif text-[13px] tracking-[0.16em] mb-2 flex items-center gap-1">
+              <h4 className="text-gold-400 font-serif t-body tracking-[0.16em] mb-2 flex items-center gap-1">
                 <Anchor size={14} /> 港口服务
               </h4>
               {/*
@@ -401,7 +401,7 @@ export default function PortDetail() {
                      * 原来用 inlay + 1px 金边，在深棕面板上是一块扁平色块。
                      */
                     className="flex-1 basis-[calc(33.333%-0.4rem)] md:basis-[calc(20%-0.5rem)] min-w-[5.5rem] flex items-center justify-center gap-1.5
-                      plate-btn rounded px-2 py-1.5 text-[13px] text-gold-300 font-serif
+                      plate-btn rounded px-2 py-1.5 t-body text-gold-300 font-serif
                       transition-colors hover:text-gold-200"
                   >
                     {serviceIcons[svc]}
@@ -425,7 +425,7 @@ export default function PortDetail() {
                     data-service="tribute"
                     aria-label="跳到交勘合那一栏"
                     className="flex-1 basis-[calc(33.333%-0.4rem)] md:basis-[calc(20%-0.5rem)] min-w-[5.5rem] flex items-center justify-center gap-1.5
-                      plate-btn rounded px-2 py-1.5 text-[13px] text-gold-300 font-serif
+                      plate-btn rounded px-2 py-1.5 t-body text-gold-300 font-serif
                       transition-colors hover:text-gold-200"
                   >
                     <ScrollText size={14} />
@@ -453,7 +453,7 @@ export default function PortDetail() {
           */}
           {isAtPort && !fleet.isSailing && portFaction(port.id) === 'scholars' && (
             <div data-service-anchor="donate" className="border-t border-gold-700/60 pt-3">
-              <h4 className="text-gold-400 font-serif text-[13px] tracking-[0.16em] mb-2 flex items-center gap-1">
+              <h4 className="text-gold-400 font-serif t-body tracking-[0.16em] mb-2 flex items-center gap-1">
                 <ScrollText size={12} /> 公会登记
               </h4>
               {canDonate.length === 0 ? (
@@ -464,11 +464,11 @@ export default function PortDetail() {
                 </p>
               ) : (
                 <div className="space-y-1.5">
-                  <div className="text-gold-400 font-serif text-[13px]">
+                  <div className="text-gold-400 font-serif t-body">
                     可报呈 <span className="text-gold-200">{canDonate.length}</span> 件
                     <span className="text-ink-muted"> · 已登记 {donatedRelics.length}/{collectedRelics.length}</span>
                   </div>
-                  <div className="flex items-center justify-between text-[13px]">
+                  <div className="flex items-center justify-between t-body">
                     <span className="text-gold-400 font-serif">
                       《{canDonate[0].name}》 · 名号 +{donateGain}
                     </span>
@@ -492,11 +492,11 @@ export default function PortDetail() {
 
           {isAtPort && tribute && port.id === tribute.rule.portId && (
             <div data-service-anchor="tribute" className="border-t border-gold-700/60 pt-3">
-              <h4 className="text-gold-400 font-serif text-[13px] tracking-[0.16em] mb-2 flex items-center gap-1">
+              <h4 className="text-gold-400 font-serif t-body tracking-[0.16em] mb-2 flex items-center gap-1">
                 <ScrollText size={12} /> {tribute.rule.label}
               </h4>
               <div className="space-y-1.5">
-                <div className="text-gold-400 font-serif text-[13px]">
+                <div className="text-gold-400 font-serif t-body">
                   {tribute.rule.goods.map(g => {
                     const have = fleet.cargo.find(c => c.goodId === g.goodId)?.quantity ?? 0
                     const name = goods.find(x => x.id === g.goodId)?.nameCn ?? '货'
@@ -508,7 +508,7 @@ export default function PortDetail() {
                     )
                   })}
                 </div>
-                <div className="flex items-center justify-between text-[13px]">
+                <div className="flex items-center justify-between t-body">
                   <span className="text-gold-400 font-serif">
                     回赐：名号+{tribute.rule.gain.fame} · 士气+{tribute.rule.gain.morale}
                   </span>
@@ -544,7 +544,7 @@ export default function PortDetail() {
 
           {isAtPort && port.services.includes('repair') && (
             <div data-service-anchor="repair" className="border-t border-gold-700/60 pt-3">
-              <h4 className="text-gold-400 font-serif text-[13px] tracking-[0.16em] mb-2 flex items-center gap-1">
+              <h4 className="text-gold-400 font-serif t-body tracking-[0.16em] mb-2 flex items-center gap-1">
                 <Shield size={12} /> 修理船只
               </h4>
               {fleet.ships.map(ship => {
@@ -559,7 +559,7 @@ export default function PortDetail() {
                    * 配色直接调 `getStatusColor`（耐久按百分比判），与舰队面板同一条规则 ——
                    * 不在这里另写一套阈值，否则两个屏会在 55% 上给出不同颜色。
                    */
-                  <div key={ship.id} className="mb-1 flex items-center justify-between gap-2 text-[13px]">
+                  <div key={ship.id} className="mb-1 flex items-center justify-between gap-2 t-body">
                     <span className="flex min-w-0 items-center gap-2">
                       {/* 名字定宽：不定宽时船名长短不同，三条耐久条的起点会各在各处，比不了长短 */}
                       <span className="w-[76px] shrink-0 truncate text-gold-300 font-serif">{ship.name}</span>
@@ -588,7 +588,7 @@ export default function PortDetail() {
                         {cost} 金
                       </ActionButton>
                     ) : (
-                      <span className="ink-good text-[13px]">完好</span>
+                      <span className="ink-good t-body">完好</span>
                     )}
                   </div>
                 )
@@ -598,10 +598,10 @@ export default function PortDetail() {
 
           {isAtPort && port.services.includes('supply') && (
             <div data-service-anchor="supply" className="border-t border-gold-700/60 pt-3">
-              <h4 className="text-gold-400 font-serif text-[13px] tracking-[0.16em] mb-2 flex items-center gap-1">
+              <h4 className="text-gold-400 font-serif t-body tracking-[0.16em] mb-2 flex items-center gap-1">
                 <Package size={12} /> 补给物资
               </h4>
-              <div className="flex items-center justify-between gap-2 text-[13px]">
+              <div className="flex items-center justify-between gap-2 t-body">
                 <span className="flex flex-wrap items-center gap-1.5">
                   <EffectChip icon={Utensils} label="食物" value={supplyGot.food} />
                   <EffectChip icon={Droplets} label="淡水" value={supplyGot.water} />
@@ -620,7 +620,7 @@ export default function PortDetail() {
 
           {isAtPort && (
             <div className="border-t border-gold-700/60 pt-3">
-              <h4 className="text-gold-400 font-serif text-[13px] tracking-[0.16em] mb-2 flex items-center gap-1">
+              <h4 className="text-gold-400 font-serif t-body tracking-[0.16em] mb-2 flex items-center gap-1">
                 <Heart size={12} /> 港口休整
               </h4>
               {/*
@@ -632,7 +632,7 @@ export default function PortDetail() {
               <div className="space-y-2">
                 <div className="rounded-sm border border-gold-700/30 bg-black/20 px-2.5 py-1.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="flex items-center gap-1.5 font-serif text-[13px] text-gold-300">
+                    <span className="flex items-center gap-1.5 font-serif t-body text-gold-300">
                       <Moon size={12} aria-hidden="true" /> 休整一日
                     </span>
                     <ActionButton onClick={handleRest} variant="secondary">休整</ActionButton>
@@ -645,7 +645,7 @@ export default function PortDetail() {
                 </div>
                 <div className="rounded-sm border border-gold-700/30 bg-black/20 px-2.5 py-1.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="flex items-center gap-1.5 font-serif text-[13px] text-gold-300">
+                    <span className="flex items-center gap-1.5 font-serif t-body text-gold-300">
                       <PartyPopper size={12} aria-hidden="true" /> 甲板盛宴
                     </span>
                     <ActionButton
@@ -677,18 +677,18 @@ export default function PortDetail() {
           */}
           {isAtPort && !fleet.isSailing && (
             <div data-service-anchor="retire" className="border-t border-gold-700/60 pt-3">
-              <h4 className="text-gold-400 font-serif text-[13px] tracking-[0.16em] mb-2 flex items-center gap-1">
+              <h4 className="text-gold-400 font-serif t-body tracking-[0.16em] mb-2 flex items-center gap-1">
                 <Anchor size={12} /> 退役
               </h4>
               {!confirmRetire ? (
                 <>
-                  <div className="flex items-center justify-between text-[13px]">
+                  <div className="flex items-center justify-between t-body">
                     <span className="text-gold-400 font-serif">金盆洗手：把这一局收在一份生涯评价上</span>
                     <button
                       type="button"
                       onClick={() => setConfirmRetire(true)}
                       data-testid="retire-open"
-                      className="shrink-0 px-3 py-1.5 rounded-sm border border-gold-700/40 text-[13px] font-serif text-gold-300 hover:bg-gold-700/20 transition-colors"
+                      className="shrink-0 px-3 py-1.5 rounded-sm border border-gold-700/40 t-body font-serif text-gold-300 hover:bg-gold-700/20 transition-colors"
                     >
                       金盆洗手…
                     </button>
@@ -699,7 +699,7 @@ export default function PortDetail() {
                 </>
               ) : (
                 <>
-                  <p className="text-gold-300 font-serif text-[13px] leading-relaxed">
+                  <p className="text-gold-300 font-serif t-body leading-relaxed">
                     就此收帆？这一局会在第 {fleet.day} 天结束，生涯评价按此刻的账算。
                   </p>
                   <div className="flex items-center gap-2 mt-1.5">
@@ -707,7 +707,7 @@ export default function PortDetail() {
                       type="button"
                       onClick={retire}
                       data-testid="retire-confirm"
-                      className="px-3 py-1.5 rounded-sm border border-gold-600/60 text-[13px] font-serif text-gold-200 hover:bg-gold-700/25 transition-colors"
+                      className="px-3 py-1.5 rounded-sm border border-gold-600/60 t-body font-serif text-gold-200 hover:bg-gold-700/25 transition-colors"
                     >
                       确定收帆
                     </button>
@@ -715,7 +715,7 @@ export default function PortDetail() {
                       type="button"
                       onClick={() => setConfirmRetire(false)}
                       data-testid="retire-cancel"
-                      className="px-3 py-1.5 rounded-sm text-[13px] font-serif text-gold-500 hover:text-gold-300 transition-colors"
+                      className="px-3 py-1.5 rounded-sm t-body font-serif text-gold-500 hover:text-gold-300 transition-colors"
                     >
                       再想想
                     </button>
@@ -727,11 +727,11 @@ export default function PortDetail() {
 
           {isAtPort && port.services.includes('recruit') && (
             <div data-service-anchor="recruit" className="border-t border-gold-700/60 pt-3">
-              <h4 className="text-gold-400 font-serif text-[13px] tracking-[0.16em] mb-2 flex items-center gap-1">
+              <h4 className="text-gold-400 font-serif t-body tracking-[0.16em] mb-2 flex items-center gap-1">
                 <Users size={12} /> 招募船员
               </h4>
               {fleet.ships.map(ship => (
-                <div key={ship.id} className="flex items-center justify-between text-[13px] mb-1">
+                <div key={ship.id} className="flex items-center justify-between t-body mb-1">
                   <span className="text-gold-400 font-serif">{ship.name} ({ship.crew}/{ship.maxCrew})</span>
                   {ship.crew < ship.maxCrew ? (
                     <ActionButton
@@ -749,7 +749,7 @@ export default function PortDetail() {
                      * 会写「完好」，这一栏却空着 —— 玩家分不清是"满员了"
                      * 还是"这里坏了"。同一个意思（此刻无需动作）用同一种写法。
                      */
-                    <span className="ink-good text-[13px]">满员</span>
+                    <span className="ink-good t-body">满员</span>
                   )}
                 </div>
               ))}
@@ -758,7 +758,7 @@ export default function PortDetail() {
 
           {isAtPort && (
             <div className="border-t border-gold-700/60 pt-3">
-              <h4 className="text-gold-400 font-serif text-[13px] tracking-[0.16em] mb-2 flex items-center gap-1">
+              <h4 className="text-gold-400 font-serif t-body tracking-[0.16em] mb-2 flex items-center gap-1">
                 <Compass size={12} /> 酒馆·招募军官
               </h4>
               <p className="text-gold-400 text-xs font-serif mb-1.5">
@@ -781,7 +781,7 @@ export default function PortDetail() {
                       )}
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center justify-between mb-0.5">
-                          <span className="text-gold-200 text-[13px] font-serif">
+                          <span className="text-gold-200 t-body font-serif">
                             <o.icon size={11} className="inline -mt-0.5 mr-1" aria-hidden="true" />
                             {o.name} <span className="text-gold-400">· {o.title}</span>
                           </span>
@@ -791,7 +791,7 @@ export default function PortDetail() {
                             让名字换行（名字本来就有「· 头衔」两段，可读）。
                           */}
                           {hired ? (
-                            <span className="text-safe-400 text-[13px] font-serif">已在编</span>
+                            <span className="text-safe-400 t-body font-serif">已在编</span>
                           ) : (
                             <ActionButton
                               onClick={() => recruitOfficer(o.id)}
@@ -816,7 +816,7 @@ export default function PortDetail() {
 
           {isAtPort && (
             <div className="border-t border-gold-700/60 pt-3">
-              <h4 className="text-gold-400 font-serif text-[13px] tracking-[0.16em] mb-2 flex items-center gap-1">
+              <h4 className="text-gold-400 font-serif t-body tracking-[0.16em] mb-2 flex items-center gap-1">
                 <Users size={12} /> 码头·寻访名船员
               </h4>
               <p className="text-gold-400 text-xs font-serif mb-1.5">
@@ -844,13 +844,13 @@ export default function PortDetail() {
                       )}
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center justify-between mb-0.5">
-                          <span className="text-gold-200 text-[13px] font-serif">
+                          <span className="text-gold-200 t-body font-serif">
                             <c.icon size={11} className="inline -mt-0.5 mr-1" aria-hidden="true" />
                             {c.name} <span className="text-gold-400">· {c.title}</span>
                           </span>
                           {/* 同军官行：价格不折，名字可换行 */}
                           {hired ? (
-                            <span className="text-safe-400 text-[13px] font-serif">已在船</span>
+                            <span className="text-safe-400 t-body font-serif">已在船</span>
                           ) : (
                             <ActionButton
                               onClick={() => recruitCrewMember(c.id)}
@@ -875,22 +875,22 @@ export default function PortDetail() {
 
           {isAtPort && portTasks.length > 0 && (
             <div className="border-t border-gold-700/60 pt-3">
-              <h4 className="text-gold-400 font-serif text-[13px] tracking-[0.16em] mb-2 flex items-center gap-1">
+              <h4 className="text-gold-400 font-serif t-body tracking-[0.16em] mb-2 flex items-center gap-1">
                 <ScrollText size={12} /> 可接任务
               </h4>
               {portTasks.slice(0, 3).map(task => (
                 <div key={task.id} className="inlay--flat rounded p-1.5 mb-1">
                   <div className="flex items-center justify-between">
-                    <span className="text-gold-200 text-[13px] font-serif">{task.title}</span>
+                    <span className="text-gold-200 t-body font-serif">{task.title}</span>
                     <button
                       type="button"
                       onClick={() => acceptTask(task.id)}
-                      className="inline-flex min-h-[32px] shrink-0 items-center rounded px-2 text-gold-400 hover:bg-gold-700/20 hover:text-gold-300 text-[13px] font-serif transition-colors"
+                      className="inline-flex min-h-[32px] shrink-0 items-center rounded px-2 text-gold-400 hover:bg-gold-700/20 hover:text-gold-300 t-body font-serif transition-colors"
                     >
                       接受
                     </button>
                   </div>
-                  <div className="flex items-center justify-between text-gold-500 text-[13px] mt-0.5">
+                  <div className="flex items-center justify-between text-gold-500 t-body mt-0.5">
                     <span>奖励: {taskGold(task.reward.gold, hasMerchant, escortRewardMul(task.type, factionRep.crown ?? 0))} 金{task.reward.fame ? ` +${task.reward.fame}声望` : ''}</span>
                     {task.targetPortId && (
                       <span className="flex items-center gap-0.5">

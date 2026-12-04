@@ -74,7 +74,7 @@ export function PageSection({ title, en, hint, right, testId }: {
       data-testid={testId}
       className="flex items-baseline gap-2 pb-1 border-b border-gold-700/30"
     >
-      <h3 className="shrink-0 font-serif text-[13px] tracking-[0.12em] text-gold-300">{title}</h3>
+      <h3 className="shrink-0 font-serif t-body tracking-[0.12em] text-gold-300">{title}</h3>
       {en && <span className="shrink-0 text-[12px] tracking-[0.18em] text-gold-600">{en}</span>}
       {/* hint 同页头 note：手机折行、桌面单行截断（320 实测「按金币排…同分并列」被切） */}
       {hint && <span className="min-w-0 text-[12px] font-serif leading-snug text-gold-600 sm:truncate"

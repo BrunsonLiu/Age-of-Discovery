@@ -367,7 +367,7 @@ function TaskPage() {
                   <Tag>{TYPE_LABEL[t.type] ?? t.type}</Tag>
                   <h3 className="min-w-0 font-serif text-[15px] text-gold-200 leading-snug [text-wrap:balance]">{t.title}</h3>
                 </div>
-                <p className="text-[13px] font-serif text-gold-500 mt-1 leading-relaxed">{t.description}</p>
+                <p className="t-body font-serif text-gold-500 mt-1 leading-relaxed">{t.description}</p>
                 <Reward gold={gold(t.reward.gold, t.type)} fame={t.reward.fame} />
               </div>
               <button
@@ -393,7 +393,7 @@ function TaskPage() {
                     <Tag>{TYPE_LABEL[t.type] ?? t.type}</Tag>
                     <h3 className="min-w-0 font-serif text-[15px] text-gold-200 leading-snug [text-wrap:balance]">{t.title}</h3>
                   </div>
-                  <p className="text-[13px] font-serif text-gold-500 mt-1">
+                  <p className="t-body font-serif text-gold-500 mt-1">
                     目的地：{ports.find(p => p.id === (t.targetPortId ?? t.portId))?.nameCn ?? '—'}
                   </p>
                   {/* 需带的货逐件标出"现有 / 需要"：只写"需带 3 件火药"，
@@ -454,7 +454,7 @@ function TaskPage() {
                 <span className="hidden shrink-0 rounded-sm border border-gold-700/30 px-1.5 py-px text-[12px] font-serif text-gold-600 min-[360px]:inline-block">
                   {TYPE_LABEL[t.type] ?? t.type}
                 </span>
-                <h3 className="min-w-0 truncate font-serif text-[13px] text-gold-500">{t.title}</h3>
+                <h3 className="min-w-0 truncate font-serif t-body text-gold-500">{t.title}</h3>
                 <span className="ml-auto shrink-0 text-[12px] font-serif text-gold-600 tabular-nums">
                   {t.minDay !== undefined && fleet.day < t.minDay ? `第 ${t.minDay} 天` : ''}
                   {t.portId != null && fleet.currentPortId !== t.portId
@@ -488,7 +488,7 @@ function TaskPage() {
         <VoyageNextCard />
         <div className="rounded-sm border border-gold-700/30 bg-black/20 p-3.5">
           {/* 两张右栏卡：标题行同字号同色、计数同落右端、下面都有同一条进度槽 */}
-          <div className="flex items-center justify-between text-[13px] font-serif text-gold-200">
+          <div className="flex items-center justify-between t-body font-serif text-gold-200">
             <span className="flex items-center gap-1.5"><CheckCircle2 size={13} /> 冒险进度</span>
             <span className="text-[12px] font-serif text-gold-500 tabular-nums">
               {completedTasks.length}/{tasks.length}
@@ -603,7 +603,7 @@ function JournalPage() {
                       className="w-full min-h-[40px] flex items-start gap-2.5 px-3 py-2 text-left press hover:bg-gold-700/10 transition-colors"
                     >
                       <Calendar size={13} className="mt-1 shrink-0 text-gold-600" aria-hidden="true" />
-                      <span className="flex-1 text-gold-200 text-[13px] font-serif leading-snug">
+                      <span className="flex-1 text-gold-200 t-body font-serif leading-snug">
                         {headline ?? '（这一天没有记载）'}
                       </span>
                       <ChevronDown
@@ -643,12 +643,12 @@ function JournalPage() {
                             >
                               <div className="flex items-center gap-1.5">
                                 {renderEventIcon(entry.event.type, 13)}
-                                <span className="text-gold-200 text-[13px] font-serif">{entry.event.title}</span>
+                                <span className="text-gold-200 t-body font-serif">{entry.event.title}</span>
                               </div>
-                              <p className="text-gold-300 text-[13px] font-serif mt-0.5 leading-snug">
+                              <p className="text-gold-300 t-body font-serif mt-0.5 leading-snug">
                                 我选了：{entry.event.choices[entry.choiceIndex]?.text}
                               </p>
-                              <p className="text-gold-400 text-[13px] font-serif leading-snug mt-0.5">
+                              <p className="text-gold-400 t-body font-serif leading-snug mt-0.5">
                                 {entry.outcome.description}
                               </p>
                               {entry.outcome.historicalNote && (
@@ -768,7 +768,7 @@ function AchievementCard({ a, earned }: { a: Achievement; earned: boolean }) {
       <AchievementMedal icon={a.icon} earned={earned} />
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline gap-2">
-          <h3 className={`font-serif text-[13px] ${earned ? 'text-gold-200' : 'text-gold-600'}`}>{a.title}</h3>
+          <h3 className={`font-serif t-body ${earned ? 'text-gold-200' : 'text-gold-600'}`}>{a.title}</h3>
           {earned && <span className="ml-auto shrink-0 text-xs tracking-wider text-gold-500">已得</span>}
         </div>
         <p className={`mt-1 text-xs font-serif leading-relaxed ${earned ? 'text-gold-500' : 'text-gold-600'}`}>
@@ -937,7 +937,7 @@ function RivalPage() {
 
   return (
     <div className="space-y-7">
-      <p className="text-gold-500 font-serif text-[13px] -mt-2">
+      <p className="text-gold-500 font-serif t-body -mt-2">
         酒馆的传闻比海风跑得快——这几个人和你抢着同一片海。
       </p>
 
@@ -971,7 +971,7 @@ function RivalPage() {
                 key={b.item.key}
                 data-testid={`standing-${b.item.key}`}
                 data-you={b.item.you ? '1' : '0'}
-                className={`grid grid-cols-2 gap-x-3 gap-y-1 px-3 py-2 text-[13px] font-serif
+                className={`grid grid-cols-2 gap-x-3 gap-y-1 px-3 py-2 t-body font-serif
                   md:grid-cols-[minmax(0,1fr)_5.6rem_4.4rem_6.2rem_5rem] md:items-center md:gap-4 md:py-1.5
                   ${b.item.you ? 'bg-gold-700/15 border-l-2 border-l-gold-500' : 'border-l-2 border-l-transparent'}`}
               >
@@ -1113,7 +1113,7 @@ function RivalPage() {
                     <span className="text-gold-500 text-xs font-serif">{rival?.name ?? '某位船长'}</span>
                     <span className="text-gold-600 text-xs font-serif tabular-nums">第 {n.day} 天</span>
                   </div>
-                  <p className="text-gold-400 text-[13px] font-serif leading-snug">{n.text}</p>
+                  <p className="text-gold-400 t-body font-serif leading-snug">{n.text}</p>
                 </div>
               )
             })}
@@ -1164,7 +1164,7 @@ function RivalPage() {
                 }`}
               >
                 <div className="flex items-baseline justify-between gap-1">
-                  <span className={`font-serif text-[13px] truncate ${done ? 'text-gold-200' : 'text-gold-400'}`}>
+                  <span className={`font-serif t-body truncate ${done ? 'text-gold-200' : 'text-gold-400'}`}>
                     {t.name}
                   </span>
                   <span className={`shrink-0 text-xs font-serif tabular-nums ${done ? 'text-gold-300' : 'text-gold-600'}`}>

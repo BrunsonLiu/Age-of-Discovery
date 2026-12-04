@@ -9206,8 +9206,8 @@ console.log('\n== 天数口径守卫 ==')
     const src = readFileSync(join(process.cwd(), 'src', 'components', ...f.split('/')), 'utf8')
     assert(!/text-\[12px\] tracking-\[0\.16em\]/.test(src),
       `${f} 的小节标题不再用 12px（比正文还小，读不出是分组）`)
-    assert(/text-\[13px\] tracking-\[0\.16em\]/.test(src),
-      `${f} 的小节标题是 13px + 字距（与正文齐平、靠字距与色温区分）`)
+    assert(/t-body tracking-\[0\.16em\]/.test(src),
+      `${f} 的小节标题与正文同档（t-body：手机 13 / 桌面 14）+ 字距，靠字距与色温区分`)
   }
 
   /*
@@ -9218,6 +9218,33 @@ console.log('\n== 天数口径守卫 ==')
          /width === 'lg' \? 'max-w-6xl' : width === 'wide' \? 'max-w-4xl' : 'max-w-3xl'/.test(shell),
     '宽度三档仍是 3xl / 4xl / 6xl')
   assert(/`'lg'` 1152/.test(shell), "注释里的 lg 写的是 1152（不是实现不了的 1024）")
+
+  /*
+   * 【正文档：手机 13 / 桌面 14】
+   * 全站 `text-[12px]` 161 处、`text-[13px]` 142 处，两者差 1px，中文分不出层级 ——
+   * 等于"只有一个正文字号"，而 1440 上 55% 的字是 12px。
+   * 现在正文统一走 `.t-body`：手机 13（12 是中文可读下限，再抬会把 320 上量过的
+   * 密集行顶破）、桌面 14。桌面 12（说明/单位）与 14（正文）相差 2px，才分得开。
+   *
+   * 判据盯两件事：
+   *   ① 这条规则本身在（有人改回 13/13 或删掉断点，立刻红）；
+   *   ② 已迁移的面板里不许再出现 `text-[13px]`（否则新写的代码会把阶梯又拆散）。
+   */
+  const cssSrc = readFileSync(join(process.cwd(), 'src', 'index.css'), 'utf8')
+  assert(/\.t-body \{ font-size: 13px; \}/.test(cssSrc), '正文档手机是 13px')
+  assert(/@media \(min-width: 768px\)[\s\S]{0,120}\.t-body \{ font-size: 14px; \}/.test(cssSrc),
+    '正文档在 md 以上是 14px（否则 12 与 13 只差 1px，等于没有层级）')
+
+  const bodyFiles = [
+    'panels/PortDetail.tsx', 'panels/FleetPanel.tsx', 'panels/TradePanel.tsx',
+    'panels/ShipyardPanel.tsx', 'panels/VoyageNextCard.tsx', 'panels/LogbookViews.tsx',
+    'logbook/LogbookScreen.tsx', 'logbook/PageParts.tsx',
+  ]
+  for (const f of bodyFiles) {
+    const src = readFileSync(join(process.cwd(), 'src', 'components', ...f.split('/')), 'utf8')
+    assert(!/text-\[13px\]/.test(src),
+      `${f} 正文不再写死 13px（走 t-body：手机 13 / 桌面 14）`)
+  }
 }
 
 // ---- 参观模式：四块 UI 是玩家唯一能看见"我是什么模式"的地方 ----

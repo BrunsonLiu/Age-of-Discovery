@@ -61,7 +61,7 @@ function Stat({ icon: Icon, label, value, delta, unit }: {
      * 现在 `ml-auto + w-[2.1rem] + 右对齐`，四个差值落在四列等宽的网格里，
      * 三张卡共用同一套列线，整列往下扫就能看出哪条船更能装。
      */
-    <span className="flex items-baseline gap-1 text-[13px] font-serif text-gold-400 whitespace-nowrap">
+    <span className="flex items-baseline gap-1 t-body font-serif text-gold-400 whitespace-nowrap">
       <Icon size={10} className="shrink-0 self-center" aria-hidden="true" />
       <span className="text-gold-500">{label}</span>
       <span className="text-gold-200 tabular-nums">{fmt(value)}{unit}</span>
@@ -117,7 +117,7 @@ export default function ShipyardPanel() {
       >
         <div className="rounded-sm border border-gold-700/25 bg-black/20 px-5 py-8 text-center">
           <p className="text-gold-300 font-serif text-[14px]">这座港没有造船厂</p>
-          <p className="text-gold-500 font-serif text-[13px] mt-2 leading-relaxed">
+          <p className="text-gold-500 font-serif t-body mt-2 leading-relaxed">
             买卖船只与整船大修只在有大船坞的港口办得成。日常修理与补给在「港口」那一页。
           </p>
         </div>
@@ -154,14 +154,14 @@ export default function ShipyardPanel() {
               <div className="flex items-baseline gap-1.5 mt-0.5">
                 <span className="text-gold-200 text-[18px] md:text-[21px] font-serif tabular-nums leading-none">{fleet.gold}</span>
                 {/* 后缀单位用字不用图标：那枚 12px 金币在 21px 数字后读作 "500 ％" */}
-                <span className="text-gold-500 text-[13px] font-serif">金</span>
+                <span className="text-gold-500 t-body font-serif">金</span>
               </div>
             </div>
             <div className="px-3 md:px-4 py-2.5">
               <div className="text-[12px] tracking-[0.1em] text-gold-600 font-serif">货舱</div>
               <div className="flex items-baseline gap-1 mt-0.5">
                 <span className="text-gold-200 text-[18px] md:text-[21px] font-serif tabular-nums leading-none">{usedCapacity}</span>
-                <span className="text-gold-500 text-[13px] font-serif tabular-nums">/ {totalCapacity}</span>
+                <span className="text-gold-500 t-body font-serif tabular-nums">/ {totalCapacity}</span>
               </div>
             </div>
             <div className="px-3 md:px-4 py-2.5">
@@ -170,13 +170,13 @@ export default function ShipyardPanel() {
                 <span className="text-gold-200 text-[18px] md:text-[21px] font-serif tabular-nums leading-none">
                   {fleetSpeed.toFixed(1)}
                 </span>
-                <span className="text-gold-500 text-[13px] font-serif">节</span>
+                <span className="text-gold-500 t-body font-serif">节</span>
               </div>
             </div>
           </div>
 
           <div className="border-t border-gold-700/30 pt-2">
-            <h4 className="text-gold-300 font-serif text-[13px] mb-1.5 flex items-center gap-1">
+            <h4 className="text-gold-300 font-serif t-body mb-1.5 flex items-center gap-1">
               <ShipIcon size={12} /> 出售旧船
               <span className="ml-auto text-gold-500 text-[12px]">{fleet.ships.length} 艘</span>
             </h4>
@@ -184,7 +184,7 @@ export default function ShipyardPanel() {
               const isFlagship = ship.id === fleet.flagshipId
               const canSell = fleet.ships.length > 1 && ship.usedCapacity === 0 && !isFlagship
               return (
-                <div key={ship.id} className="flex items-center justify-between gap-2 text-[13px] mb-1">
+                <div key={ship.id} className="flex items-center justify-between gap-2 t-body mb-1">
                   <span className="text-gold-400 font-serif truncate">
                     {isFlagship && <Crown size={10} className="inline -mt-0.5 mr-1 text-gold-400" aria-hidden="true" />}
                     {ship.name} <span className="text-gold-500">({shipTypeNames[ship.type]})</span>
@@ -194,7 +194,7 @@ export default function ShipyardPanel() {
                       {shipResaleValue(ship)} 金
                     </ActionButton>
                   ) : (
-                    <span className="text-gold-400 text-[13px] shrink-0">
+                    <span className="text-gold-400 t-body shrink-0">
                       {fleet.ships.length <= 1 ? '唯一座舰' : isFlagship ? '旗舰（先改旗）' : '卸货后可售'}
                     </span>
                   )}
@@ -204,7 +204,7 @@ export default function ShipyardPanel() {
           </div>
 
           <div className="border-t border-gold-700/30 pt-2">
-            <h4 className="text-gold-300 font-serif text-[13px] mb-1.5 flex items-center gap-1">
+            <h4 className="text-gold-300 font-serif t-body mb-1.5 flex items-center gap-1">
               <Anchor size={12} /> 购入新船
               <span className="ml-auto text-gold-500 text-[12px]">差值对比旗舰</span>
             </h4>
