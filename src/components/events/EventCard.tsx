@@ -352,7 +352,7 @@ export default function EventCard() {
           }}
         >
           {/* 场景插图：事件被"看见"，而不只是被读到 */}
-          <EventScene sceneKey={currentEvent.sceneKey} compact={!!outcome || shortViewport} />
+          <EventScene sceneKey={currentEvent.sceneKey} compact={!!outcome || shortViewport} ultraCompact={!outcome && shortViewport} />
 
           {/* 边框中央装饰（船徽/贝壳）：从原画框切出后独立叠加，
               绝对定位在边框上，不占据内容空间，因此不会压住选项文字。

@@ -102,6 +102,14 @@ for (const vp of VIEWPORTS) {
     }
   })
 
+  /*
+   * 金框（border-image 那个 shell）必须在屏内。2026-12-04 实测 844×390：
+   * 收起时 372（刚好），**展开细账后 562** —— 下边框整条在屏幕外、
+   * 细账表被齐腰切开，读起来像卡片坏了。这条只看 shell 的 rect，
+   * 不看按钮（按钮可能刚好贴边通过）。
+   */
+  check(r.panelTop >= -1 && r.panelBottom <= r.H + 1,
+    `${vp.name}：金框完整在屏内（${r.panelTop}~${r.panelBottom} / ${r.H}）`)
   check(r.cards.length === 3, `${vp.name}：三张方针卡都在（${r.cards.length}）`)
   check(r.cards.every(c => c.inView), `${vp.name}：三张卡全在首屏内${r.cards.filter(c => !c.inView).map(c => `${c.name}底${c.bottom}`).join('、')}`)
   check(r.cards.every(c => !c.clipped), `${vp.name}：卡上代价未被截断${r.cards.filter(c => c.clipped).map(c => `${c.name}「${c.tradeoff}」${c.scrollW}>${c.tradeoffW}`).join('、')}`)
@@ -162,6 +170,26 @@ for (const vp of VIEWPORTS) {
   check(led.cells.length === 6 && led.cells[0].w >= 46 && led.cells.slice(1).every(c => c.w >= 24),
     `${vp.name}：首列容得下四字方针名、其余列 ≥24px（${led.cells.map(c => `${c.t}:${c.w}`).join(' ')}）`)
   check(led.names.every(n => n.w + 1 >= n.need), `${vp.name}：方针名完整显示（${led.names.map(n => `${n.t}:${n.w}/${n.need}`).join(' ')}）`)
+
+  // 展开后金框仍在屏内 + 真能滚时才有渐隐（裁切处要给出"下面还有"）
+  const shell = await page.evaluate(() => {
+    const el = [...document.querySelectorAll('div')].find(d => (d.getAttribute('style') || '').includes('border-image'))
+    const body = document.querySelector('div.overscroll-contain')
+    const r = el?.getBoundingClientRect()
+    return {
+      top: r ? Math.round(r.top) : -1, bottom: r ? Math.round(r.bottom) : -1,
+      sh: body?.scrollHeight ?? null, ch: body?.clientHeight ?? null,
+      mask: body ? (getComputedStyle(body).maskImage || 'none') !== 'none' : null,
+      vh: innerHeight,
+    }
+  })
+  check(shell.top >= -1 && shell.bottom <= shell.vh + 1,
+    `${vp.name}：展开细账后金框仍在屏内（${shell.top}~${shell.bottom} / ${shell.vh}）`)
+  if (shell.sh != null) {
+    const overflow = shell.sh > shell.ch + 2
+    check(shell.mask === overflow,
+      `${vp.name}：展开后${overflow ? '正文超框才给渐隐' : '装得下时不给渐隐'}（${shell.sh}/${shell.ch}）`)
+  }
   await page.screenshot({ path: `${SHOTS}/segment-expanded-${vp.name}.png` })
 
   await page.evaluate(() => window.__gameStore.setState({ gamePhase: 'playing', pendingSegment: null }))

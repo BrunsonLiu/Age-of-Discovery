@@ -57,7 +57,7 @@ interface EventSceneProps {
  * 事件插图容器：渲染对应场景，无匹配时回退到默认海景。
  * 外层 div 负责圆角与高度，SVG 自适应填充。
  */
-export default function EventScene({ sceneKey, className = '', compact = false }: EventSceneProps & { compact?: boolean }) {
+export default function EventScene({ sceneKey, className = '', compact = false, ultraCompact = false }: EventSceneProps & { compact?: boolean; ultraCompact?: boolean }) {
   // 有 GPT 真实插图的场景优先用插图（风暴/海盗/海怪/幽灵船 + 火山/浓雾/庆典/藏宝/塞壬/走私），
   // 其余仍走手绘 SVG；插图加载失败时回退 SVG，两条路都不空。
   const imgSrc = sceneImage(sceneKey)
@@ -85,7 +85,13 @@ export default function EventScene({ sceneKey, className = '', compact = false }
        * 其中 330px 是"上一秒刚看过的同一张图同一个标题"，而真正要读的
        * 结果与五项得失只分到下半屏。压成一条横幅，卡片矮 220px。
        */
-      style={{ aspectRatio: compact ? '400 / 74' : '400 / 140' }}
+      /*
+       * ultraCompact：844×390 这一档专用。标题、缎带、徽章、插图四块加起来
+       * 240px，四个选项里连**第一个**都露不全（实测首选项 321~409，屏幕 390）。
+       * 插图在这一档只承担"这是哪类场景"的提示，压到 400/50（此处 64px）
+       * 就能让第一个选项完整落在首屏，剩下的靠底部渐隐提示可以滚。
+       */
+      style={{ aspectRatio: ultraCompact ? '400 / 50' : compact ? '400 / 74' : '400 / 140' }}
     >
       {useImage ? (
         <img

@@ -320,69 +320,6 @@ for (const vp of [
   await clickTestId('minigame-cancel')
   await page.waitForFunction(() => !document.querySelector('[data-testid="minigame-panel"]'), { timeout: 5000 })
   await page.evaluate(() => window.__gameStore.setState({ currentEvent: null, gamePhase: 'playing' }))
-
-/*
- * 航段抉择卡（每段航程开场必经）。之前没有任何巡检碰过它 ——
- * 2026-12-04 实测：844×390 收起时 372（刚好装下），**展开细账后 562**，
- * 金框下边整条在屏幕外、表格被齐腰切开；320×640 也超 28。
- * 现在面板有视口上限 + 正文自身滚动，且只有真能滚时才给渐隐。
- */
-{
-  await page.evaluate(() => {
-    const s = window.__gameStore.getState()
-    window.__gameStore.setState({
-      gameMode: 'captain', tutorialStep: -1, currentEvent: null, activePanel: null, showHelp: false,
-      pendingVoyage: null, pendingHelm: null,
-      fleet: { ...s.fleet, gold: 500, currentPortId: null, isSailing: true, day: 40, food: 100, water: 100, morale: 70 },
-      currentRoute: { id: -1, fromPortId: 21, toPortId: 12, distance: 2100, dangerLevel: 2, windFavor: 0.81, phenomenonFactor: 1 },
-      pendingSegment: { index: 2, total: 4, hazard: '多事之秋', segmentNm: 520, remainingNm: 1200, daysLeft: 11 },
-      gamePhase: 'segment',
-      stance: 'steady',
-    })
-    for (let i = 0; i < 20 && window.__dialogueStore?.getState?.().scriptId; i++) window.__dialogueStore.getState().skip()
-  })
-  await page.waitForFunction(() => /航行方针/.test(document.body.innerText), { timeout: 10000 })
-  await sleep(500)
-
-  const seg = async (label) => page.evaluate(() => {
-    const shell = [...document.querySelectorAll('div')].find(d => (d.getAttribute('style') || '').includes('border-image'))
-    const body = document.querySelector('div.overscroll-contain')
-    const cards = [...document.querySelectorAll('button')].filter(b => /抢行|按部就班|谨慎/.test(b.textContent || '')).slice(0, 3)
-    const sb = shell?.getBoundingClientRect()
-    return {
-      shell: sb ? [Math.round(sb.top), Math.round(sb.bottom)] : null,
-      fits: !!sb && sb.top >= -1 && sb.bottom <= innerHeight + 1,
-      sh: body?.scrollHeight ?? null, ch: body?.clientHeight ?? null,
-      mask: body ? (getComputedStyle(body).maskImage || 'none') !== 'none' : null,
-      cards: cards.map(c => {
-        const r = c.getBoundingClientRect()
-        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
-        return { h: Math.round(r.height), t: (c.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 8), hitSelf: !!hit && (hit === c || c.contains(hit)) }
-      }),
-    }
-  })
-
-  const closed = await seg()
-  check(closed.fits, `航段抉择：金框完整在屏内（收起 ${closed.shell?.join('~')} / ${vp.height}）`)
-  check(closed.cards.length === 3 && closed.cards.every(c => c.h >= 32 && c.hitSelf),
-    `航段抉择：三张方针卡都 ≥32 且可点（${closed.cards.map(c => `${c.t}:${c.h}`).join(' ')}）`)
-  // 正文滚动区是实现细节：量不到就交给"金框在屏内"那条守，别在这里假红
-  if (closed.sh != null) check(closed.mask === false, `航段抉择：装得下时不给渐隐（${closed.sh}/${closed.ch}）`)
-
-  await page.evaluate(() => [...document.querySelectorAll('button')].find(b => /细账/.test(b.textContent || ''))?.click())
-  await sleep(400)
-  const open = await seg()
-  check(open.fits, `航段抉择·细账展开：金框仍在屏内（${open.shell?.join('~')} / ${vp.height}）`)
-  const overflow = (open.sh ?? 0) > (open.ch ?? 0) + 2
-  if (open.sh != null) {
-    check(open.mask === overflow,
-      `航段抉择·细账展开：${overflow ? '正文超框时给渐隐' : '装得下时不给渐隐'}（${open.sh}/${open.ch}）`)
-  }
-  await page.screenshot({ path: `${SHOTS}/narrow-${vp.name}-segment.png` })
-
-  await page.evaluate(() => window.__gameStore.setState({ gamePhase: 'playing', pendingSegment: null, currentRoute: null, fleet: { ...window.__gameStore.getState().fleet, isSailing: false } }))
-  await sleep(300)
-  }
 }
 
 check(errors.length === 0, `全程运行时错误 0 条${errors.length ? ' → ' + errors.slice(0, 3).join(' | ') : ''}`)
