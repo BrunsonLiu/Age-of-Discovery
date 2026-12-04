@@ -9244,7 +9244,17 @@ console.log('\n== 天数口径守卫 ==')
     const src = readFileSync(join(process.cwd(), 'src', 'components', ...f.split('/')), 'utf8')
     assert(!/text-\[13px\]/.test(src),
       `${f} 正文不再写死 13px（走 t-body：手机 13 / 桌面 14）`)
+    assert(!/text-\[12px\]/.test(src),
+      `${f} 说明档不再写死 12px（走 t-caption）`)
   }
+
+  /*
+   * 【说明档只到 12，不再往下分】
+   * 审查表原本建议"注脚 11 / 说明 12"，但 11px 会撞上 small-text-audit 的
+   * 「中文 ≥12px」——那条判据是 2026-12-01 因为"12px 以下横画连成灰线"立的，
+   * 不能为了字号表把它推翻。所以说明档固定 12，层次交给颜色与字距。
+   */
+  assert(/\.t-caption \{ font-size: 12px; \}/.test(cssSrc), '说明档是 12px（中文可读下限，不再往下分）')
 }
 
 // ---- 参观模式：四块 UI 是玩家唯一能看见"我是什么模式"的地方 ----

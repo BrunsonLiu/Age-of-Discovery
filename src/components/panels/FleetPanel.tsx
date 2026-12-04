@@ -156,7 +156,7 @@ export default function FleetPanel() {
           <div className="grid grid-cols-4 rounded-sm border border-gold-700/25 bg-black/25 overflow-hidden
             divide-x divide-gold-700/25">
             <div className="px-3 py-2.5 min-w-0">
-              <div className="text-[12px] tracking-[0.1em] text-gold-600 font-serif">金币</div>
+              <div className="t-caption tracking-[0.1em] text-gold-600 font-serif">金币</div>
               <div className="flex items-baseline gap-1 mt-0.5">
                 <span className="text-gold-200 text-[17px] md:text-[20px] font-serif tabular-nums leading-none">{fleet.gold}</span>
                 {/*
@@ -166,29 +166,29 @@ export default function FleetPanel() {
                   这一行另外两格写的是「1 艘」「8.0 节」，单位都是字；
                   金币这一格改成「金」，四格才是同一套写法。
                 */}
-                <span className="text-ink-muted text-[12px] font-serif">金</span>
+                <span className="text-ink-muted t-caption font-serif">金</span>
               </div>
             </div>
             <div className="px-3 py-2.5 min-w-0">
-              <div className="text-[12px] tracking-[0.1em] text-gold-600 font-serif">船只</div>
+              <div className="t-caption tracking-[0.1em] text-gold-600 font-serif">船只</div>
               <div className="mt-0.5">
                 <span className="text-gold-200 text-[17px] md:text-[20px] font-serif tabular-nums leading-none">{fleet.ships.length}</span>
-                <span className="text-ink-muted text-[12px] font-serif ml-1">艘</span>
+                <span className="text-ink-muted t-caption font-serif ml-1">艘</span>
               </div>
             </div>
             <div className="px-3 py-2.5 min-w-0">
-              <div className="text-[12px] tracking-[0.1em] text-gold-600 font-serif">均速</div>
+              <div className="t-caption tracking-[0.1em] text-gold-600 font-serif">均速</div>
               <div className="mt-0.5">
                 <span className="text-gold-200 text-[17px] md:text-[20px] font-serif tabular-nums leading-none">{avgSpeed.toFixed(1)}</span>
-                <span className="text-ink-muted text-[12px] font-serif ml-1">节</span>
+                <span className="text-ink-muted t-caption font-serif ml-1">节</span>
               </div>
             </div>
             <div className="px-3 py-2.5 min-w-0">
-              <div className="text-[12px] tracking-[0.1em] text-gold-600 font-serif">总货舱</div>
+              <div className="t-caption tracking-[0.1em] text-gold-600 font-serif">总货舱</div>
               <div className="mt-0.5">
                 <span className="text-gold-200 text-[17px] md:text-[20px] font-serif tabular-nums leading-none">{totalCapacity}</span>
                 {/* 四格里另外三格都带单位（金 / 艘 / 节），只有这格是裸数字 40 */}
-                <span className="text-ink-muted text-[12px] font-serif ml-1">件</span>
+                <span className="text-ink-muted t-caption font-serif ml-1">件</span>
               </div>
             </div>
           </div>
@@ -302,7 +302,7 @@ export default function FleetPanel() {
                           一行小字交代"这个人跟了你多久"，也是忠诚之外的另一条时间线
                           （忠诚会因为事件掉，资历只会变长）。
                         */}
-                        <span className="text-[12px] text-gold-500 font-mono tabular-nums" data-hired-day={m.hiredDay}>
+                        <span className="t-caption text-gold-500 font-mono tabular-nums" data-hired-day={m.hiredDay}>
                           第 {m.hiredDay} 天上船
                         </span>
                         <span className={`text-xs ${
@@ -572,7 +572,7 @@ export default function FleetPanel() {
                             <span className="flex items-center gap-0.5"><Skull size={9} /> Lv.{route.dangerLevel}</span>
                           </div>
                           {isSelected && (
-                            <div className="mt-1 flex items-center justify-end gap-1 text-[12px] font-serif text-gold-200">
+                            <div className="mt-1 flex items-center justify-end gap-1 t-caption font-serif text-gold-200">
                               再点一次，扬帆出航
                               <ChevronRight size={12} aria-hidden="true" />
                             </div>
@@ -597,7 +597,7 @@ export default function FleetPanel() {
               <h4 className="text-gold-400 font-serif t-body tracking-[0.16em] flex items-center gap-1">
                 <Globe size={11} aria-hidden="true" />四方态度
               </h4>
-              <span className="text-gold-600 text-[12px] font-serif">同一行为，两副面孔</span>
+              <span className="text-gold-600 t-caption font-serif">同一行为，两副面孔</span>
             </div>
             {FACTIONS.map(f => {
               const rep = factionRep[f.id] ?? 0

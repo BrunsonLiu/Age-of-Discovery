@@ -247,7 +247,7 @@ export default function LogbookScreen() {
         一条固定的底边让"空"读作留白，而不是"这页没渲染完"。
       */}
       <div className="relative shrink-0 h-9 md:h-10 flex items-center justify-between gap-3 px-6 md:px-10 border-t border-gold-700/25 bg-black/25">
-        <span className="flex items-center gap-2 min-w-0 text-[12px] font-serif text-gold-600">
+        <span className="flex items-center gap-2 min-w-0 t-caption font-serif text-gold-600">
           {sailing && (
             <span
               className="shrink-0 inline-flex items-center gap-1 rounded-sm
@@ -263,7 +263,7 @@ export default function LogbookScreen() {
         {/* 【按"有没有键盘"判，不按宽度】原来是 `hidden md:flex`：844×390 的手机横屏
             宽度过了 md，于是底栏写着「1–8 换面板 · Esc 回海图」—— 这台设备上
             既没有 1–8 也没有 Esc（同甲板方向盘的坑）。 */}
-        <span className={`${isTouch ? 'hidden' : 'hidden md:flex'} items-center gap-3 text-[12px] font-serif text-gold-600 tabular-nums shrink-0`}>
+        <span className={`${isTouch ? 'hidden' : 'hidden md:flex'} items-center gap-3 t-caption font-serif text-gold-600 tabular-nums shrink-0`}>
           <span>1–8 换面板</span>
           <span className="text-gold-600">·</span>
           <span>Esc {backLabel}</span>
@@ -404,7 +404,7 @@ function TaskPage() {
                         const have = cargoOf(req.goodId)
                         const ok = have >= req.quantity
                         return (
-                          <p key={req.goodId} className={`text-[12px] font-serif flex items-center gap-1 ${ok ? 'text-safe-400' : 'text-gold-600'}`}>
+                          <p key={req.goodId} className={`t-caption font-serif flex items-center gap-1 ${ok ? 'text-safe-400' : 'text-gold-600'}`}>
                             <Package size={11} /> {goods.find(g => g.id === req.goodId)?.nameCn ?? ''} {req.quantity} 件（现有 {have}）
                           </p>
                         )
@@ -451,11 +451,11 @@ function TaskPage() {
                   「送一船生丝去满剌加」都被截成半句。类型签是三者里最轻的信息
                   （标题与奖励已经说明是什么单），窄屏让它让位给标题；360 以上照常显示。
                 */}
-                <span className="hidden shrink-0 rounded-sm border border-gold-700/30 px-1.5 py-px text-[12px] font-serif text-gold-600 min-[360px]:inline-block">
+                <span className="hidden shrink-0 rounded-sm border border-gold-700/30 px-1.5 py-px t-caption font-serif text-gold-600 min-[360px]:inline-block">
                   {TYPE_LABEL[t.type] ?? t.type}
                 </span>
                 <h3 className="min-w-0 truncate font-serif t-body text-gold-500">{t.title}</h3>
-                <span className="ml-auto shrink-0 text-[12px] font-serif text-gold-600 tabular-nums">
+                <span className="ml-auto shrink-0 t-caption font-serif text-gold-600 tabular-nums">
                   {t.minDay !== undefined && fleet.day < t.minDay ? `第 ${t.minDay} 天` : ''}
                   {t.portId != null && fleet.currentPortId !== t.portId
                     ? `${t.minDay !== undefined && fleet.day < t.minDay ? ' · ' : ''}在${ports.find(p => p.id === t.portId)?.nameCn ?? '别处'}接`
@@ -490,7 +490,7 @@ function TaskPage() {
           {/* 两张右栏卡：标题行同字号同色、计数同落右端、下面都有同一条进度槽 */}
           <div className="flex items-center justify-between t-body font-serif text-gold-200">
             <span className="flex items-center gap-1.5"><CheckCircle2 size={13} /> 冒险进度</span>
-            <span className="text-[12px] font-serif text-gold-500 tabular-nums">
+            <span className="t-caption font-serif text-gold-500 tabular-nums">
               {completedTasks.length}/{tasks.length}
             </span>
           </div>
@@ -500,13 +500,13 @@ function TaskPage() {
               style={{ width: `${Math.round((completedTasks.length / Math.max(1, tasks.length)) * 100)}%` }}
             />
           </div>
-          <p className="mt-2.5 text-[12px] font-serif text-gold-600 leading-relaxed">
+          <p className="mt-2.5 t-caption font-serif text-gold-600 leading-relaxed">
             {gameMode === 'visitor'
               ? '参观模式：这些都是听说过的事，不接也没关系——船照开，世界照走。'
               : '这些只是建议，你可以自由探索任何地方。'}
           </p>
           {hasMerchant && (
-            <p className="mt-2 flex items-center gap-1 text-[12px] font-serif text-safe-400">
+            <p className="mt-2 flex items-center gap-1 t-caption font-serif text-safe-400">
               <Coins size={11} /> 商人在船：赏金 +25%（上面的数字已含）
             </p>
           )}
@@ -652,7 +652,7 @@ function JournalPage() {
                                 {entry.outcome.description}
                               </p>
                               {entry.outcome.historicalNote && (
-                                <p className="mt-1 pl-2 border-l border-gold-700/40 text-[12px] leading-relaxed text-gold-500 font-serif">
+                                <p className="mt-1 pl-2 border-l border-gold-700/40 t-caption leading-relaxed text-gold-500 font-serif">
                                   {entry.outcome.historicalNote}
                                 </p>
                               )}
@@ -817,13 +817,13 @@ function AchievementPage() {
           <div className="flex items-baseline gap-3">
             <h2 className="shrink-0 font-serif text-[18px] leading-none text-gold-300">已得</h2>
             {/* 320 下这一行只剩 139px，截断会丢掉「判定都在你做过的事上」——手机折行、桌面单行 */}
-            <span className="min-w-0 text-[12px] font-serif leading-snug text-gold-600 sm:truncate">
+            <span className="min-w-0 t-caption font-serif leading-snug text-gold-600 sm:truncate">
               生涯里程碑，判定都在你做过的事上
             </span>
             {/* 计数与下面三面墙的「0 / 7」落在同一个右端 */}
             <span
               data-testid="ach-head-count"
-              className="ml-auto shrink-0 text-[12px] font-serif tabular-nums text-gold-500"
+              className="ml-auto shrink-0 t-caption font-serif tabular-nums text-gold-500"
             >
               {earned.length} / {achievements.length}
             </span>
@@ -1140,7 +1140,7 @@ function RivalPage() {
           hint="每个两难选择往某一栏里加一格"
           right={leadTitle ? `正在成为 · ${leadTitle.name}` : '还没定'}
         />
-        <p className="text-gold-500 font-serif text-[12px] mb-3">
+        <p className="text-gold-500 font-serif t-caption mb-3">
           后世的记载只留一条。你还能改。
         </p>
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-2">
@@ -1184,7 +1184,7 @@ function RivalPage() {
                     />
                   ))}
                 </div>
-                <p className={`mt-1.5 text-[12px] font-serif leading-snug ${done ? 'text-gold-500' : 'text-gold-600'}`}>
+                <p className={`mt-1.5 t-caption font-serif leading-snug ${done ? 'text-gold-500' : 'text-gold-600'}`}>
                   {t.effect}
                 </p>
               </div>

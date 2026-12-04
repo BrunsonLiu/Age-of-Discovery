@@ -161,19 +161,19 @@ export function SightingsView() {
                     {isFresh && (
                       <span className="text-xs text-gold-300 border border-gold-500/40 rounded px-1 leading-4">新</span>
                     )}
-                    <span className="ml-auto text-gold-500 text-[12px] font-serif tabular-nums">第 {entry.day} 天</span>
+                    <span className="ml-auto text-gold-500 t-caption font-serif tabular-nums">第 {entry.day} 天</span>
                   </div>
 
                   <p className="text-gold-300 t-body font-serif leading-relaxed mt-1.5">{entry.text}</p>
-                  <p className="text-gold-500 text-[12px] font-serif mt-1 pl-2 border-l border-gold-700/40">
+                  <p className="text-gold-500 t-caption font-serif mt-1 pl-2 border-l border-gold-700/40">
                     {entry.aside}
                   </p>
 
                   {entry.hint && (
                     <div className="mt-2 pt-2 border-t border-gold-700/25">
-                      <p className="text-gold-400 text-[12px] font-serif leading-relaxed">{entry.hint}</p>
+                      <p className="text-gold-400 t-caption font-serif leading-relaxed">{entry.hint}</p>
                       {echoDay != null && (
-                        <p data-testid="clue-fulfilled" className="text-gold-200 text-[12px] font-serif mt-1.5">
+                        <p data-testid="clue-fulfilled" className="text-gold-200 t-caption font-serif mt-1.5">
                           这句已应验 · 第 {echoDay} 天到的
                         </p>
                       )}
@@ -181,7 +181,7 @@ export function SightingsView() {
                         <button
                           type="button"
                           onClick={() => followClue(entry.targetPortId)}
-                          className="mt-1.5 inline-flex items-center gap-1 text-[12px] font-serif text-gold-200 hover:text-gold-100 border border-gold-600/40 rounded px-2 py-1 press"
+                          className="mt-1.5 inline-flex items-center gap-1 t-caption font-serif text-gold-200 hover:text-gold-100 border border-gold-600/40 rounded px-2 py-1 press"
                         >
                           <MapPin size={12} aria-hidden="true" />
                           在地图上看看
@@ -242,7 +242,7 @@ function AtlasCell({
         <span className={`shrink-0 ${found ? 'text-gold-300' : heard ? 'text-gold-400' : 'text-gold-500/70'}`}>
           {found || heard ? (icon ?? <Compass size={13} />) : <Lock size={13} />}
         </span>
-        <span className={`text-[12px] font-serif truncate ${found ? 'text-gold-200' : heard ? 'text-gold-300' : 'text-gold-500'}`}>
+        <span className={`t-caption font-serif truncate ${found ? 'text-gold-200' : heard ? 'text-gold-300' : 'text-gold-500'}`}>
           {showName ? label : '？'}
         </span>
       </span>
@@ -290,7 +290,7 @@ function PortAtlasCard({ port, onClick }: { port: Port; onClick: () => void }) {
       </span>
       <span className="flex items-baseline gap-1.5 px-1.5 py-1">
         <Anchor size={11} className="shrink-0 text-gold-300" aria-hidden="true" />
-        <span className="text-[12px] font-serif truncate text-gold-200">{port.nameCn}</span>
+        <span className="t-caption font-serif truncate text-gold-200">{port.nameCn}</span>
         <span className="ml-auto shrink-0 text-xs font-serif text-gold-500">{region}</span>
       </span>
     </button>
@@ -498,7 +498,7 @@ export function AtlasView() {
       )}
       {ports.some(p => !gotPorts.has(p.id)) && (
         <>
-          <p className="!mt-5 text-gold-600 text-[12px] font-serif">
+          <p className="!mt-5 text-gold-600 t-caption font-serif">
             还没靠过的岸 · 去了自然就点亮，不去也没关系
           </p>
           <div className={ATLAS_GRID}>
@@ -659,7 +659,7 @@ export function AtlasView() {
       */}
       {detail && (
         <div className="sticky bottom-0 z-10 mt-3 -mx-2 px-2">
-          <p className="rounded border border-gold-700/35 bg-[#171310]/95 px-2.5 py-2 text-gold-200 text-[12px] font-serif shadow-[0_-4px_16px_rgba(0,0,0,0.45)]">
+          <p className="rounded border border-gold-700/35 bg-[#171310]/95 px-2.5 py-2 text-gold-200 t-caption font-serif shadow-[0_-4px_16px_rgba(0,0,0,0.45)]">
             {detail}
           </p>
         </div>

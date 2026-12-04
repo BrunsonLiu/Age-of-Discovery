@@ -275,7 +275,7 @@ export default function FullScreenPanel({
           玩家既想知道"船停没停"，也想知道"这一屏能做什么"，两句话都留着，
           用一个小徽标分隔，各占 5 个字的位置。
         */}
-        <span className="flex items-center gap-2 min-w-0 text-[12px] font-serif text-gold-600">
+        <span className="flex items-center gap-2 min-w-0 t-caption font-serif text-gold-600">
           {/*
             【状态不等于海】
             这块徽标上一版是海蓝底 + 蓝边 —— 蓝色在这个项目里的语义是"海/航行中"
@@ -294,9 +294,9 @@ export default function FullScreenPanel({
             </span>
           )}
           {/* 手机页脚允许换两行；桌面空间足够时才单行截断。 */}
-          <span className="min-w-0 text-[12px] leading-snug md:truncate" data-testid={`${testId}-footer`}>{footer}</span>
+          <span className="min-w-0 t-caption leading-snug md:truncate" data-testid={`${testId}-footer`}>{footer}</span>
         </span>
-        <span className={`${isTouch ? 'hidden' : 'hidden md:flex'} items-center gap-3 text-[12px] font-serif text-gold-600 tabular-nums shrink-0`}>
+        <span className={`${isTouch ? 'hidden' : 'hidden md:flex'} items-center gap-3 t-caption font-serif text-gold-600 tabular-nums shrink-0`}>
           <span>1–8 换面板</span>
           <span className="text-gold-600">·</span>
           <span>Esc {backLabel}</span>

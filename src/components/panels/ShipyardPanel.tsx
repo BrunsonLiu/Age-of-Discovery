@@ -66,7 +66,7 @@ function Stat({ icon: Icon, label, value, delta, unit }: {
       <span className="text-gold-500">{label}</span>
       <span className="text-gold-200 tabular-nums">{fmt(value)}{unit}</span>
       <span
-        className={`ml-auto w-[2.1rem] text-right tabular-nums text-[12px] ${tone}`}
+        className={`ml-auto w-[2.1rem] text-right tabular-nums t-caption ${tone}`}
         data-delta={flat ? 0 : delta}
         aria-label={flat ? '与旗舰相同' : `比旗舰${delta > 0 ? '多' : '少'} ${fmt(Math.abs(delta))}`}
       >
@@ -150,7 +150,7 @@ export default function ShipyardPanel() {
           <div className="grid grid-cols-3 rounded-sm border border-gold-700/25 bg-black/25 overflow-hidden
             divide-x divide-gold-700/25">
             <div className="px-3 md:px-4 py-2.5">
-              <div className="text-[12px] tracking-[0.1em] text-gold-600 font-serif">金币</div>
+              <div className="t-caption tracking-[0.1em] text-gold-600 font-serif">金币</div>
               <div className="flex items-baseline gap-1.5 mt-0.5">
                 <span className="text-gold-200 text-[18px] md:text-[21px] font-serif tabular-nums leading-none">{fleet.gold}</span>
                 {/* 后缀单位用字不用图标：那枚 12px 金币在 21px 数字后读作 "500 ％" */}
@@ -158,14 +158,14 @@ export default function ShipyardPanel() {
               </div>
             </div>
             <div className="px-3 md:px-4 py-2.5">
-              <div className="text-[12px] tracking-[0.1em] text-gold-600 font-serif">货舱</div>
+              <div className="t-caption tracking-[0.1em] text-gold-600 font-serif">货舱</div>
               <div className="flex items-baseline gap-1 mt-0.5">
                 <span className="text-gold-200 text-[18px] md:text-[21px] font-serif tabular-nums leading-none">{usedCapacity}</span>
                 <span className="text-gold-500 t-body font-serif tabular-nums">/ {totalCapacity}</span>
               </div>
             </div>
             <div className="px-3 md:px-4 py-2.5">
-              <div className="text-[12px] tracking-[0.1em] text-gold-600 font-serif">舰队航速</div>
+              <div className="t-caption tracking-[0.1em] text-gold-600 font-serif">舰队航速</div>
               <div className="flex items-baseline gap-1 mt-0.5" data-testid="shipyard-fleet-speed">
                 <span className="text-gold-200 text-[18px] md:text-[21px] font-serif tabular-nums leading-none">
                   {fleetSpeed.toFixed(1)}
@@ -178,7 +178,7 @@ export default function ShipyardPanel() {
           <div className="border-t border-gold-700/30 pt-2">
             <h4 className="text-gold-300 font-serif t-body mb-1.5 flex items-center gap-1">
               <ShipIcon size={12} /> 出售旧船
-              <span className="ml-auto text-gold-500 text-[12px]">{fleet.ships.length} 艘</span>
+              <span className="ml-auto text-gold-500 t-caption">{fleet.ships.length} 艘</span>
             </h4>
             {fleet.ships.map(ship => {
               const isFlagship = ship.id === fleet.flagshipId
@@ -206,7 +206,7 @@ export default function ShipyardPanel() {
           <div className="border-t border-gold-700/30 pt-2">
             <h4 className="text-gold-300 font-serif t-body mb-1.5 flex items-center gap-1">
               <Anchor size={12} /> 购入新船
-              <span className="ml-auto text-gold-500 text-[12px]">差值对比旗舰</span>
+              <span className="ml-auto text-gold-500 t-caption">差值对比旗舰</span>
             </h4>
             <div className="space-y-2">
               {buyableKeys.map(key => {
@@ -245,7 +245,7 @@ export default function ShipyardPanel() {
                           只在两者确实不同的时候才补类型。
                         */}
                         {shipTypeNames[key] && shipTypeNames[key] !== template.name && (
-                          <span className="text-gold-500 text-[12px] font-serif">{shipTypeNames[key]}</span>
+                          <span className="text-gold-500 t-caption font-serif">{shipTypeNames[key]}</span>
                         )}
                       </div>
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-3 gap-y-1 mt-1.5">
@@ -255,13 +255,13 @@ export default function ShipyardPanel() {
                         <Stat icon={Users} label="船员" value={template.maxCrew} delta={template.maxCrew - flag.maxCrew} unit="" />
                       </div>
                       {!canBuyRegion && (
-                        <p className="flex items-start gap-1 text-gold-400 text-[12px] mt-1.5 font-serif leading-snug">
+                        <p className="flex items-start gap-1 text-gold-400 t-caption mt-1.5 font-serif leading-snug">
                           <Anchor size={10} aria-hidden="true" className="mt-0.5 shrink-0" />
                           <span>此型船只在{template.regions.map(r => r === 'europe' ? '欧洲' : r === 'caribbean' ? '加勒比' : r === 'asia' ? '亚洲' : '非洲').join('、')}造船厂才有售</span>
                         </p>
                       )}
                       {!affordable && canBuyRegion && (
-                        <p className="text-gold-400 text-[12px] mt-1.5 font-serif" data-testid={`shipyard-short-${key}`}>
+                        <p className="text-gold-400 t-caption mt-1.5 font-serif" data-testid={`shipyard-short-${key}`}>
                           还差 {template.price - fleet.gold} 金
                         </p>
                       )}

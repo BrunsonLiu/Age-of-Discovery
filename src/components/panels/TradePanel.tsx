@@ -90,13 +90,13 @@ function BuyRow({ portId, pg, fleet, usedCapacity, totalCapacity, onBuy, recomme
              * 标签整体不折（whitespace-nowrap），320 上省掉前面的间隔号另起一行，
              * 390 起仍与商品名并排（`min-[380px]`）。
              */
-            <span className="ml-1.5 max-[379px]:ml-0 whitespace-nowrap text-gold-400 text-[12px] font-serif">
+            <span className="ml-1.5 max-[379px]:ml-0 whitespace-nowrap text-gold-400 t-caption font-serif">
               <span className="hidden min-[380px]:inline">· </span>掮客推荐
             </span>
           )}
         </span>
         {/* 手机上省掉"库存"整列，把它并进名称下方 */}
-        <span className="sm:hidden block text-gold-500 text-[12px] font-serif mt-0.5 tabular-nums">
+        <span className="sm:hidden block text-gold-500 t-caption font-serif mt-0.5 tabular-nums">
           库存 {stock}
         </span>
       </div>
@@ -125,7 +125,7 @@ function BuyRow({ portId, pg, fleet, usedCapacity, totalCapacity, onBuy, recomme
           加一个 12px 的「单价」前缀；趋势图标在 64px 的列里会把 3 位数挤出去，
           而且涨跌已经由颜色 + title 说明，手机上省掉。
         */}
-        <span className="sm:hidden mr-1 text-[12px] font-normal text-gold-500">单价</span>
+        <span className="sm:hidden mr-1 t-caption font-normal text-gold-500">单价</span>
         {tone === 'cheap' && <TrendingDown size={12} className="hidden sm:inline -mt-0.5 mr-1" aria-hidden="true" />}
         {tone === 'expensive' && <TrendingUp size={12} className="hidden sm:inline -mt-0.5 mr-1" aria-hidden="true" />}
         {buyPrice}
@@ -153,7 +153,7 @@ function BuyRow({ portId, pg, fleet, usedCapacity, totalCapacity, onBuy, recomme
               title={disabledReason(qty)}
               aria-label={`买入 ${qty} 件${disabledReason(qty) ? `，${disabledReason(qty)}` : ''}`}
               className="w-9 sm:w-11 h-8 rounded-sm border border-gold-700/35 bg-black/20
-                text-[12px] font-serif text-gold-400 tabular-nums
+                t-caption font-serif text-gold-400 tabular-nums
                 hover:border-gold-500/65 hover:text-gold-100 hover:bg-gold-700/25
                 disabled:opacity-30 disabled:cursor-not-allowed
                 transition-colors press"
@@ -170,7 +170,7 @@ function BuyRow({ portId, pg, fleet, usedCapacity, totalCapacity, onBuy, recomme
           * （金币不足、库存不足）照旧写出来，因为玩家要靠它判断"换哪件货能买"。
           */}
         {firstDisabled != null && !(holdBannered && disabledReason(firstDisabled) === '货舱已满') && (
-          <span className="font-serif text-[12px] leading-tight text-danger-200">
+          <span className="font-serif t-caption leading-tight text-danger-200">
             {firstDisabled} 件：{disabledReason(firstDisabled)}
           </span>
         )}
@@ -224,12 +224,12 @@ function SellRow({ portId, item, onSell }: {
                 * 只把标签缩短还不够 —— 名字会被挤成「烟 / 草」，所以窄屏让名字整块 nowrap、
                 * 标签单独起一行，只留「不收」（为什么这么便宜由脚注「本港不收的货按折价收」解释）。
                 */}
-              <span className="text-gold-500 text-[12px] max-[379px]:hidden"> · 本港不收<span className="whitespace-nowrap">（折价收）</span></span>
-              <span className="hidden text-gold-500 text-[12px] max-[379px]:block max-[379px]:mt-0.5">不收</span>
+              <span className="text-gold-500 t-caption max-[379px]:hidden"> · 本港不收<span className="whitespace-nowrap">（折价收）</span></span>
+              <span className="hidden text-gold-500 t-caption max-[379px]:block max-[379px]:mt-0.5">不收</span>
             </>
           )}
         </span>
-        <span className="sm:hidden block text-gold-500 text-[12px] font-serif mt-0.5 tabular-nums">
+        <span className="sm:hidden block text-gold-500 t-caption font-serif mt-0.5 tabular-nums">
           持有 {item.quantity}
         </span>
       </div>
@@ -242,7 +242,7 @@ function SellRow({ portId, item, onSell }: {
         className="text-right text-safe-400 text-[15px] font-serif tabular-nums"
         data-price={sellPrice}
       >
-        <span className="sm:hidden mr-1 text-[12px] font-normal text-gold-500">单价</span>
+        <span className="sm:hidden mr-1 t-caption font-normal text-gold-500">单价</span>
         {sellPrice}
       </span>
 
@@ -257,7 +257,7 @@ function SellRow({ portId, item, onSell }: {
               title={item.quantity < qty ? `船上只有 ${item.quantity} 件` : undefined}
               aria-label={`卖出 ${qty} 件${item.quantity < qty ? `，船上只有 ${item.quantity} 件` : ''}`}
               className="w-9 sm:w-11 h-8 rounded-sm border border-gold-700/35 bg-black/20
-                text-[12px] font-serif text-gold-400 tabular-nums
+                t-caption font-serif text-gold-400 tabular-nums
                 hover:border-gold-500/65 hover:text-gold-100 hover:bg-gold-700/25
                 disabled:opacity-30 disabled:cursor-not-allowed
                 transition-colors press"
@@ -267,7 +267,7 @@ function SellRow({ portId, item, onSell }: {
           ))}
         </div>
         {item.quantity < 10 && (
-          <span className="font-serif text-[12px] leading-tight text-danger-200">
+          <span className="font-serif t-caption leading-tight text-danger-200">
             船上只有 {item.quantity} 件
           </span>
         )}
@@ -431,7 +431,7 @@ export default function TradePanel() {
         <div className="grid grid-cols-3 rounded-sm border border-gold-700/25 bg-black/25 overflow-hidden
           divide-x divide-gold-700/25">
           <div className={`px-3 md:px-4 min-w-0 ${shortViewport ? 'py-1.5' : 'py-2.5'}`}>
-            <div className="text-[12px] tracking-[0.1em] text-gold-600 font-serif">金币</div>
+            <div className="t-caption tracking-[0.1em] text-gold-600 font-serif">金币</div>
             <div className="flex items-baseline gap-1.5 mt-0.5" data-testid="trade-gold">
               <span className={`text-gold-200 font-serif tabular-nums leading-none ${shortViewport ? 'text-[17px]' : 'text-[18px] md:text-[21px]'}`}>
                 {fleet.gold}
@@ -440,7 +440,7 @@ export default function TradePanel() {
             </div>
           </div>
           <div className={`px-3 md:px-4 min-w-0 ${shortViewport ? 'py-1.5' : 'py-2.5'}`}>
-            <div className="text-[12px] tracking-[0.1em] text-gold-600 font-serif">货舱</div>
+            <div className="t-caption tracking-[0.1em] text-gold-600 font-serif">货舱</div>
             <div className="flex items-baseline gap-1 mt-0.5">
               <span className={`text-gold-200 font-serif tabular-nums leading-none ${shortViewport ? 'text-[17px]' : 'text-[18px] md:text-[21px]'}`}>
                 {usedCapacity}
@@ -460,7 +460,7 @@ export default function TradePanel() {
               判据改成和数值同一个：有单才是"掮客这一单"。
             */}
             <div
-              className="text-[12px] tracking-[0.1em] text-gold-600 font-serif truncate"
+              className="t-caption tracking-[0.1em] text-gold-600 font-serif truncate"
               data-testid="trade-third-label"
             >
               {tab === 'buy' && deal ? '掮客这一单' : '船舱件数'}
@@ -469,7 +469,7 @@ export default function TradePanel() {
               {tab === 'buy' && deal ? (
                 <span className={`text-gold-200 font-serif tabular-nums leading-none ${shortViewport ? 'text-[17px]' : 'text-[18px] md:text-[21px]'}`}>
                   {deal.totalProfit}
-                  <span className="text-gold-500 text-[12px] ml-1">
+                  <span className="text-gold-500 t-caption ml-1">
                     金
                     {/*
                       320 三格等分后这一格只有 ~95px，「1480 金 / 4 天」需要 ~110px，
@@ -509,7 +509,7 @@ export default function TradePanel() {
                * 数字退进 title，屏幕上只留形状 —— 与全站"量要被看见"一致。
                */
               <span className="flex flex-wrap items-center gap-1.5" data-testid="port-demands">
-                <span className="flex shrink-0 items-center gap-1 text-[12px] text-gold-300">
+                <span className="flex shrink-0 items-center gap-1 t-caption text-gold-300">
                   <HandCoins size={11} className="shrink-0" />收购
                 </span>
                 {demandedGoods.map(g => {
@@ -520,7 +520,7 @@ export default function TradePanel() {
                       data-mult={g.mult}
                       data-pct={demandBarPct(g.mult).toFixed(2)}
                       title={`${g.nameCn}：本港到岸价 ×${g.mult.toFixed(2)}`}
-                      className="inline-flex items-center gap-1 rounded-sm border border-gold-600/45 bg-gold-900/25 px-1.5 py-[1px] text-[12px] text-gold-200"
+                      className="inline-flex items-center gap-1 rounded-sm border border-gold-600/45 bg-gold-900/25 px-1.5 py-[1px] t-caption text-gold-200"
                     >
                       {/*
                         品类图标在 10px 下糊成一团（实测蔗糖的餐具、烟草的箱子
@@ -631,7 +631,7 @@ export default function TradePanel() {
         <div className="mt-3 rounded-sm border border-gold-700/25 overflow-hidden bg-black/15">
           <div className="hidden sm:grid grid-cols-[minmax(0,1fr)_4.5rem_6rem_9.5rem] items-center gap-x-2
             px-3 h-9 bg-black/35 border-b border-gold-700/30
-            text-[12px] tracking-[0.1em] font-serif text-gold-600">
+            t-caption tracking-[0.1em] font-serif text-gold-600">
             <span>货物</span>
             <span className="text-right">{tab === 'buy' ? '库存' : '持有'}</span>
             {/* 单位只写在表头上（见 BuyRow 里那段注释）：账本的数字列不带符号 */}
@@ -650,7 +650,7 @@ export default function TradePanel() {
              */
             <div
               data-testid="trade-hold-full"
-              className="flex items-center gap-1.5 px-3 py-2 text-[12px] font-serif text-gold-300
+              className="flex items-center gap-1.5 px-3 py-2 t-caption font-serif text-gold-300
                 bg-gold-700/10 border-b border-gold-700/25"
             >
               <Package size={11} aria-hidden="true" className="shrink-0" />

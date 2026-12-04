@@ -46,11 +46,11 @@ export function PageHead({ title, note, right, testId }: {
         桌面宽度足够时仍走单行 truncate。
       */}
       {/* balance：折两行时别把最后一个字甩到第二行（320 实测「同分并 / 列」） */}
-      {note && <span className="min-w-0 text-[12px] font-serif leading-snug text-gold-600 sm:truncate"
+      {note && <span className="min-w-0 t-caption font-serif leading-snug text-gold-600 sm:truncate"
         style={{ textWrap: 'balance' }}>{note}</span>}
       {right && (
         /* 计数绝不许折行：320 实测「4 位船长」被拆成「4 位船 / 长」 */
-        <span className="ml-auto shrink-0 whitespace-nowrap text-[12px] font-serif tabular-nums text-gold-500">{right}</span>
+        <span className="ml-auto shrink-0 whitespace-nowrap t-caption font-serif tabular-nums text-gold-500">{right}</span>
       )}
     </div>
   )
@@ -75,13 +75,13 @@ export function PageSection({ title, en, hint, right, testId }: {
       className="flex items-baseline gap-2 pb-1 border-b border-gold-700/30"
     >
       <h3 className="shrink-0 font-serif t-body tracking-[0.12em] text-gold-300">{title}</h3>
-      {en && <span className="shrink-0 text-[12px] tracking-[0.18em] text-gold-600">{en}</span>}
+      {en && <span className="shrink-0 t-caption tracking-[0.18em] text-gold-600">{en}</span>}
       {/* hint 同页头 note：手机折行、桌面单行截断（320 实测「按金币排…同分并列」被切） */}
-      {hint && <span className="min-w-0 text-[12px] font-serif leading-snug text-gold-600 sm:truncate"
+      {hint && <span className="min-w-0 t-caption font-serif leading-snug text-gold-600 sm:truncate"
         style={{ textWrap: 'balance' }}>{hint}</span>}
       {right && (
         /* 同页头：右侧计数是表头的一部分，折行就变成另一个字 */
-        <span className="ml-auto shrink-0 whitespace-nowrap text-[12px] font-serif tabular-nums text-gold-500">{right}</span>
+        <span className="ml-auto shrink-0 whitespace-nowrap t-caption font-serif tabular-nums text-gold-500">{right}</span>
       )}
     </div>
   )

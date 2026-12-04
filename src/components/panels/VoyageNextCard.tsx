@@ -32,7 +32,7 @@ export default function VoyageNextCard() {
           <Anchor size={13} aria-hidden="true" />
           航路走完了
         </div>
-        <p className="text-gold-400 text-[12px] font-serif mt-1 leading-relaxed">
+        <p className="text-gold-400 t-caption font-serif mt-1 leading-relaxed">
           {voyageMilestones.length} 段航路都写进了你的日志——从直布罗陀到澳门，这条线上的每个港口都见过你的帆。
         </p>
       </div>
@@ -51,7 +51,7 @@ export default function VoyageNextCard() {
           第 {Math.min(doneCount + 1, voyageMilestones.length)}/{voyageMilestones.length} 段
         </span>
       </div>
-      <p className="text-gold-400 text-[12px] font-serif mt-1 leading-relaxed">
+      <p className="text-gold-400 t-caption font-serif mt-1 leading-relaxed">
         {target.why}
       </p>
       {suggest && (
@@ -73,7 +73,7 @@ export default function VoyageNextCard() {
             <MapPin size={12} aria-hidden="true" className="shrink-0" />
             <span className="truncate">下一站：{suggest.nameCn}</span>
           </span>
-          <span className="ml-auto flex shrink-0 items-center gap-1 text-gold-400 font-serif text-[12px]">
+          <span className="ml-auto flex shrink-0 items-center gap-1 text-gold-400 font-serif t-caption">
             {/* 里程为空 = 航线几何还没就绪（见 useVoyageNext）：宁可空着也不给错的 */}
             {suggest.distanceNm == null
               ? ''

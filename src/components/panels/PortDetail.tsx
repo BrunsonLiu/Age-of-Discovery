@@ -57,7 +57,7 @@ function EffectChip({ icon: Icon, label, value }: { icon: typeof Heart; label: s
     <span
       data-effect-chip={label}
       data-value={value}
-      className={`inline-flex items-center gap-1 rounded-sm border px-1.5 py-[1px] font-serif text-[12px] ${
+      className={`inline-flex items-center gap-1 rounded-sm border px-1.5 py-[1px] font-serif t-caption ${
         up ? 'border-safe-700/60 bg-safe-900/45 text-safe-200' : 'border-danger-800/60 bg-danger-900/35 text-danger-200'
       }`}
     >
@@ -285,7 +285,7 @@ export default function PortDetail() {
           <div className="min-w-0 space-y-2.5">
             <div className="flex items-center gap-2 flex-wrap">
               <span className="text-gold-400 font-serif text-sm">{port.name}</span>
-              <span className="text-[12px] bg-black/30 text-gold-300 px-2 py-0.5 rounded font-serif">
+              <span className="t-caption bg-black/30 text-gold-300 px-2 py-0.5 rounded font-serif">
                 {regionNames[port.region] || port.region}
               </span>
             </div>
@@ -350,7 +350,7 @@ export default function PortDetail() {
                   <Map size={14} aria-hidden="true" />
                   上岸走走
                 </span>
-                <span className="block text-gold-300 font-serif text-[12px] mt-0.5 pl-5">
+                <span className="block text-gold-300 font-serif t-caption mt-0.5 pl-5">
                   收起海图，走进这座城
                 </span>
               </button>
@@ -574,7 +574,7 @@ export default function PortDetail() {
                           style={{ width: `${Math.min(100, Math.max(2, (ship.durability / ship.maxDurability) * 100))}%` }}
                         />
                       </span>
-                      <span className="shrink-0 font-mono text-[12px] tabular-nums text-gold-400">
+                      <span className="shrink-0 font-mono t-caption tabular-nums text-gold-400">
                         {ship.durability}/{ship.maxDurability}
                       </span>
                     </span>
