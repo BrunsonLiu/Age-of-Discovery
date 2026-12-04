@@ -194,6 +194,27 @@ check(layers.plate && layers.services, '中景两块内容板都在')
 }
 check(layers.mapEvents === 'none', '岸上时地图层关掉命中测试，点岸上不会穿透设航点')
 check(layers.serviceButtons === 5, '本港 5 个服务入口齐全')
+
+/*
+ * 码头门牌带与底栏之间必须留出空隙。
+ * 2026-12-04 之前写死 `bottom-[56px]`，而底栏实测 58px：
+ * 带子底边 844、底栏顶边 842 —— 门牌的 1px 金边被梁吃掉一半；
+ * 1024×768（底栏折成两行 = 98px）时整条带子陷进梁里 42px。
+ * 现在两者共用 `--bar-h`（BottomBar 用 ResizeObserver 写的实测高度）。
+ */
+const bandGap = await page.evaluate(() => {
+  const card = document.querySelector('[data-testid="harbor-services"] button')
+  const bar = document.querySelector('.wood-beam--foot')
+  if (!card || !bar) return null
+  return {
+    gap: Math.round(bar.getBoundingClientRect().top - card.getBoundingClientRect().bottom),
+    barH: Math.round(bar.getBoundingClientRect().height),
+    varBarH: getComputedStyle(document.documentElement).getPropertyValue('--bar-h').trim(),
+  }
+})
+check(!!bandGap && bandGap.gap >= 6 && bandGap.gap <= 14,
+  `码头门牌带与底栏留 8px 空隙、不压在梁上（实测 ${bandGap?.gap}px，底栏 ${bandGap?.barH}px / --bar-h ${bandGap?.varBarH}）`)
+
 await page.screenshot({ path: `${SHOTS}/harbor-e2e-desktop.png` })
 
 // ---- 3. 真实鼠标点服务按钮：能点开面板，且岸上视图仍在（第三层） ----

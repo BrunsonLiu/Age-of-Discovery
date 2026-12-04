@@ -16055,7 +16055,15 @@ console.log('== 岸上的"活"：走动的影子与海鸥的布局 ==')
     const filters = (hv.match(/SERVICES\.filter\(/g) || []).length
     assert(filters === 1, `服务过滤只有一处（实际 ${filters} 处）`)
     assert(/const serviceEntries = SERVICES\.filter\(/.test(hv), '过滤结果叫 serviceEntries（两处布局共用）')
-    assert(/bottom-\[56px\] z-20/.test(hv), '门牌带贴在底栏之上（56px）')
+    /*
+     * 2026-12-04：原来断言 `bottom-[56px]`，而底栏实测 58px —— 带子底边 844、
+     * 底栏顶边 842，门牌的 1px 金边被梁吃掉一半；1024×768（底栏折两行 98px）
+     * 时整条带子陷进梁里 42px。现在两者共用 `--bar-h`（BottomBar 用 ResizeObserver 写的）。
+     * 判据改成"高度必须来自 --bar-h"，几何数值交给 e2e 量（harbor-view 的第 8 条）。
+     */
+    assert(/bottom: 'calc\(var\(--bar-h, 58px\) \+ 8px\)'/.test(hv),
+      '门牌带的高度跟着底栏实测高度走（--bar-h + 8px，不再写死 56px）')
+    assert(!/bottom-\[56px\]/.test(hv), '不再写死 56px（那会与折成两行的底栏重叠）')
     assert(/pointer-events-none[\s\S]{0,120}data-testid="harbor-services"/.test(hv),
       '带子容器不吃指针（只有按钮可点）')
     assert(/gridTemplateColumns: `repeat\(\$\{Math\.max\(serviceEntries\.length, 1\)\}/.test(hv),

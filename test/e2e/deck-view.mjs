@@ -156,6 +156,27 @@ check(sceneReady, '船上视角的 three 场景已建好（__deckScene 存在）
 check(await page.evaluate(() => !!document.querySelector('[data-testid=deck-view]')), 'deck-view 容器已挂载')
 check(await page.evaluate(() => document.querySelectorAll('canvas').length >= 1), '画布已插入')
 
+/*
+ * 停泊时左边那枚 HUD 不许写「左舷 0.0 海里」。
+ * 停泊状态的 `relBearingDeg` 是被强制成 −78° 的（为了让港口出现在左舷），
+ * `distNm` 是 0 —— 一个合成方位 + 一个精确到小数却是 0 的距离，信息量为零，
+ * 玩家读作"HUD 卡住了"。现在停泊直接说「<港名> · 已在港内」。
+ */
+{
+  let hudText = ''
+  for (let i = 0; i < 20 && !hudText; i++) {
+    hudText = await page.evaluate(() => document.querySelector('[data-testid=deck-coast-hud]')?.textContent?.trim() ?? '')
+    if (!hudText) await sleep(150)
+  }
+  const docked = await page.evaluate(() => window.__gameStore.getState().fleet.isSailing === false)
+  if (docked) {
+    check(/已在港内/.test(hudText) && !/0\.0 海里/.test(hudText),
+      `停泊时 HUD 说在港内，不报「左舷 0.0 海里」（「${hudText}」）`)
+  } else {
+    console.log('  - 开局即在航行，跳过停泊态 HUD 判据')
+  }
+}
+
 // ---- ② 上甲板：相机要落到人眼高度、并落在甲板范围内 ----
 await page.evaluate(() => document.querySelector('[data-testid=deck-walk-toggle]')?.click())
 await sleep(1500)

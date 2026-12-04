@@ -230,12 +230,20 @@ function DeckSpotPanel({
             */}
           <div className="mt-1 text-sm">
             {sighting ? (
-              <>
-                最近的陆地在<span className="text-gold-300"> {bearingWord(sighting.relBearingDeg)}</span>
-                <span className="ml-1 text-parchment-200/70">
-                  {sighting.distNm.toFixed(1)} 海里 · {sighting.port.nameCn}
-                </span>
-              </>
+              sighting.distNm < 0.5 ? (
+                /* 停泊时"在左舷 0.0 海里"同样没有信息量（方位是合成的、距离是 0） */
+                <>
+                  最近的陆地就是脚下这座港 ——
+                  <span className="text-gold-300"> {sighting.port.nameCn}</span>
+                </>
+              ) : (
+                <>
+                  最近的陆地在<span className="text-gold-300"> {bearingWord(sighting.relBearingDeg)}</span>
+                  <span className="ml-1 text-parchment-200/70">
+                    {sighting.distNm.toFixed(1)} 海里 · {sighting.port.nameCn}
+                  </span>
+                </>
+              )
             ) : (
               <span className="text-parchment-200/70">四下皆是海 —— 视野里没有一片陆地</span>
             )}
@@ -2141,10 +2149,19 @@ export default function DeckView() {
         if (hudRef.current) {
           if (inCabinRef.current) {
             hudRef.current.textContent = '船长室 · 海图桌'
+          } else if (!st.fleet.isSailing && sighting) {
+            /*
+             * 【停泊时这块读作"塞维利亚 · 左舷 0.0 海里"】停泊状态下
+             * `relBearingDeg` 是被强制成 −78° 的（为了让港口出现在左舷，见上面那段），
+             * `distNm` 是 0 —— 一个合成方位 + 一个精确到小数却是 0 的距离，
+             * 玩家读到的信息量是零，还会以为 HUD 卡住了。
+             * 停泊就说停泊，方位与距离留给真在航行的时候。
+             */
+            hudRef.current.textContent = `${sighting.port.nameCn} · 已在港内`
           } else {
-          hudRef.current.textContent = sighting
-            ? `${sighting.port.nameCn} · ${bearingWord(sighting.relBearingDeg)} ${sighting.distNm.toFixed(1)} 海里`
-            : '远洋 · 视野内无陆地'
+            hudRef.current.textContent = sighting
+              ? `${sighting.port.nameCn} · ${bearingWord(sighting.relBearingDeg)} ${sighting.distNm.toFixed(1)} 海里`
+              : '远洋 · 视野内无陆地'
           }
         }
       }

@@ -977,7 +977,16 @@ export default function HarborView() {
       */}
       {!isMobile && (
         <div
-          className="absolute inset-x-0 bottom-[56px] z-20 px-4 md:px-10 pointer-events-none"
+          /*
+           * 【这条带子原来压在底栏上 2px】写死 56px，而底栏实测 58px：
+           * 带子底边 844、底栏顶边 842 —— 门牌的 1px 金边有一半被梁吃掉，
+           * 五块并排时读作"卡片没放稳"。中号窗口更糟：底栏折成两行是 98px，
+           * 带子会整个陷进去 42px。
+           * 底栏早就有 `--bar-h`（BottomBar 用 ResizeObserver 写的实测高度），
+           * 这里改成同一套：梁是 58 就抬 66、是 98 就抬 106。
+           */
+          className="absolute inset-x-0 z-20 px-4 md:px-10 pointer-events-none"
+          style={{ bottom: 'calc(var(--bar-h, 58px) + 8px)' }}
           data-testid="harbor-services"
         >
           {/*
