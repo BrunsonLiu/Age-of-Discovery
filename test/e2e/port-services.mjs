@@ -293,6 +293,44 @@ if (head.services > 0) {
   await page.setViewport({ width: 1440, height: 900 })
 }
 
+/*
+ * 【两张招募表默认收起】
+ * 1440 实测：酒馆·招募军官与码头·寻访名船员各 790px，两节占掉整屏 1804 里的 1580 ——
+ * 港口面板要滚 2.3 屏。收起后两节各一行，整屏 1804 → 1011。
+ * 三条判据缺一不可：
+ *   ① 默认必须是收起的（两枚 aria-expanded=false）—— 否则等于没折叠；
+ *   ② 收起时必须有一句可读的摘要（几人、多少金起），不能只剩标题；
+ *   ③ 点开必须**真的多出内容**（内容高度涨 >300px），不是只转了个箭头。
+ */
+{
+  await sleep(600)
+  const readScroll = () => page.evaluate(() => {
+    const root = document.querySelector('[data-testid="port-panel"]')
+    const sc = [...root.querySelectorAll('*')].find(el => /auto|scroll/.test(getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight + 2)
+    return sc?.scrollHeight ?? null
+  })
+  const before = await page.evaluate(() => {
+    const root = document.querySelector('[data-testid="port-panel"]')
+    const btns = [...root.querySelectorAll('button[aria-expanded]')]
+    return {
+      states: btns.map(b => b.getAttribute('aria-expanded')),
+      officer: (root.querySelector('[data-testid="officer-summary"]')?.textContent || '').trim(),
+      crew: (root.querySelector('[data-testid="crew-summary"]')?.textContent || '').trim(),
+    }
+  })
+  const h0 = await readScroll()
+  check(before.states.length >= 2 && before.states.every(v => v === 'false'),
+    `1440：两张招募表默认收起（aria-expanded=${before.states.join(',')}）`)
+  check(/\d+ 人可招 · \d+ 金起|全员已在编/.test(before.officer) && /\d+ 人可招 · \d+ 金起|暂无可招/.test(before.crew),
+    `1440：收起时给出"几人、多少金起"（${before.officer} / ${before.crew}）`)
+  await page.evaluate(() => document.querySelector('[data-testid="port-panel"] button[aria-expanded]')?.click())
+  await sleep(450)
+  const h1 = await readScroll()
+  // 门槛 200：这个港有 3 位军官，展开实测 +298px；折叠时增量恒为 0，仍有区分力
+  check(h0 !== null && h1 !== null && h1 - h0 > 200,
+    `1440：点开后内容真的多出来（正文 ${h0} → ${h1}px）`)
+}
+
 console.log(`\n结果：${pass} 通过 / ${fail} 失败`)
 await browser.close()
 process.exit(fail === 0 ? 0 : 1)

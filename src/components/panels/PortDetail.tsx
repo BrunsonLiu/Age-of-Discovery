@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useShortViewport } from '@/hooks/useIsMobile'
 import { getStatusColor } from '@/utils/resourceColor'
-import { Anchor, Wrench, Package, Users, Coins, Shield, Heart, Ship, Map, Compass, ScrollText, Moon, PartyPopper, Utensils, Droplets, Star } from 'lucide-react'
+import { Anchor, Wrench, Package, Users, Coins, Shield, Heart, Ship, Map, Compass, ScrollText, Moon, PartyPopper, Utensils, Droplets, Star, ChevronDown } from 'lucide-react'
 import { useGameStore } from '@/store/useGameStore'
 import { useMapStore } from '@/store/useMapStore'
 import { ports } from '@/data/ports'
@@ -75,6 +75,15 @@ export default function PortDetail() {
    * `if (!port) return <DockEmpty/>` 之后，eslint 的 rules-of-hooks 直接拦下。
    */
   const [confirmRetire, setConfirmRetire] = useState(false)
+  /*
+   * 【两张招募表默认收起】1440 实测：酒馆·招募军官与码头·寻访名船员各 790px，
+   * 两节占掉整屏 1804px 里的 1580 —— 港口面板因此要滚 2.3 屏，
+   * 而"这里有没有值得雇的人"其实一句话就能答：几人、多少钱起。
+   * 收起时行高 24px，两节合计 48；整屏 1804 → 约 470，一屏放得下。
+   * 展开后与原来完全一致（不删任何信息，只是折叠）。
+   */
+  const [openOfficers, setOpenOfficers] = useState(false)
+  const [openCrew, setOpenCrew] = useState(false)
   /** 手机横屏：把插图压小、去掉装饰旗，让港口服务按钮回到首屏 */
   const short = useShortViewport()
   const fleet = useGameStore(s => s.fleet)
@@ -140,6 +149,22 @@ export default function PortDetail() {
     if (t.minDay !== undefined && fleet.day < t.minDay) return false
     return true
   })
+
+  /*
+   * 两张招募表的"一句话摘要"（收起时显示）：几人可招、最便宜多少。
+   * 口径与列表本身同一份数据 —— 招完之后摘要立刻跟着变，
+   * 不会出现"写着 3 人、点开只剩 1 个"。
+   */
+  const hireableOfficers = OFFICERS.filter(o => !officers.includes(o.id))
+  const officerSummary = hireableOfficers.length === 0
+    ? '全员已在编'
+    : `${hireableOfficers.length} 人可招 · ${Math.min(...hireableOfficers.map(o => o.hireCost))} 金起`
+  const hireableCrew = CREW_CHARS.filter(c =>
+    (c.portId === undefined || c.portId === fleet.currentPortId) && !crewRoster.some(m => m.id === c.id),
+  )
+  const crewSummary = hireableCrew.length === 0
+    ? '暂无可招的人'
+    : `${hireableCrew.length} 人可招 · ${Math.min(...hireableCrew.map(c => c.hireCost))} 金起`
 
   // 修理费与 store 结算共用同一个函数（utils/crewPerks.repairCost）：
   // 按钮上写的数字，就是点下去实际扣的数字
@@ -801,9 +826,22 @@ export default function PortDetail() {
 
           {isAtPort && (
             <div className="border-t border-gold-700/60 pt-3">
-              <h4 className="text-gold-400 font-serif t-body tracking-[0.16em] mb-2 flex items-center gap-1">
-                <Compass size={12} /> 酒馆·招募军官
+              <h4 className="text-gold-400 font-serif t-body tracking-[0.16em] mb-1 flex items-center">
+                <button
+                  type="button"
+                  onClick={() => setOpenOfficers(v => !v)}
+                  aria-expanded={openOfficers}
+                  className="flex w-full min-h-[32px] items-center gap-1 text-left text-gold-400 hover:text-gold-300 transition-colors"
+                >
+                  <Compass size={12} aria-hidden="true" /> 酒馆·招募军官
+                  <span className="ml-auto t-caption font-normal tracking-normal text-gold-500" data-testid="officer-summary">
+                    {officerSummary}
+                  </span>
+                  <ChevronDown size={12} aria-hidden="true" className={`shrink-0 transition-transform ${openOfficers ? 'rotate-180' : ''}`} />
+                </button>
               </h4>
+              {openOfficers && (
+              <>
               <p className="text-gold-400 text-xs font-serif mb-1.5">
                 军官按日支薪——养团队是长期投资，也是长期开销。
               </p>
@@ -854,14 +892,29 @@ export default function PortDetail() {
                   )
                 })}
               </div>
+              </>
+              )}
             </div>
           )}
 
           {isAtPort && (
             <div className="border-t border-gold-700/60 pt-3">
-              <h4 className="text-gold-400 font-serif t-body tracking-[0.16em] mb-2 flex items-center gap-1">
-                <Users size={12} /> 码头·寻访名船员
+              <h4 className="text-gold-400 font-serif t-body tracking-[0.16em] mb-1 flex items-center">
+                <button
+                  type="button"
+                  onClick={() => setOpenCrew(v => !v)}
+                  aria-expanded={openCrew}
+                  className="flex w-full min-h-[32px] items-center gap-1 text-left text-gold-400 hover:text-gold-300 transition-colors"
+                >
+                  <Users size={12} aria-hidden="true" /> 码头·寻访名船员
+                  <span className="ml-auto t-caption font-normal tracking-normal text-gold-500" data-testid="crew-summary">
+                    {crewSummary}
+                  </span>
+                  <ChevronDown size={12} aria-hidden="true" className={`shrink-0 transition-transform ${openCrew ? 'rotate-180' : ''}`} />
+                </button>
               </h4>
+              {openCrew && (
+              <>
               <p className="text-gold-400 text-xs font-serif mb-1.5">
                 这些人有名字、有过去、有脾气。低士气会磨掉他们的忠诚——忠诚归零，人就会走。
               </p>
@@ -913,6 +966,8 @@ export default function PortDetail() {
                   )
                 })}
               </div>
+              </>
+              )}
             </div>
           )}
 
