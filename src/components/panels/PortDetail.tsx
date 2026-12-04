@@ -601,6 +601,44 @@ export default function PortDetail() {
             </div>
           )}
 
+          {isAtPort && portTasks.length > 0 && (
+            <div className="border-t border-gold-700/60 pt-3 min-[1280px]:col-span-2">
+              <h4 className="text-gold-400 font-serif t-body tracking-[0.16em] mb-2 flex items-center gap-1">
+                <ScrollText size={12} /> 可接任务
+              </h4>
+              {/*
+                【任务排三列，别铺满一整行】这一块现在跨两栏 —— 一条「标题…接受」铺在
+                1072px 上，中间空 700px，正是"名称在左、按钮在右、中间什么都没有"那种排法。
+                三条任务并排之后每张 ~340px，标题/奖励/目的地在同一张卡里，
+                「接受」就在奖励旁边，眼睛不用横跨整屏去找。
+              */}
+              <div className="min-[1280px]:grid min-[1280px]:grid-cols-3 min-[1280px]:gap-2">
+              {portTasks.slice(0, 3).map(task => (
+                <div key={task.id} className="inlay--flat rounded p-1.5 mb-1 min-[1280px]:mb-0">
+                  <div className="flex items-center justify-between">
+                    <span className="text-gold-200 t-body font-serif">{task.title}</span>
+                    <button
+                      type="button"
+                      onClick={() => acceptTask(task.id)}
+                      className="inline-flex min-h-[32px] shrink-0 items-center rounded px-2 text-gold-400 hover:bg-gold-700/20 hover:text-gold-300 t-body font-serif transition-colors"
+                    >
+                      接受
+                    </button>
+                  </div>
+                  <div className="flex items-center justify-between text-gold-500 t-body mt-0.5">
+                    <span>奖励: {taskGold(task.reward.gold, hasMerchant, escortRewardMul(task.type, factionRep.crown ?? 0))} 金{task.reward.fame ? ` +${task.reward.fame}声望` : ''}</span>
+                    {task.targetPortId && (
+                      <span className="flex items-center gap-0.5">
+                        <Map size={9} /> {ports.find(p => p.id === task.targetPortId)?.nameCn}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              ))}
+              </div>
+            </div>
+          )}
+
           {isAtPort && port.services.includes('supply') && (
             <div data-service-anchor="supply" className="border-t border-gold-700/60 pt-3">
               <h4 className="text-gold-400 font-serif t-body tracking-[0.16em] mb-2 flex items-center gap-1">
@@ -878,35 +916,6 @@ export default function PortDetail() {
             </div>
           )}
 
-          {isAtPort && portTasks.length > 0 && (
-            <div className="border-t border-gold-700/60 pt-3">
-              <h4 className="text-gold-400 font-serif t-body tracking-[0.16em] mb-2 flex items-center gap-1">
-                <ScrollText size={12} /> 可接任务
-              </h4>
-              {portTasks.slice(0, 3).map(task => (
-                <div key={task.id} className="inlay--flat rounded p-1.5 mb-1">
-                  <div className="flex items-center justify-between">
-                    <span className="text-gold-200 t-body font-serif">{task.title}</span>
-                    <button
-                      type="button"
-                      onClick={() => acceptTask(task.id)}
-                      className="inline-flex min-h-[32px] shrink-0 items-center rounded px-2 text-gold-400 hover:bg-gold-700/20 hover:text-gold-300 t-body font-serif transition-colors"
-                    >
-                      接受
-                    </button>
-                  </div>
-                  <div className="flex items-center justify-between text-gold-500 t-body mt-0.5">
-                    <span>奖励: {taskGold(task.reward.gold, hasMerchant, escortRewardMul(task.type, factionRep.crown ?? 0))} 金{task.reward.fame ? ` +${task.reward.fame}声望` : ''}</span>
-                    {task.targetPortId && (
-                      <span className="flex items-center gap-0.5">
-                        <Map size={9} /> {ports.find(p => p.id === task.targetPortId)?.nameCn}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
         </div>
       </FullScreenPanel>
   )

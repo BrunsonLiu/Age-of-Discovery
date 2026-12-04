@@ -265,12 +265,30 @@ if (head.services > 0) {
     await page.setViewport({ width: w, height: 900 })
     await sleep(700)
     const info = await page.evaluate(() => {
-      const hs = [...document.querySelectorAll('[data-testid="port-panel"] h4')]
+      const root = document.querySelector('[data-testid="port-panel"]')
+      const hs = [...root.querySelectorAll('h4')]
       const xs = [...new Set(hs.map(h => Math.round(h.getBoundingClientRect().left)))].sort((a, b) => a - b)
-      return { n: hs.length, cols: xs.length, xs }
+      /*
+       * 【可接任务必须在首屏】这块原来排在最后（散步在招募军官/名船员两张长表之后），
+       * 1440 实测距正文顶 1745px、可视只有 795 —— 玩家要滚 2.2 屏才看得见这一屏
+       * 唯一"有事可做"的地方。现在提到港口服务之后并跨两栏：540px，首屏可见。
+       * 判据量的是"标题在内容坐标里的位置"，不是"屏幕上看得见"（滚动位置会骗人）。
+       */
+      const sc = [...root.querySelectorAll('*')].find(el => /auto|scroll/.test(getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight + 2)
+      const task = hs.find(h => /可接任务/.test(h.textContent || ''))
+      let taskOffset = null
+      if (task && sc) {
+        taskOffset = Math.round(task.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop)
+      }
+      return { n: hs.length, cols: xs.length, xs, taskOffset, clientH: sc?.clientHeight ?? null }
     })
     check(info.n > 4 && info.cols === want,
       `${w}：港口小节排 ${want} 栏（实测 ${info.cols} 栏 / ${info.n} 节，列 x=${info.xs.join(',')}）`)
+    if (w === 1440) {
+      if (info.taskOffset === null) console.log('  · 该港没有可接任务，跳过「首屏」判据')
+      else check(info.taskOffset < info.clientH - 40,
+        `1440：可接任务在首屏内（距正文顶 ${info.taskOffset}px / 可视 ${info.clientH}px）`)
+    }
   }
   await page.setViewport({ width: 1440, height: 900 })
 }
