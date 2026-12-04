@@ -592,7 +592,7 @@ export default function FleetPanel() {
             </div>
           )}
           {/* 派系态度：世界上有人记得你做过什么 */}
-          <div className="border-t border-gold-700/60 pt-3 space-y-1">
+          <div className="border-t border-gold-700/60 pt-3 space-y-2">
             <div className="flex items-center justify-between">
               <h4 className="text-gold-400 font-serif text-[13px] tracking-[0.16em] flex items-center gap-1">
                 <Globe size={11} aria-hidden="true" />四方态度
@@ -618,7 +618,7 @@ export default function FleetPanel() {
               const next = nextPerks(f, rep)
               const owned = ownedPerks(f, rep)
               return (
-                <div key={f.id} className="text-[13px] font-serif pt-1 first:pt-0">
+                <div key={f.id} className="text-[13px] font-serif pt-2 first:pt-0">
                   <div className="flex items-center justify-between">
                     <span className="text-gold-400 flex items-center gap-1.5">
                       <Badge kind="faction" id={f.id} fallback={f.icon} size={15} />
@@ -639,7 +639,7 @@ export default function FleetPanel() {
                     </div>
                   )}
                   {next && (
-                    <div className="text-gold-600 text-xs leading-snug pl-[21px] mt-0.5" data-testid={`faction-next-${f.id}`}>
+                    <div className="text-ink-muted text-xs leading-snug pl-[21px] mt-0.5" data-testid={`faction-next-${f.id}`}>
                       再 +{Math.ceil(next.at - rep)} 点 → {next.perks.map(pk => pk.text).join('；')}
                     </div>
                   )}

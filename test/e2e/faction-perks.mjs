@@ -86,6 +86,32 @@ for (const f of IDS) {
   check(!!zero[f]?.next, `${f} 显示下一档（${zero[f]?.next ?? '没有'}）`)
   check(!zero[f]?.owned, `${f} 声望 0 时没有"已生效"标记`)
 }
+
+/*
+ * 四派不能贴成一段。2026-12-04 实测：原来是 `space-y-1` + `pt-1` = 8px，
+ * 每派"名字 + ✓已生效 + 再 +N 点"三行，四派一共 11 行 12px 小字挤在 150px 里，
+ * 1440 截图读成一堵墙 —— 分不清哪行属于哪一派。
+ * 现在 `space-y-2` + `pt-2`（席间 16px），且「下一档条件」改用淡墨，
+ * 让派系名（金）与条件（灰）分层。
+ */
+const sep = await page.evaluate(() => {
+  const ids = ['crown', 'guild', 'scholars', 'brethren']
+  const boxes = ids.map(id => document.querySelector(`[data-testid="faction-next-${id}"]`)?.parentElement?.getBoundingClientRect() ?? null)
+  const gaps = boxes.slice(1).map((b, i) => (b && boxes[i] ? Math.round(b.top - boxes[i].bottom) : null))
+  const next = document.querySelector('[data-testid="faction-next-crown"]')
+  const name = next?.parentElement?.querySelector('span')
+  return {
+    gaps,
+    nextColor: next ? getComputedStyle(next).color : null,
+    nameColor: name ? getComputedStyle(name).color : null,
+  }
+})
+check(sep.gaps.length === 3 && sep.gaps.every(g => g !== null && g >= 8),
+  `四派之间留出间距、不贴成一段（${sep.gaps.join(' / ')}px ≥ 8）`)
+check(sep.nextColor === 'rgba(244, 228, 193, 0.6)',
+  `「再 +N 点」用淡墨、不与派系名争亮度（${sep.nextColor}）`)
+check(sep.nameColor !== sep.nextColor,
+  `派系名与条件的颜色不同（名 ${sep.nameColor} / 条件 ${sep.nextColor}）`)
 // 阈值从数据里算（写死就会像上一轮那样过期：王室加了 30 档之后，"
 // "声望 0 时下一档就是 30，不再是 90）
 const perkData = await page.evaluate(async () => {
