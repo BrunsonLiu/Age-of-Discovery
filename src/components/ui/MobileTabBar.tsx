@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import type { ViewMode } from '@/store/useMapStore'
 import type { ReactNode } from 'react'
 import { Anchor, Compass, HelpCircle } from 'lucide-react'
@@ -115,9 +116,29 @@ export default function MobileTabBar({
    * 两行 84px 占掉 390px 里的 21%，一行只要 44px。
    */
   const singleRow = useWideViewport()
+  /*
+   * 【把实测高度写成 CSS 变量】底栏早有 `--bar-h`（BottomBar 用 ResizeObserver 写的），
+   * 但"底栏 + 标签栏"这一整块没有名字 —— 岸上的滚动区只能写死 `bottom-[249px]`。
+   * 249 是"木梁 138 + 标签栏 111"时代的读数，实测现在整块只有 211（119 + 91），
+   * 于是滚动区底部空了 38px，而最后一个入口「航海日志」正好被切掉半张卡。
+   * 有了 `--tab-h`，需要"整块底栏"的地方就能算，不用再记一个会过期的常数。
+   */
+  const rootRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const el = rootRef.current
+    if (!el) return
+    const write = () => {
+      document.documentElement.style.setProperty('--tab-h', `${Math.round(el.getBoundingClientRect().height)}px`)
+    }
+    write()
+    const ro = new ResizeObserver(write)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
 
   return (
     <div
+      ref={rootRef}
       data-testid="mobile-tab-bar"
       data-rows={singleRow ? '1' : '2'}
       className="bg-ocean-900/95 backdrop-blur-sm border-t border-gold-700/30 px-1 pt-1"

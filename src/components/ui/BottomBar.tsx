@@ -45,6 +45,11 @@ function ShipVital({ icon, pct, color, title }: {
 
 export default function BottomBar({ compact = false }: { compact?: boolean }) {
   /*
+   * 【手机两档也要写 --bar-h】原来 `barRef` 只挂在桌面那一条上，
+   * 手机上 `--bar-h` 一直是空的（靠各处 `var(--bar-h, 58px)` 的兜底值 58 撑场面），
+   * 而手机这条实测 119（竖屏）/ 53（横屏）—— 岸上滚动区、贴底浮卡都在用一个
+   * 比真实值小的数。三个分支现在都挂同一个 ref：谁在渲染谁写。
+  /*
    * 【底栏会折成两行，上面那些浮卡还按 52px 算】
    * 这条梁是 `flex-wrap`（<1360 允许换行）。实测 1024/1100 宽下它高 **98px**，
    * 而掮客卡与航行控件都写死 `bottom-16`（64px）—— 卡片的「买进并起航」
@@ -306,6 +311,7 @@ export default function BottomBar({ compact = false }: { compact?: boolean }) {
   if (compact && landscape) {
     return (
       <div
+        ref={barRef}
         data-testid="mobile-bottom-bar"
         data-layout="landscape"
         data-tut="bottombar"
@@ -390,6 +396,7 @@ export default function BottomBar({ compact = false }: { compact?: boolean }) {
   if (compact) {
     return (
       <div
+        ref={barRef}
         data-testid="mobile-bottom-bar"
         data-layout="portrait"
         data-tut="bottombar"

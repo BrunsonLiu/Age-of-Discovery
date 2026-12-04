@@ -542,7 +542,47 @@ await until(() => window.__gameStore.getState().activePanel === null)
   check(tall.mask, '320 岸上滚动区边缘有渐隐（「补给·修理·招募」不再被硬切成半截字）')
   check(tall.scrollable, '320 岸上确实需要滚动（渐隐不是给一屏装得下的内容加一层雾）')
   await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true })
-  await new Promise(r => setTimeout(r, 300))
+  await new Promise(r => setTimeout(r, 500))
+  /*
+   * ---- 9c. 390：滚动区必须**贴住**底栏上沿，且最后一个入口完整可见 ----
+   * 原来写死 `bottom-[249px]`（"木梁 138 + 标签栏 111"时代的读数），实测整块只有 211，
+   * 于是滚动区底部空出 38px：屏幕上一块死区，而最后一个入口「航海日志」被切掉半张卡
+   * （实测卡片 564~626、滚动区止于 595）。
+   * 上面 320 那条只判"不重叠"，38px 的缝它照样绿 —— 这里补的是另一侧：
+   * **缝不能大**，而且最后一张卡要整个在可视区内。
+   */
+  const tall390 = await page.evaluate(() => {
+    const bar = document.querySelector('[data-testid="mobile-bottom-bar"]')
+    const nav = document.querySelector('[data-testid="mobile-tab-bar"]')
+    const chromeTop = Math.min(...[bar, nav].filter(Boolean).map(e => Math.round(e.getBoundingClientRect().top)))
+    const sc = document.querySelector('[data-testid="harbor-scroll"]')
+    const r = sc?.getBoundingClientRect()
+    // 只看"城里那五个入口"：见闻板下面还有别的小按钮，取"最后一个 button"会拿到它们
+    const btns = [...document.querySelectorAll('[data-testid="harbor-scroll"] button')]
+      .filter(b => /^(商行|港务|造船厂|酒馆|航海日志)/.test((b.textContent || '').trim()))
+    const last = btns[btns.length - 1]
+    const lr = last?.getBoundingClientRect()
+    return {
+      chromeTop,
+      scrollBottom: r ? Math.round(r.bottom) : null,
+      gap: r ? Math.round(chromeTop - r.bottom) : null,
+      lastText: (last?.textContent || '').trim().slice(0, 6),
+      lastBottom: lr ? Math.round(lr.bottom) : null,
+    }
+  })
+  check(tall390.gap != null && tall390.gap <= 4,
+    `390 岸上滚动区贴住底栏上沿（空隙 ${tall390.gap}px）`)
+  /*
+   * 不用"最后一个入口是否可见"当判据：这个港的见闻板长度不同，入口可能本来就在
+   * 折叠线以下（那是正常滚动）。真正要守的是"这一屏的底边算对了没有"——
+   * 上面那条空隙 + 这两个变量。变量是 offset 的来源，谁被删了都要立刻知道。
+   */
+  const vars = await page.evaluate(() => ({
+    bar: getComputedStyle(document.documentElement).getPropertyValue('--bar-h').trim(),
+    tab: getComputedStyle(document.documentElement).getPropertyValue('--tab-h').trim(),
+  }))
+  check(/^\d+px$/.test(vars.bar) && /^\d+px$/.test(vars.tab),
+    `390 底栏与标签栏都写了实测高度（--bar-h=${vars.bar}、--tab-h=${vars.tab}）`)
 }
 
 check(errors.length === 0, `无页面错误${errors.length ? `（${errors.slice(0, 2).join(' | ')}）` : ''}`)

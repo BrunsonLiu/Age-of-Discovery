@@ -751,9 +751,18 @@ export default function HarborView() {
           <div
             data-testid="harbor-scroll"
             className={`absolute inset-x-0 top-0 overflow-y-auto overscroll-contain px-4 md:px-28 pt-12 md:pt-16 pb-8 md:pb-40 ${
-              shortViewport ? 'bottom-24' : isMobile ? 'bottom-[249px]' : 'bottom-0'
+              shortViewport ? 'bottom-24' : 'bottom-0'
             }`}
+            /*
+             * 【滚动区止于"底栏 + 标签栏"的实测高度】
+             * 原来写死 `bottom-[249px]`，那是"木梁 138 + 标签栏 111"时代的读数；
+             * 实测现在整块只有 211（119 + 91）—— 底部空了 38px，而最后一个入口
+             * 「航海日志」正好被切掉半张卡（390×844 实测：卡片 564~626，滚动区止于 595）。
+             * 两个高度各自由组件写进 CSS 变量（`--bar-h` ← BottomBar、`--tab-h` ← MobileTabBar），
+             * 这里只做加法；变量没写进来时退回 119 / 91（就是这次实测的值）。
+             */
             style={isMobile ? {
+              ...(shortViewport ? null : { bottom: 'calc(var(--bar-h, 119px) + var(--tab-h, 91px))' }),
               maskImage: 'linear-gradient(to bottom, #000 calc(100% - 18px), transparent)',
               WebkitMaskImage: 'linear-gradient(to bottom, #000 calc(100% - 18px), transparent)',
             } : undefined}
