@@ -58,7 +58,7 @@ function ScaleBarInner() {
        * 与其把它抬到 634 以上（会和右下角的方向盘抢位置），不如明确只在桌面显示：
        * 手机上的距离由"下一站 271 海里 / 约 3 天"和航程圈给，本来就够。
        */
-      className="hidden md:block absolute bottom-[88px] right-3 z-[900] pointer-events-none select-none
+      className="hidden md:block absolute map-scale-rack right-3 z-[900] pointer-events-none select-none
                  rounded-sm px-2.5 py-1.5 font-serif"
       style={{
         backgroundColor: 'rgba(12, 9, 5, 0.62)',

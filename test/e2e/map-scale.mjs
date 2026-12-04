@@ -110,6 +110,39 @@ const b3 = await readBar()
 check(!!b3 && b2 && b3.nm !== null && b2.nm !== null && b3.nm > b2.nm,
   `缩小后档位变大（${b2?.nm} → ${b3?.nm} 海里）`)
 
+/*
+ * ---- 落点：桌面不能被折行的底栏压住；手机不画 ----
+ * 1024×768 实测（改前）：比例尺 644~680，而底栏从 **670** 起 —— 底边 10px 压在木纹上。
+ * 88px 是按 58px 的底栏算的，可这条梁在 1024~1359 会折成两行（实测 98px）。
+ * 现在走 `calc(var(--bar-h) + 30px)`：1440 仍是 88，1024 自动变 128。
+ */
+{
+  await page.setViewport({ width: 1024, height: 768 })
+  await sleep(700)
+  const narrow = await page.evaluate(() => {
+    const el = document.querySelector('[data-testid=map-scale]')
+    const bar = document.querySelector('[data-tut="bottombar"]') || document.querySelector('[data-testid="mobile-bottom-bar"]')
+    const b = el?.getBoundingClientRect()
+    const br = bar?.getBoundingClientRect()
+    return {
+      barH: br ? Math.round(br.height) : null,
+      bottom: b ? Math.round(b.bottom) : null,
+      barTop: br ? Math.round(br.top) : null,
+    }
+  })
+  check(narrow.bottom !== null && narrow.barTop !== null && narrow.bottom <= narrow.barTop,
+    `1024：比例尺在底栏之上（底 ${narrow.bottom} ≤ 栏顶 ${narrow.barTop}，栏高 ${narrow.barH}）`)
+
+  await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true })
+  await sleep(700)
+  const phone = await page.evaluate(() => {
+    const el = document.querySelector('[data-testid=map-scale]')
+    if (!el) return { shown: false }
+    return { shown: getComputedStyle(el).display !== 'none' && el.getBoundingClientRect().width > 0 }
+  })
+  check(!phone.shown, '390：比例尺不画（它一直被底栏 + 标签栏整块盖住）')
+}
+
 check(errors.length === 0, `无运行时错误（${errors.length} 条：${errors.slice(0, 2).join(' | ')}）`)
 console.log(`\n结论：${pass} 通过 / ${fail} 失败`)
 await browser.close()
