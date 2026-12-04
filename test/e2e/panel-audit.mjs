@@ -173,6 +173,32 @@ for (const vp of VIEWPORTS) {
     })
     check(sail.total === 0 || sail.inView >= 1,
       `舰队：至少一条可点的推荐航线在首屏内（${sail.inView}/${sail.total}）`)
+    /*
+     * 舰队是唯一一块 1280+ 走两栏的面板（左=我的船，右=船只与去处）。
+     * 两条判据都要有区分力：
+     *  · 宽屏两栏必须真的并排 —— 只写 grid 类名、容器被 max-w 卡住或
+     *    `display:contents` 没被断点覆盖，都会让它悄悄退回单栏（那就是改了个寂寞）；
+     *  · 窄屏两个栏容器必须是 `display:contents`（量出来 0×0），
+     *    否则它们会变成两块占位空盒，把纵向间距撑开一倍。
+     * 另外宽屏必须**一屏放得下**：这一屏拆栏的全部理由就是原来要滚 165px。
+     * 容差 4px 是给亚像素行高留的。
+     */
+    const layout = await page.evaluate(() => {
+      const body = document.querySelector('[data-testid="fleet-panel"] .overflow-y-auto.overscroll-contain')
+      const cols = [...document.querySelectorAll('[data-testid="fleet-panel"] .contents')]
+        .map(c => c.getBoundingClientRect())
+      const live = cols.filter(c => c.width > 1 && c.height > 1)
+      return {
+        over: body ? body.scrollHeight - body.clientHeight : 0,
+        colCount: live.length,
+        sideBySide: live.length === 2 && live[0].right + 8 <= live[1].left,
+      }
+    })
+    const wide = vp.width >= 1280
+    check(wide ? layout.sideBySide : layout.colCount === 0,
+      `舰队：${wide ? '两栏并排' : '窄屏栏容器不占位'}（并排=${layout.sideBySide}，占位栏=${layout.colCount}）`)
+    check(!wide || layout.over <= 4,
+      `舰队：${vp.name} 一屏放得下（纵向溢出 ${layout.over}px）`)
     await closeVia('fleet-panel-close')
   }
 

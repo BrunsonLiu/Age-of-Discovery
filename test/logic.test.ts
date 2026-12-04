@@ -1036,10 +1036,16 @@ assert(bretAt30.length === 2, `兄弟会 30 档有两条特权（实际 ${bretAt
  * ② 正文区交给容器填满（2026-11-16：不再写 vh —— 76vh 在 900 高下溢出，
  *    面板底部按钮被底栏吃掉；见「正文区由容器填满」那条守卫）。
  */
+/*
+ * 判据锚在 `data-section` 属性上，不锚注释文案：
+ * 2026-12-04 把「派系态度」那段的一行注释改写成块注释（两栏布局要解释取舍），
+ * 守卫立刻红了 —— 可船的先后顺序根本没变。注释是给读代码的人看的，
+ * 会随解释需要改写；`data-section` 是给判据用的，属于结构。
+ */
 {
-  const shipIdx = fleetSrc.indexOf('{fleet.ships.map(ship => {')
-  const factionIdx = fleetSrc.indexOf('{/* 派系态度：世界上有人记得你做过什么 */}')
-  assert(shipIdx > 0 && factionIdx > 0, '船卡段与四方态度段都还在')
+  const shipIdx = fleetSrc.indexOf('data-section="ships"')
+  const factionIdx = fleetSrc.indexOf('data-section="factions"')
+  assert(shipIdx > 0 && factionIdx > 0, '船卡段与四方态度段都还在（data-section 锚点）')
   assert(shipIdx < factionIdx, '船卡排在四方态度**之前**（点开舰队先看到船）')
   assert(/testId="fleet-panel"/.test(fleetSrc), '舰队面板有 fleet-panel 锚点（走 FullScreenPanel 的 testId）')
   assert(!/bodyClassName=/.test(fleetSrc), '舰队面板不自己写正文高度（交给容器填满）')
