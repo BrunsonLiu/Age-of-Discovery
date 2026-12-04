@@ -199,6 +199,36 @@ for (const vp of VIEWPORTS) {
       `舰队：${wide ? '两栏并排' : '窄屏栏容器不占位'}（并排=${layout.sideBySide}，占位栏=${layout.colCount}）`)
     check(!wide || layout.over <= 4,
       `舰队：${vp.name} 一屏放得下（纵向溢出 ${layout.over}px）`)
+    /*
+     * 船况两行的「可撑 N 天」必须能读出差别。
+     * 原来两条都走 formatSupplyDays 的默认 30 天截断：120 份与 140 份
+     * 显示成同一句「可撑 30+ 天」—— 而这一行的用处正是"跟右边约 40 天对照"。
+     * 判据落在屏幕上：两行的字必须不同，且都不含「30+」。
+     */
+    await page.evaluate(() => {
+      const s = window.__gameStore.getState()
+      window.__gameStore.setState({ fleet: { ...s.fleet, food: 120, water: 140 } })
+    })
+    await sleep(250)
+    const hints = await page.evaluate(() => [...document.querySelectorAll('[data-testid="fleet-panel"] [data-testid="resource-hint"]')]
+      .map(el => `${el.getAttribute('data-hint-label')}=${(el.textContent || '').trim()}`))
+    // 只比"有字"的那几行：士气/船员/耐久 本来就没有提示（列留空是为了轨道对齐）
+    const filled = hints.filter(h => h.split('=')[1])
+    const hintVals = filled.map(h => h.split('=')[1])
+    check(filled.length === 2 && new Set(hintVals).size === 2 && !hintVals.some(v => /30\+/.test(v)),
+      `舰队：船况两行的天数能读出差别（${hints.join(' ')}）`)
+    /*
+     * 在港时也必须按**出海**的速率折算：food=120 若按在港 1/4 消耗显示"可撑 120 天"，
+     * 玩家选了 40 天航线，离港第二天就翻倍吃 —— 正好高估一倍。
+     * 判据：每一行的天数必须**小于**库存份数（1 份/天是理论最大值，实际至少 2 份/天）。
+     * 旧实现里 food=120 恰好等于 120 → 红。
+     */
+    const daysUnderStock = filled.every(h => {
+      const n = Number((h.split('=')[1].match(/\d+/) || [0])[0])
+      const stock = h.startsWith('食物') ? 120 : 140
+      return n > 0 && n < stock
+    })
+    check(daysUnderStock, `舰队：在港也按航行速率算天数（${filled.join(' ')}，库存 120/140）`)
     await closeVia('fleet-panel-close')
   }
 

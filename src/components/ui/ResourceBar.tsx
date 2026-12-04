@@ -84,6 +84,8 @@ export default function ResourceBar({
       */}
       <span
         aria-hidden={hint ? undefined : true}
+        data-testid="resource-hint"
+        data-hint-label={label}
         className={`block shrink-0 w-[5.5rem] max-[379px]:w-[4.25rem] text-right text-[12px] font-serif truncate ${hintColor}`}
       >
         {hint ?? ''}

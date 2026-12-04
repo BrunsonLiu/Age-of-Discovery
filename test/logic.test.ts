@@ -4520,6 +4520,13 @@ console.log('== 45. 常驻资源条：界面天数必须等于实际扣的天数
   // --- 6) 天数的人类可读形式 ---
   assert(formatSupplyDays(Infinity) === '∞', '不消耗显示 ∞ 而不是 0（否则玩家以为要断粮）')
   assert(formatSupplyDays(87) === '30+', '超长余量截断为 30+，避免噪音')
+  /*
+   * 舰队面板传 cap=Infinity：它要跟"约 40 天"对照，30+ 会把 33 与 66 抹成一句。
+   * 断言成对的数必须真的读出差 —— 只断言"不为 30+"会漏掉"两个都是 45"这种。
+   */
+  assert(formatSupplyDays(87, Infinity) === '87', '不截断时显示真实天数（船况要与航线天数对照）')
+  assert(formatSupplyDays(33, Infinity) !== formatSupplyDays(66, Infinity),
+    `33 天与 66 天不能显示成同一句（实际 ${formatSupplyDays(33, Infinity)} / ${formatSupplyDays(66, Infinity)}）`)
   assert(formatSupplyDays(12.4) === '12', '10 天以上取整')
   assert(formatSupplyDays(6.24) === '6.2', '10 天以内保留一位小数')
   assert(formatSupplyDays(6.0) === '6', '整数不带小数点')

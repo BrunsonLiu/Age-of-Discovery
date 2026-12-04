@@ -362,10 +362,20 @@ export function moraleLevel(morale: number): SupplyLevel {
   return 'ok'
 }
 
-/** 天数的人类可读形式：>30 天一律显示 30+，避免「87 天」这种噪音 */
-export function formatSupplyDays(days: number): string {
+/**
+ * 天数的人类可读形式。
+ *
+ * `cap` 默认 30：**紧凑读数**（顶栏资源簇、aria-label）里"87 天"是噪音，
+ * 30+ 就够表达"很充裕"。
+ *
+ * 但「很充裕」不等于「够走到那」。舰队面板要拿它跟推荐航线的「约 40 天」
+ * 对照 —— 那时 30+ 会把 33 天和 66 天抹成同一句（2026-12-04 审计抓到的
+ * "两行数值不同、提示一模一样"就是这个截断造成的）。所以舰队面板传
+ * `Infinity`，显示真实天数，让两个数真的能读出差。
+ */
+export function formatSupplyDays(days: number, cap = 30): string {
   if (!Number.isFinite(days)) return '∞'
-  if (days >= 30) return '30+'
+  if (days >= cap) return `${cap}+`
   if (days >= 10) return String(Math.round(days))
   return days.toFixed(1).replace(/\.0$/, '')
 }

@@ -68,7 +68,16 @@ export default function FleetPanel() {
   const captainTitle = currentTitle(notoriety)
 
   /* ---- 补给余量折算（与底栏 ResourceCluster、store 结算同源）---- */
-  const rates = dailyRates(fleet, stance)
+  /*
+   * 【在港也按"出海会怎样"算】
+   * `dailyRates` 在港按 1/4 折算 —— 船抛锚时确实吃得少。可这一屏是**出航前的
+   * 决策屏**：玩家看到「可撑 120 天」，选了条 40 天的航线，离港第二天就按
+   * 2 份/天吃（15 名船员），真实只有 60 天。差一倍，而且方向是高估。
+   *
+   * 所以这里恒定用航行速率（同一个 `dailyRates`，只是 isSailing 传 true）：
+   * 屏上的天数 = 离港后的天数。方针也一起算进去，因为它是玩家此刻的选择。
+   */
+  const rates = dailyRates({ ...fleet, isSailing: true }, stance)
   const voyageNeedDays = currentRoute
     ? daysToDestination({
         routeDistanceNm: currentRoute.distance,
@@ -93,7 +102,12 @@ export default function FleetPanel() {
     if (fleet.isSailing && voyageNeedDays > 0 && days < voyageNeedDays) {
       return `差 ${Math.ceil(voyageNeedDays - days)} 天`
     }
-    return `可撑 ${formatSupplyDays(days)} 天`
+    /*
+     * 【这里不截成「30+」】这一行要跟右边推荐航线的「约 40 天」对照着看 ——
+     * 30+ 会把 33 天和 66 天说成同一句，玩家没法判断这趟够不够。
+     * 顶栏那枚紧凑读数仍用 30+（见 formatSupplyDays 的 cap 参数）。
+     */
+    return `可撑 ${formatSupplyDays(days, Infinity)} 天`
   }
 
   const supplyTone = (kind: SupplyKind): 'normal' | 'warn' | 'critical' => {
@@ -347,6 +361,15 @@ export default function FleetPanel() {
           <div className="border-t border-gold-700/60 pt-3 space-y-1.5">
             <h4 className="text-gold-400 font-serif t-body tracking-[0.16em] flex items-center gap-1">
               <Heart size={11} aria-hidden="true" />船况
+              {/*
+                【口径要写出来】在港时这一行显示的是"离港后还能撑几天"，
+                不是"抛锚不动还能撑几天"（后者是按 1/4 折算的另一个数）。
+                顶栏那枚读数仍是"此刻"的口径 —— 两处问的不是同一件事，
+                所以这里必须自己说明，否则 100/200 写「可撑 50 天」会被当成算错。
+              */}
+              {!fleet.isSailing && (
+                <span className="ml-auto t-caption font-normal tracking-normal text-gold-600">按出海估</span>
+              )}
             </h4>
             {/* 阈值的两处细节：
                 食物/淡水用「可撑天数」判定（见 voyage.supplyLevel），
