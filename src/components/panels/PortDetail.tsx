@@ -290,7 +290,13 @@ export default function PortDetail() {
               </span>
             </div>
 
-            <p className="text-gold-500 text-[13px] font-serif leading-relaxed">{port.description}</p>
+            {/*
+                 * 【简介是"正文"，不是"说明"】第一版把它降到淡墨，截图里它反而
+                 * 比上面那排 12px 的分组标签更退后 —— 层级错了：这一屏最该读的
+                 * 就是这两行。正文用**暖白**（parchment-200，压在 #14100b 上约 12:1），
+                 * 金色留给数值与可点，淡墨留给"读了有用的补充"。
+                 */}
+            <p className="text-parchment-200 text-[13px] font-serif leading-relaxed">{port.description}</p>
 
             {/* 本港势力态度：第二条线的本地视角 */}
             {(() => {
@@ -460,7 +466,7 @@ export default function PortDetail() {
                 <div className="space-y-1.5">
                   <div className="text-gold-400 font-serif text-[13px]">
                     可报呈 <span className="text-gold-200">{canDonate.length}</span> 件
-                    <span className="text-gold-600"> · 已登记 {donatedRelics.length}/{collectedRelics.length}</span>
+                    <span className="text-ink-muted"> · 已登记 {donatedRelics.length}/{collectedRelics.length}</span>
                   </div>
                   <div className="flex items-center justify-between text-[13px]">
                     <span className="text-gold-400 font-serif">
@@ -687,7 +693,7 @@ export default function PortDetail() {
                       金盆洗手…
                     </button>
                   </div>
-                  <p className="text-gold-600 text-xs font-serif mt-1">
+                  <p className="text-ink-muted text-xs font-serif mt-1">
                     退役不清掉图鉴与见闻，只是这一局的船不再出海。
                   </p>
                 </>
@@ -798,7 +804,7 @@ export default function PortDetail() {
                             </ActionButton>
                           )}
                         </div>
-                        <p className="text-gold-500 text-xs font-serif">{o.effect}</p>
+                        <p className="text-ink-muted text-xs font-serif">{o.effect}</p>
                         <p className="text-gold-400 text-xs font-serif">日薪 {o.dailyWage} 金</p>
                       </div>
                     </div>
@@ -857,7 +863,7 @@ export default function PortDetail() {
                             </ActionButton>
                           )}
                         </div>
-                        <p className="text-gold-500 text-xs font-serif">{c.perk}</p>
+                        <p className="text-ink-muted text-xs font-serif">{c.perk}</p>
                         <p className="text-gold-400 text-xs font-serif">“{c.quote}”</p>
                       </div>
                     </div>

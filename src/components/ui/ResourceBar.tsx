@@ -89,7 +89,12 @@ export default function ResourceBar({
         {hint ?? ''}
       </span>
       <span className="text-[13px] sm:text-[15px] text-gold-400 font-mono tabular-nums w-[4.5rem] max-[379px]:w-[3.5rem] text-right shrink-0">
-        {value}/{maxValue}
+        {/*
+          * 【斜杠后面是"上限"，不是"现值"】`120/200` 五个字形同亮度时，
+          * 玩家要读完才知道哪个是现在、哪个是满。上限降一档（淡墨），
+          * 现值仍是 gold-400 —— 一眼先看到"我还有多少"。
+          */}
+        {value}<span className="text-ink-muted">/{maxValue}</span>
       </span>
     </div>
   )

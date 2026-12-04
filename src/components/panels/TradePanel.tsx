@@ -19,7 +19,7 @@ import { useFxStore as useFx } from '@/store/useFxStore'
  * 现在价格一律取自 store 的 selectBuyPrice（与 buyGood 结算走同一个函数），
  * 面板显示 = 实际发生。
  */
-function BuyRow({ portId, pg, fleet, usedCapacity, totalCapacity, onBuy, recommended }: {
+function BuyRow({ portId, pg, fleet, usedCapacity, totalCapacity, onBuy, recommended, holdBannered }: {
   portId: number
   pg: (typeof portGoods)[number]
   fleet: { gold: number }
@@ -27,6 +27,8 @@ function BuyRow({ portId, pg, fleet, usedCapacity, totalCapacity, onBuy, recomme
   totalCapacity: number
   onBuy: (goodId: number, qty: number) => void
   recommended?: boolean
+  /** 表头已经挂出"货舱已满"那条横幅时，行尾不再逐行重复同一句 */
+  holdBannered?: boolean
 }) {
   const shortViewport = useShortViewport()
   const buyPrice = useGameStore(s => selectBuyPrice(s, portId, pg.goodId))
@@ -160,7 +162,14 @@ function BuyRow({ portId, pg, fleet, usedCapacity, totalCapacity, onBuy, recomme
             </button>
           ))}
         </div>
-        {firstDisabled != null && (
+        {/*
+          * 【满舱时这一行在五件货下面各重复一次】实测 1440：表头已经有一条
+          * 「货舱已满（40/40）——切到出售…」的横幅，下面每一行又各写一遍
+          * 「1 件：货舱已满」，五行红字 —— 整屏读作"到处都是错误"。
+          * 横幅覆盖的原因不再逐行重复；真正**只属于这一行**的原因
+          * （金币不足、库存不足）照旧写出来，因为玩家要靠它判断"换哪件货能买"。
+          */}
+        {firstDisabled != null && !(holdBannered && disabledReason(firstDisabled) === '货舱已满') && (
           <span className="font-serif text-[12px] leading-tight text-danger-200">
             {firstDisabled} 件：{disabledReason(firstDisabled)}
           </span>
@@ -427,7 +436,7 @@ export default function TradePanel() {
               <span className={`text-gold-200 font-serif tabular-nums leading-none ${shortViewport ? 'text-[17px]' : 'text-[18px] md:text-[21px]'}`}>
                 {fleet.gold}
               </span>
-              <span className="text-gold-500 text-[13px] font-serif">金</span>
+              <span className="text-ink-muted text-[13px] font-serif">金</span>
             </div>
           </div>
           <div className={`px-3 md:px-4 min-w-0 ${shortViewport ? 'py-1.5' : 'py-2.5'}`}>
@@ -436,7 +445,7 @@ export default function TradePanel() {
               <span className={`text-gold-200 font-serif tabular-nums leading-none ${shortViewport ? 'text-[17px]' : 'text-[18px] md:text-[21px]'}`}>
                 {usedCapacity}
               </span>
-              <span className="text-gold-500 text-[13px] font-serif tabular-nums">/ {totalCapacity}</span>
+              <span className="text-ink-muted text-[13px] font-serif tabular-nums">/ {totalCapacity}</span>
             </div>
           </div>
           {/* 第三格是"建议"，不是"我的状态" —— 给一层极淡的金底把它分出来，
@@ -668,6 +677,7 @@ export default function TradePanel() {
                   totalCapacity={totalCapacity}
                   onBuy={handleBuy}
                   recommended={deal?.goodId === pg.goodId}
+                  holdBannered={usedCapacity >= totalCapacity}
                 />
               ))}
             </div>

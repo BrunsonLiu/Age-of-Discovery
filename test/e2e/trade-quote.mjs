@@ -278,11 +278,15 @@ const full = await page.evaluate(() => {
     rows: rows.length,
     allDisabled: btnDisabled.length > 0 && btnDisabled.every(Boolean),
     label: document.querySelector('[data-testid="trade-third-label"]')?.textContent?.trim() ?? null,
+    /* 横幅已经说了"货舱已满"，行尾不该再逐行重复（实测 1440 是五行红字） */
+    rowRepeats: rows.filter(r => /件：货舱已满/.test(r.textContent || '')).length,
   }
 })
 check(!!full.hint && /货舱已满/.test(full.hint) && full.hint.includes(`${edge}/`),
   `满舱时界面说明原因（${full.hint ?? '没有提示'}）`)
 check(full.allDisabled, `满舱时 ${full.rows} 行的买入按钮全部禁用（不是点了没反应）`)
+check(full.rowRepeats === 0,
+  `满舱时行尾不再逐行重复"货舱已满"（横幅已说明；重复 ${full.rowRepeats} 行）`)
 check(full.label === '掮客这一单', `有掮客单时第三格叫「掮客这一单」（实际 ${full.label}）`)
 
 await page.evaluate(() => {
@@ -293,9 +297,14 @@ await sleep(500)
 const noDeal = await page.evaluate(() => ({
   label: document.querySelector('[data-testid="trade-third-label"]')?.textContent?.trim() ?? null,
   hint: !!document.querySelector('[data-testid="trade-hold-full"]'),
+  // 只省"横幅覆盖的那一种"：金币不足这种行内原因照旧要写出来
+  rowHints: [...document.querySelectorAll('[data-testid="trade-buy-row"]')]
+    .map(r => (r.textContent || '').match(/\d+ 件：[^\s]+/)?.[0] ?? null).filter(Boolean),
 }))
 check(noDeal.label === '船舱件数', `没有掮客单时第三格改叫「船舱件数」（实际 ${noDeal.label}）`)
 check(noDeal.hint === false, '不满舱时不显示"货舱已满"')
+check(noDeal.rowHints.length > 0 && noDeal.rowHints.every(h => /金币不足/.test(h)),
+  `不满舱但没钱时，行尾仍逐行说明原因（${noDeal.rowHints.slice(0, 3).join(' / ') || '一条都没有'}）`)
 
 await page.screenshot({ path: `${SHOTS}/trade-quote-final.png` })
 

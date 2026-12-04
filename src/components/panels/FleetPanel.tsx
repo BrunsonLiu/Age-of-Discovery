@@ -166,27 +166,29 @@ export default function FleetPanel() {
                   这一行另外两格写的是「1 艘」「8.0 节」，单位都是字；
                   金币这一格改成「金」，四格才是同一套写法。
                 */}
-                <span className="text-gold-500 text-[12px] font-serif">金</span>
+                <span className="text-ink-muted text-[12px] font-serif">金</span>
               </div>
             </div>
             <div className="px-3 py-2.5 min-w-0">
               <div className="text-[12px] tracking-[0.1em] text-gold-600 font-serif">船只</div>
               <div className="mt-0.5">
                 <span className="text-gold-200 text-[17px] md:text-[20px] font-serif tabular-nums leading-none">{fleet.ships.length}</span>
-                <span className="text-gold-500 text-[12px] font-serif ml-1">艘</span>
+                <span className="text-ink-muted text-[12px] font-serif ml-1">艘</span>
               </div>
             </div>
             <div className="px-3 py-2.5 min-w-0">
               <div className="text-[12px] tracking-[0.1em] text-gold-600 font-serif">均速</div>
               <div className="mt-0.5">
                 <span className="text-gold-200 text-[17px] md:text-[20px] font-serif tabular-nums leading-none">{avgSpeed.toFixed(1)}</span>
-                <span className="text-gold-500 text-[12px] font-serif ml-1">节</span>
+                <span className="text-ink-muted text-[12px] font-serif ml-1">节</span>
               </div>
             </div>
             <div className="px-3 py-2.5 min-w-0">
               <div className="text-[12px] tracking-[0.1em] text-gold-600 font-serif">总货舱</div>
               <div className="mt-0.5">
                 <span className="text-gold-200 text-[17px] md:text-[20px] font-serif tabular-nums leading-none">{totalCapacity}</span>
+                {/* 四格里另外三格都带单位（金 / 艘 / 节），只有这格是裸数字 40 */}
+                <span className="text-ink-muted text-[12px] font-serif ml-1">件</span>
               </div>
             </div>
           </div>
@@ -222,7 +224,10 @@ export default function FleetPanel() {
                   这一行也补上「点」——声望是点数，不是等级。
                 */}
                 {fleet.fame} 点
-                {fleet.fame >= 100 ? '（交易优惠 10%）' : fleet.fame >= 40 ? '（交易优惠 5%）' : '（≥40 起享交易优惠）'}
+                {/* 括号里是"这有什么用"，属于说明；跟着数字一起全金会让它抢数字的注意力 */}
+                <span className="text-ink-muted">
+                  {fleet.fame >= 100 ? '（交易优惠 10%）' : fleet.fame >= 40 ? '（交易优惠 5%）' : '（≥40 起享交易优惠）'}
+                </span>
               </span>
             </div>
             {fleetTrait && (
@@ -256,7 +261,7 @@ export default function FleetPanel() {
                 return (
                   <div key={id} className="flex items-center justify-between text-[13px] font-serif">
                     <span className="flex items-center gap-1 text-gold-300"><o.icon size={11} aria-hidden="true" />{o.name}</span>
-                    <span className="text-gold-500 text-xs">{o.effect}</span>
+                    <span className="text-ink-muted text-xs">{o.effect}</span>
                   </div>
                 )
               })}
