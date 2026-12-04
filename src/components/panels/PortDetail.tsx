@@ -360,7 +360,7 @@ export default function PortDetail() {
 
         <div className={`space-y-3 ${short ? 'mt-2.5' : 'mt-4'}`}>          {isAtPort && (
             <div className="border-t border-gold-700/60 pt-3">
-              <h4 className="text-gold-600 font-serif text-[12px] tracking-[0.16em] mb-2 flex items-center gap-1">
+              <h4 className="text-gold-400 font-serif text-[13px] tracking-[0.16em] mb-2 flex items-center gap-1">
                 <Anchor size={14} /> 港口服务
               </h4>
               {/*
@@ -453,7 +453,7 @@ export default function PortDetail() {
           */}
           {isAtPort && !fleet.isSailing && portFaction(port.id) === 'scholars' && (
             <div data-service-anchor="donate" className="border-t border-gold-700/60 pt-3">
-              <h4 className="text-gold-600 font-serif text-[12px] tracking-[0.16em] mb-2 flex items-center gap-1">
+              <h4 className="text-gold-400 font-serif text-[13px] tracking-[0.16em] mb-2 flex items-center gap-1">
                 <ScrollText size={12} /> 公会登记
               </h4>
               {canDonate.length === 0 ? (
@@ -492,7 +492,7 @@ export default function PortDetail() {
 
           {isAtPort && tribute && port.id === tribute.rule.portId && (
             <div data-service-anchor="tribute" className="border-t border-gold-700/60 pt-3">
-              <h4 className="text-gold-600 font-serif text-[12px] tracking-[0.16em] mb-2 flex items-center gap-1">
+              <h4 className="text-gold-400 font-serif text-[13px] tracking-[0.16em] mb-2 flex items-center gap-1">
                 <ScrollText size={12} /> {tribute.rule.label}
               </h4>
               <div className="space-y-1.5">
@@ -544,7 +544,7 @@ export default function PortDetail() {
 
           {isAtPort && port.services.includes('repair') && (
             <div data-service-anchor="repair" className="border-t border-gold-700/60 pt-3">
-              <h4 className="text-gold-600 font-serif text-[12px] tracking-[0.16em] mb-2 flex items-center gap-1">
+              <h4 className="text-gold-400 font-serif text-[13px] tracking-[0.16em] mb-2 flex items-center gap-1">
                 <Shield size={12} /> 修理船只
               </h4>
               {fleet.ships.map(ship => {
@@ -598,7 +598,7 @@ export default function PortDetail() {
 
           {isAtPort && port.services.includes('supply') && (
             <div data-service-anchor="supply" className="border-t border-gold-700/60 pt-3">
-              <h4 className="text-gold-600 font-serif text-[12px] tracking-[0.16em] mb-2 flex items-center gap-1">
+              <h4 className="text-gold-400 font-serif text-[13px] tracking-[0.16em] mb-2 flex items-center gap-1">
                 <Package size={12} /> 补给物资
               </h4>
               <div className="flex items-center justify-between gap-2 text-[13px]">
@@ -620,7 +620,7 @@ export default function PortDetail() {
 
           {isAtPort && (
             <div className="border-t border-gold-700/60 pt-3">
-              <h4 className="text-gold-600 font-serif text-[12px] tracking-[0.16em] mb-2 flex items-center gap-1">
+              <h4 className="text-gold-400 font-serif text-[13px] tracking-[0.16em] mb-2 flex items-center gap-1">
                 <Heart size={12} /> 港口休整
               </h4>
               {/*
@@ -677,7 +677,7 @@ export default function PortDetail() {
           */}
           {isAtPort && !fleet.isSailing && (
             <div data-service-anchor="retire" className="border-t border-gold-700/60 pt-3">
-              <h4 className="text-gold-600 font-serif text-[12px] tracking-[0.16em] mb-2 flex items-center gap-1">
+              <h4 className="text-gold-400 font-serif text-[13px] tracking-[0.16em] mb-2 flex items-center gap-1">
                 <Anchor size={12} /> 退役
               </h4>
               {!confirmRetire ? (
@@ -727,7 +727,7 @@ export default function PortDetail() {
 
           {isAtPort && port.services.includes('recruit') && (
             <div data-service-anchor="recruit" className="border-t border-gold-700/60 pt-3">
-              <h4 className="text-gold-600 font-serif text-[12px] tracking-[0.16em] mb-2 flex items-center gap-1">
+              <h4 className="text-gold-400 font-serif text-[13px] tracking-[0.16em] mb-2 flex items-center gap-1">
                 <Users size={12} /> 招募船员
               </h4>
               {fleet.ships.map(ship => (
@@ -758,7 +758,7 @@ export default function PortDetail() {
 
           {isAtPort && (
             <div className="border-t border-gold-700/60 pt-3">
-              <h4 className="text-gold-600 font-serif text-[12px] tracking-[0.16em] mb-2 flex items-center gap-1">
+              <h4 className="text-gold-400 font-serif text-[13px] tracking-[0.16em] mb-2 flex items-center gap-1">
                 <Compass size={12} /> 酒馆·招募军官
               </h4>
               <p className="text-gold-400 text-xs font-serif mb-1.5">
@@ -816,7 +816,7 @@ export default function PortDetail() {
 
           {isAtPort && (
             <div className="border-t border-gold-700/60 pt-3">
-              <h4 className="text-gold-600 font-serif text-[12px] tracking-[0.16em] mb-2 flex items-center gap-1">
+              <h4 className="text-gold-400 font-serif text-[13px] tracking-[0.16em] mb-2 flex items-center gap-1">
                 <Users size={12} /> 码头·寻访名船员
               </h4>
               <p className="text-gold-400 text-xs font-serif mb-1.5">
@@ -875,7 +875,7 @@ export default function PortDetail() {
 
           {isAtPort && portTasks.length > 0 && (
             <div className="border-t border-gold-700/60 pt-3">
-              <h4 className="text-gold-600 font-serif text-[12px] tracking-[0.16em] mb-2 flex items-center gap-1">
+              <h4 className="text-gold-400 font-serif text-[13px] tracking-[0.16em] mb-2 flex items-center gap-1">
                 <ScrollText size={12} /> 可接任务
               </h4>
               {portTasks.slice(0, 3).map(task => (

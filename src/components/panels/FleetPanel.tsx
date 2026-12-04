@@ -211,7 +211,7 @@ export default function FleetPanel() {
               截图里根本看不见）—— 玩家读到的是一条连续的清单，看不出换组了。
               现在段落 = 分隔线 + 标题 + 内容，三条线各自有名字。
             */}
-            <h4 className="text-gold-600 font-serif text-[12px] tracking-[0.16em] flex items-center gap-1">
+            <h4 className="text-gold-400 font-serif text-[13px] tracking-[0.16em] flex items-center gap-1">
               <Star size={11} aria-hidden="true" />船长
             </h4>
             <div className="flex items-center justify-between text-[13px] font-serif">
@@ -326,7 +326,7 @@ export default function FleetPanel() {
           )}
 
           <div className="border-t border-gold-700/60 pt-3 space-y-1.5">
-            <h4 className="text-gold-600 font-serif text-[12px] tracking-[0.16em] flex items-center gap-1">
+            <h4 className="text-gold-400 font-serif text-[13px] tracking-[0.16em] flex items-center gap-1">
               <Heart size={11} aria-hidden="true" />船况
             </h4>
             {/* 阈值的两处细节：
@@ -384,7 +384,7 @@ export default function FleetPanel() {
           </div>
 
           <div className="border-t border-gold-700/60 pt-3 space-y-2">
-            <h4 className="text-gold-600 font-serif text-[12px] tracking-[0.16em] flex items-center gap-1">
+            <h4 className="text-gold-400 font-serif text-[13px] tracking-[0.16em] flex items-center gap-1">
               <Ship size={11} aria-hidden="true" />船只
             </h4>
             {fleet.ships.map(ship => {
@@ -594,7 +594,7 @@ export default function FleetPanel() {
           {/* 派系态度：世界上有人记得你做过什么 */}
           <div className="border-t border-gold-700/60 pt-3 space-y-1">
             <div className="flex items-center justify-between">
-              <h4 className="text-gold-600 font-serif text-[12px] tracking-[0.16em] flex items-center gap-1">
+              <h4 className="text-gold-400 font-serif text-[13px] tracking-[0.16em] flex items-center gap-1">
                 <Globe size={11} aria-hidden="true" />四方态度
               </h4>
               <span className="text-gold-600 text-[12px] font-serif">同一行为，两副面孔</span>

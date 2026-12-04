@@ -9193,6 +9193,31 @@ console.log('\n== 天数口径守卫 ==')
   assert(/fadeHeight=\{bodyFadeHeight\}/.test(shell), '外壳的渐隐高度由调用方给，不写死')
   assert(!/fadeHeight=\{48\}/.test(shell), '别把 48px 的雾一刀切给六块面板（会把可点行压成"禁用"）')
   assert(/ScrollFade/.test(shell), '正文溢出提示走统一的 ScrollFade（不是自己再写一套渐变）')
+
+  /*
+   * 【小节标题不能比正文还小】2026-12-04 实测 1440：港口 11 处、舰队 4 处
+   * `<h4>` 是 `text-[12px] tracking-[0.16em]`，而正文是 13px ——
+   * 结构标记比它标的内容还小，整屏读作"一条平坦的文字带"，
+   * 6 个小节只能靠一根发丝线分隔。
+   * 现在统一成 13px + gold-400（字距保留）：字号与正文齐平、颜色更暖，
+   * 读作"标签"而不是"更小一号的正文"。
+   */
+  for (const f of ['panels/PortDetail.tsx', 'panels/FleetPanel.tsx']) {
+    const src = readFileSync(join(process.cwd(), 'src', 'components', ...f.split('/')), 'utf8')
+    assert(!/text-\[12px\] tracking-\[0\.16em\]/.test(src),
+      `${f} 的小节标题不再用 12px（比正文还小，读不出是分组）`)
+    assert(/text-\[13px\] tracking-\[0\.16em\]/.test(src),
+      `${f} 的小节标题是 13px + 字距（与正文齐平、靠字距与色温区分）`)
+  }
+
+  /*
+   * 【宽度档的注释必须与实现一致】三档落实成 max-w-3xl/4xl/6xl = 768/896/**1152**，
+   * 而注释上一版写的是 1024。注释写错比不写更糟：下一个人照它调宽度会把量过的面板改坏。
+   */
+  assert(/max-w-3xl'\s*:\s*width === 'wide' \? 'max-w-4xl' : 'max-w-3xl'/.test(shell) ||
+         /width === 'lg' \? 'max-w-6xl' : width === 'wide' \? 'max-w-4xl' : 'max-w-3xl'/.test(shell),
+    '宽度三档仍是 3xl / 4xl / 6xl')
+  assert(/`'lg'` 1152/.test(shell), "注释里的 lg 写的是 1152（不是实现不了的 1024）")
 }
 
 // ---- 参观模式：四块 UI 是玩家唯一能看见"我是什么模式"的地方 ----
