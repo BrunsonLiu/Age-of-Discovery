@@ -143,7 +143,7 @@ export default function DialogueOverlay() {
            * 移动端保持 bottom-0：那里台词框在立绘下方（见 boxSideStyle），
            * 立绘本来就该从框后面长出去。
            */
-          className={`absolute bottom-0 md:bottom-[52px] h-[52%] md:h-[72%] ${fromLeft ? 'dlg-slide-in' : 'dlg-slide-in-right'}`}
+          className={`absolute dlg-art-rack h-[52%] md:h-[72%] ${fromLeft ? 'dlg-slide-in' : 'dlg-slide-in-right'}`}
           style={fromLeft ? { left: '5%' } : { right: '5%' }}
         >
           <img
@@ -159,7 +159,7 @@ export default function DialogueOverlay() {
         desktop 的 bottom 从 40 → 60：这一块的最下面一行是「Esc 跳过致辞」，
         40 时它的底边落在 860，木梁从 849 起 —— 那行字压在木纹上。
       */}
-      <div className={`absolute dlg-box-in ${isMobile ? '' : 'bottom-[60px]'}`} style={boxSideStyle}>
+      <div className={`absolute dlg-box-in ${isMobile ? '' : 'dlg-box-rack'}`} style={boxSideStyle}>
         <div className="inline-block bg-[#2a1c10] border border-gold-600/70 rounded-md px-3 py-1 mb-1.5">
           <span className="text-gold-300 text-sm font-medium">{speaker.name}</span>
           <span className="text-gold-600 text-xs ml-2">{speaker.title}</span>

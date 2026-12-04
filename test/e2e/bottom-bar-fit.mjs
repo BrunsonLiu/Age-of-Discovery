@@ -94,6 +94,45 @@ for (const [w, h, gold, day, mustOneRow] of [
   }
   await page.screenshot({ path: `.workbuddy/shots/barfit-${w}.png`, clip: { x: w - 400, y: h - 110, width: 400, height: 110 } })
 }
+/*
+ * ---- 对白浮层：折行的底栏也不能压住它 ----
+ * 1024×768 实测（改前）：台词框底边 708，而底栏从 **670** 起（这条梁折成两行、98px），
+ * 框的下半截铺在木纹上，「Esc 跳过致辞」那行字直接压在木梁里。
+ * 原来写死 `bottom-[60px]`，是"木梁 58px"时代的读数。
+ * 判据两条：框底 ≤ 栏顶；「Esc 跳过致辞」那行字自身也在栏顶之上。
+ */
+{
+  await page.setViewport({ width: 1024, height: 768 })
+  await sleep(600)
+  await page.evaluate(() => {
+    // 这一段开头为了别的判据把「…的致辞」整块 display:none 了，
+    // 而那正是这个对白浮层的 aria-label —— 不撤掉的话量到的全是 0（实测 h=0）。
+    document.querySelectorAll('style').forEach(x => { if (/的致辞/.test(x.textContent || '')) x.remove() })
+    const st = window.__dialogueStore?.getState?.()
+    st?.open?.('opening_pilot')
+  })
+  await sleep(700)
+  const dlg = await page.evaluate(() => {
+    const bar = document.querySelector('[data-tut="bottombar"]') || document.querySelector('[data-testid="mobile-bottom-bar"]')
+    const barR = bar?.getBoundingClientRect()
+    const box = document.querySelector('.dlg-box-in')
+    const b = box?.getBoundingClientRect()
+    const esc = [...document.querySelectorAll('*')].find(el => el.children.length === 0 && /Esc 跳过致辞/.test(el.textContent || ''))
+    const er = esc?.getBoundingClientRect()
+    return {
+      barTop: barR ? Math.round(barR.top) : null,
+      barH: barR ? Math.round(barR.height) : null,
+      boxBottom: b ? Math.round(b.bottom) : null,
+      escBottom: er ? Math.round(er.bottom) : null,
+    }
+  })
+  check(dlg.boxBottom !== null && dlg.boxBottom > 0 && dlg.barTop !== null && dlg.boxBottom <= dlg.barTop,
+    `1024：台词框停在底栏之上（框底 ${dlg.boxBottom} ≤ 栏顶 ${dlg.barTop}，栏高 ${dlg.barH}）`)
+  check(dlg.escBottom === null || dlg.escBottom <= dlg.barTop,
+    `1024：「Esc 跳过致辞」不压在木梁上（底 ${dlg.escBottom} ≤ ${dlg.barTop}）`)
+  await page.evaluate(() => window.__dialogueStore?.getState?.().skip?.())
+}
+
 check(errors.length === 0, `全程运行时错误 0 条${errors.length ? ' → ' + errors[0] : ''}`)
 console.log(`\n结果：${pass} 通过 / ${fails.length} 失败`)
 await browser.close()
