@@ -254,6 +254,27 @@ if (head.services > 0) {
     `港口图不超过 480px（实际 ${head.imgW}）—— 它是认路用的，不许占半屏`)
 }
 
+/*
+ * 【宽屏两栏】1440 实测：6+ 个小节单列排下来 2018px，要滚 2.5 屏；
+ * 拆两栏后减半（8 节一屏看完）。只在 ≥1280 生效 —— 1024 的可用宽（816）
+ * 分两栏会挤成两列 380。
+ * 判据量"小节标题有几个不同的左边缘"，1 列 / 2 列直接可数。
+ */
+{
+  for (const [w, want] of [[1440, 2], [1366, 2], [1024, 1]]) {
+    await page.setViewport({ width: w, height: 900 })
+    await sleep(700)
+    const info = await page.evaluate(() => {
+      const hs = [...document.querySelectorAll('[data-testid="port-panel"] h4')]
+      const xs = [...new Set(hs.map(h => Math.round(h.getBoundingClientRect().left)))].sort((a, b) => a - b)
+      return { n: hs.length, cols: xs.length, xs }
+    })
+    check(info.n > 4 && info.cols === want,
+      `${w}：港口小节排 ${want} 栏（实测 ${info.cols} 栏 / ${info.n} 节，列 x=${info.xs.join(',')}）`)
+  }
+  await page.setViewport({ width: 1440, height: 900 })
+}
+
 console.log(`\n结果：${pass} 通过 / ${fail} 失败`)
 await browser.close()
 process.exit(fail === 0 ? 0 : 1)

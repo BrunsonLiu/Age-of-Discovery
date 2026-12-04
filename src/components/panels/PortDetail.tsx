@@ -358,7 +358,12 @@ export default function PortDetail() {
           </div>
         </div>
 
-        <div className={`space-y-3 ${short ? 'mt-2.5' : 'mt-4'}`}>          {isAtPort && (
+        {/*
+          * 【1440 上这一列只用到 896 里的 896，右边空 272px，6 个小节还要往下滚】
+          * 宽屏改两栏：每节自带 `border-t`，两列排下来像一张两栏的港务表。
+          * 只在 ≥1280 生效 —— 1024 的可用宽（896-80 内边距）分两栏会挤。
+          */}
+        <div className={`space-y-3 ${short ? 'mt-2.5' : 'mt-4'} min-[1280px]:grid min-[1280px]:grid-cols-2 min-[1280px]:gap-x-7 min-[1280px]:gap-y-3 min-[1280px]:space-y-0 min-[1280px]:items-start`}>          {isAtPort && (
             <div className="border-t border-gold-700/60 pt-3">
               <h4 className="text-gold-400 font-serif t-body tracking-[0.16em] mb-2 flex items-center gap-1">
                 <Anchor size={14} /> 港口服务
