@@ -837,6 +837,26 @@ body {
    小游戏里不少按钮的 opacity 由帧循环 DOM 直改，CSS transition
    一旦沾上 opacity 就会和 JS 打架（画面拖影）。
    时长与 --dur-instant 同档：快过视觉暂留，只确认"按到了"。 */
+/*
+ * 屏下横幅（里程碑 / 胜利）的落点。
+ *
+ * 【桌面 96px，手机必须抬到"底栏 + 标签栏"之上】
+ * 实测 390×844：横幅在 674~748，而底栏 + 标签栏从 **634** 就开始 ——
+ * 整条被压在木梁下面，手机上「大帆船 入列」这类反馈**一次都没露出来**。
+ * 横屏 844×390 同理：横幅 294、底栏正从 294 开始，严丝合缝地贴着。
+ * 两个高度各由组件自己写进 CSS 变量（`--bar-h` / `--tab-h`），这里只做加法。
+ * 断点与 `isMobile` 同源：宽 < 768 或高 < 520。
+ */
+.fx-banner-rack { bottom: 6rem; }
+@media (max-width: 767px), (max-height: 519px) {
+  /*
+   * 再往上让出一张掮客卡（`calc(var(--bar-h) + 8px)` 那张，实测 96px）。
+   * 手机上海图和卡片都是接近满宽：横幅若只抬到底栏之上，会整条压在卡片上 ——
+   * 实测横幅 547~621、卡片 530~620，卡片只剩左右两截露在横幅边上，像渲染坏了。
+   */
+  .fx-banner-rack { bottom: calc(var(--bar-h, 120px) + var(--tab-h, 91px) + 6rem + 8px); }
+}
+
 @layer utilities {
   .press:active:not(:disabled) { transform: scale(0.96); }
 

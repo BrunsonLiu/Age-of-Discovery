@@ -460,6 +460,42 @@ console.log('\n=== 移动端布局（390×844）===')
   await page.screenshot({ path: `${SHOTS}/mobile-landscape.png` })
 }
 
+/*
+ * ---- 屏下横幅必须露在底栏之上 ----
+ * 390×844 实测（改前）：横幅在 674~748，而"底栏 + 标签栏"从 634 就开始 ——
+ * 整条压在木梁下面，手机上「大帆船 入列」这类里程碑反馈**一次都没露出来**。
+ * 判据三条，缺一不可：
+ *   ① 横幅底边在底栏上沿之上（≤ chromeTop）；
+ *   ② 横幅不压掮客卡（卡片贴底、也是近满宽，横幅只抬到底栏之上会整条盖住它）；
+ *   ③ 横幅本身有高度（不是被压成 0 的隐形元素）。
+ */
+{
+  await page.evaluate(async () => {
+    const m = await import('/Age-of-Discovery/src/store/useFxStore.ts')
+    m.useFxStore.getState().fx({ kind: 'banner', tone: 'gold', text: '大帆船 入列', sub: '-3200 金' }, 'ship')
+  })
+  await sleep(500)
+  const fx = await page.evaluate(() => {
+    const bar = document.querySelector('[data-testid="mobile-bottom-bar"]')
+    const tab = document.querySelector('[data-testid="mobile-tab-bar"]')
+    const chromeTop = Math.min(...[bar, tab].filter(Boolean).map(e => Math.round(e.getBoundingClientRect().top)))
+    const banner = document.querySelector('[data-testid="fx-banner-rack"]')
+    const b = banner?.getBoundingClientRect()
+    const card = [...document.querySelectorAll('[data-broker-compact], [data-broker-float]')]
+      .map(e => e.getBoundingClientRect()).sort((x, y) => y.height - x.height)[0]
+    return {
+      chromeTop,
+      banner: b ? { top: Math.round(b.top), bottom: Math.round(b.bottom), h: Math.round(b.height) } : null,
+      cardTop: card ? Math.round(card.top) : null,
+    }
+  })
+  check(!!fx.banner && fx.banner.h > 20, `横幅真的画出来了（${JSON.stringify(fx.banner)}）`)
+  check(!!fx.banner && fx.banner.bottom <= fx.chromeTop,
+    `横幅在底栏上沿之上（底 ${fx.banner?.bottom} ≤ ${fx.chromeTop}）`)
+  check(!!fx.banner && (fx.cardTop === null || fx.banner.bottom <= fx.cardTop),
+    `横幅不压掮客卡（底 ${fx.banner?.bottom} ≤ 卡顶 ${fx.cardTop}）`)
+}
+
 console.log(`\n移动端实测：${pass} 通过 / ${fail} 失败`)
 if (errors.length) {
   console.log('\n页面错误：')

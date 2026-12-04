@@ -50,7 +50,15 @@ function ScaleBarInner() {
        * 正确的一档是「读数板」：压下去、没有外投影（不离开桌面）、边框极淡。
        * 全站同一个道理 —— 凸起只给能点的东西，读数一律平/凹。
        */
-      className="absolute bottom-[88px] right-3 z-[900] pointer-events-none select-none
+      /*
+       * 【手机不画比例尺：它一直藏在底栏后面】
+       * 实测 390×844：比例尺在 720~756，而"底栏 + 标签栏"从 **634** 就开始 ——
+       * 整块被压在木梁下面，玩家一次都没见过它（它是 pointer-events-none，
+       * 所以也没挡过点击，只是一直在那儿空转）。
+       * 与其把它抬到 634 以上（会和右下角的方向盘抢位置），不如明确只在桌面显示：
+       * 手机上的距离由"下一站 271 海里 / 约 3 天"和航程圈给，本来就够。
+       */
+      className="hidden md:block absolute bottom-[88px] right-3 z-[900] pointer-events-none select-none
                  rounded-sm px-2.5 py-1.5 font-serif"
       style={{
         backgroundColor: 'rgba(12, 9, 5, 0.62)',

@@ -115,7 +115,11 @@ export default function FxLayer() {
 
       {/* 屏下横幅：里程碑 / 胜利这类值得停一下的时刻 */}
       {banner && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-24 flex justify-center" style={{ zIndex: 67 }}>
+        <div
+          data-testid="fx-banner-rack"
+          className="pointer-events-none fixed inset-x-0 fx-banner-rack flex justify-center"
+          style={{ zIndex: 67 }}
+        >
           <div
             key={banner.id}
             className={`animate-banner-in parchment-bg border-2 rounded-xl px-6 py-3 text-center shadow-2xl ${
