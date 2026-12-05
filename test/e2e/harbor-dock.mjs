@@ -160,6 +160,38 @@ check(mob.count === 1, `手机上也只有一块 harbor-services（${mob.count}�
 check(mob.barH > 150, `手机上是竖板而不是门牌带（高 ${mob.barH}px）`)
 check(mob.tileW.every(w => w > 120), `手机上门牌每块 >120px（${mob.tileW.join('/')}）`)
 check(!mob.quay, '手机不渲染前景码头（会被多行底栏吃掉）')
+
+/*
+ * ---- 板标题「在城里」得比它管的门牌名大 ----
+ * 原来两边都是 14px：级差 0，而且标题 gold-300(0.58) 比门牌名 gold-100(0.82) 还暗，
+ * 读起来是"一句灰说明 + 一堆亮按钮"（桌面没有这一行 —— 服务在门牌带上，不另立标题，
+ * 所以这是手机独有的洞）。
+ *
+ * 认元素只认位置关系，不认字号：板里第一个 h2 是标题；门牌名取
+ * `[data-testid^="harbor-service-"]` 里那个 `span.block`（门牌名 span 是 block，
+ * 副题 span 也 block —— 所以再按"在按钮里且不是最后一个 block"取第一个）。
+ * 判据 ≥2px：1px 在中文里读不出层级（这条在委托卡标题上刚吃过一次）。
+ */
+const head = await page.evaluate(() => {
+  const plate = document.querySelector('[data-testid="harbor-services"]')
+  const h = plate?.querySelector('h2')
+  const btn = plate?.querySelector('[data-testid^="harbor-service-"]')
+  const blocks = btn ? [...btn.querySelectorAll('span.block')] : []
+  const first = blocks[0]
+  const px = el => (el ? parseFloat(getComputedStyle(el).fontSize) : NaN)
+  return {
+    title: h?.textContent.trim() ?? null,
+    titleFs: px(h),
+    name: first?.textContent.trim() ?? null,
+    nameFs: px(first),
+    subFs: px(blocks[1]),
+  }
+})
+check(head.title === '在城里', `板标题认对了（「${head.title}」）`)
+check(head.titleFs - head.nameFs >= 2,
+  `板标题比门牌名大 ≥2px（标题「${head.title}」${head.titleFs} / 门牌「${head.name}」${head.nameFs}，差 ${head.titleFs - head.nameFs}px）`)
+check(head.titleFs - head.subFs >= 3,
+  `板标题比副题大 ≥3px（${head.titleFs} / ${head.subFs}）`)
 await page.screenshot({ path: `${SHOTS}/harbor-dock-390.png` })
 
 check(errs.length === 0, `无 pageerror（${errs.slice(0, 2).join(' | ')}）`)

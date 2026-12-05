@@ -939,7 +939,19 @@ export default function HarborView() {
                   style={{ backgroundImage: `url(${UI_ASSETS.parchment})`, backgroundSize: 'cover', opacity: 0.06 }}
                 />
                 <div className="relative">
-                  <h2 className="text-gold-300 font-serif text-[14px] mb-1">在城里</h2>
+                  {/*
+                    【「在城里」原来和它管的八张门牌一样大，还比它们暗】
+                    实测 390：标题 14px / rgb(229,195,92)（gold-300），
+                    门牌名 14px / rgb(248,232,184)（gold-100）——
+                    级差 0px，明度还倒挂 0.58 : 0.82。读起来不是"一块板的标题+八项服务"，
+                    而是"一句灰说明 + 一堆亮按钮"，标题等于不存在（层级全靠位置撑着）。
+                    桌面没有这一行（服务在码头门牌带上，不另立标题），所以这是手机独有的洞。
+
+                    修法：只抬字号到 16，与门牌名拉开 2px，与下面 12px 的副题拉开 4px。
+                    不动颜色：门牌是按钮、按钮本来就该比标题亮；标题的位置+字号已经足够立住。
+                    也不加 tracking —— 三个字加字距只是把「在城里」撑散，立不住层级。
+                  */}
+                  <h2 className="text-gold-300 font-serif text-[16px] mb-1">在城里</h2>
                   <p className="text-gold-500 font-serif text-[12px] mb-3">想去哪儿都可以，也可以直接回船上。</p>
                   <div className="grid grid-cols-2 gap-2">
                     {serviceEntries.map(s => {
