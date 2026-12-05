@@ -174,7 +174,10 @@ for (const vp of VIEWPORTS) {
     check(sail.total === 0 || sail.inView >= 1,
       `舰队：至少一条可点的推荐航线在首屏内（${sail.inView}/${sail.total}）`)
     /*
-     * 舰队是唯一一块 1280+ 走两栏的面板（左=我的船，右=船只与去处）。
+     * 舰队是唯一一块 1024+ 走两栏的面板（左=我的船，右=船只与去处）。
+     * 【分栏点 1280 → 1024（2026-12-05）】六视口实测：1024×768 单栏正文
+     * 981px、可视 663，要滚 318；两栏后 663/663，**一屏正好放下**。
+     * 768×1024 保持单栏（溢 62），那一档正文只有 688 宽，分栏才真的挤。
      * 两条判据都要有区分力：
      *  · 宽屏两栏必须真的并排 —— 只写 grid 类名、容器被 max-w 卡住或
      *    `display:contents` 没被断点覆盖，都会让它悄悄退回单栏（那就是改了个寂寞）；
@@ -194,7 +197,7 @@ for (const vp of VIEWPORTS) {
         sideBySide: live.length === 2 && live[0].right + 8 <= live[1].left,
       }
     })
-    const wide = vp.width >= 1280
+    const wide = vp.width >= 1024
     check(wide ? layout.sideBySide : layout.colCount === 0,
       `舰队：${wide ? '两栏并排' : '窄屏栏容器不占位'}（并排=${layout.sideBySide}，占位栏=${layout.colCount}）`)
     check(!wide || layout.over <= 4,

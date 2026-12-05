@@ -97,17 +97,43 @@ for (const f of IDS) {
 const sep = await page.evaluate(() => {
   const ids = ['crown', 'guild', 'scholars', 'brethren']
   const boxes = ids.map(id => document.querySelector(`[data-testid="faction-next-${id}"]`)?.parentElement?.getBoundingClientRect() ?? null)
-  const gaps = boxes.slice(1).map((b, i) => (b && boxes[i] ? Math.round(b.top - boxes[i].bottom) : null))
+  /*
+   * 【旧的量法在 2×2 之后读出 -39，是"同行两格"被当成"上下邻"】
+   * 原来四派单列上下排，`boxes[i+1].top - boxes[i].bottom` 就是席间。
+   * 1440（≥1024）改 2×2 之后，boxes[1] 与 boxes[0] 在同一行、top 相同，
+   * 这个差值是 **-高度**（实测 -39），判据恒红 —— 而屏幕上四派明明分得开。
+   * 现在按几何关系找真正的相邻对：top 相同（±4px）的归一行，
+   * 行内量左右间距、行间量上下间距，两种都要 ≥8。
+   */
+  const rows = []
+  for (const b of boxes) {
+    if (!b) continue
+    const r = rows.find(x => Math.abs(x.top - b.top) < 4)
+    if (r) r.items.push(b)
+    else rows.push({ top: b.top, items: [b] })
+  }
+  rows.sort((a, b) => a.top - b.top)
+  const gaps = []
+  rows.forEach((r, i) => {
+    const items = [...r.items].sort((a, b) => a.left - b.left)
+    for (let k = 1; k < items.length; k++) gaps.push(Math.round(items[k].left - items[k - 1].right))
+    if (i > 0) {
+      const prevBottom = Math.max(...rows[i - 1].items.map(x => x.bottom))
+      gaps.push(Math.round(r.top - prevBottom))
+    }
+  })
+  const layout = rows.map(r => r.items.length).join('+')
   const next = document.querySelector('[data-testid="faction-next-crown"]')
   const name = next?.parentElement?.querySelector('span')
   return {
     gaps,
+    layout,
     nextColor: next ? getComputedStyle(next).color : null,
     nameColor: name ? getComputedStyle(name).color : null,
   }
 })
-check(sep.gaps.length === 3 && sep.gaps.every(g => g !== null && g >= 8),
-  `四派之间留出间距、不贴成一段（${sep.gaps.join(' / ')}px ≥ 8）`)
+check(sep.gaps.length >= 3 && sep.gaps.every(g => g !== null && g >= 8),
+  `四派之间留出间距、不贴成一段（布局 ${sep.layout}，间距 ${sep.gaps.join(' / ')}px ≥ 8）`)
 check(sep.nextColor === 'rgba(244, 228, 193, 0.6)',
   `「再 +N 点」用淡墨、不与派系名争亮度（${sep.nextColor}）`)
 check(sep.nameColor !== sep.nextColor,

@@ -166,7 +166,7 @@ export default function FleetPanel() {
       footer="点一下选中、再点一下出航；或合上这屏去地图挑目的地"
       onClose={() => setActivePanel(null)}
     >
-        <div className="flex flex-col gap-3 min-[1280px]:grid min-[1280px]:grid-cols-2 min-[1280px]:items-start min-[1280px]:gap-x-8">
+        <div className="flex flex-col gap-3 min-[1024px]:grid min-[1024px]:grid-cols-2 min-[1024px]:items-start min-[1024px]:gap-x-8">
           {/*
             【四格仪表条】原来这里是"舰队名 + 金币"一行，紧跟一块三格总览
             （船只/均速/总货舱）—— 舰队名在顶栏副标题里已经有了，重复一遍
@@ -174,7 +174,7 @@ export default function FleetPanel() {
             "这条船队现在什么状态"四个数字在第一眼就能读完。
           */}
           <div className="grid grid-cols-4 rounded-sm border border-gold-700/25 bg-black/25 overflow-hidden
-            divide-x divide-gold-700/25 min-[1280px]:col-span-2">
+            divide-x divide-gold-700/25 min-[1024px]:col-span-2">
             <div className="px-3 py-2.5 min-w-0">
               <div className="t-caption tracking-[0.1em] text-gold-600 font-serif">金币</div>
               <div className="flex items-baseline gap-1 mt-0.5">
@@ -224,18 +224,21 @@ export default function FleetPanel() {
             只有"旗舰"那张船卡额外用淡金底 —— 那是这一屏唯一需要被挑出来的实体。
           */}
           {/*
-            【≥1280 两栏：左边"我的船"，右边"去哪 + 谁记得我"】
+            【≥1024 两栏：左边"我的船"，右边"去哪 + 谁记得我"】
             一栏排到 960px 时，1440 上左右各空 312px 却还要竖着滚 165px。
+            【分栏点 1280 → 1024（2026-12-05）】六视口实测：1024×768 单栏
+            正文 981px、可视 663，要滚 318；两栏后 663/663 一屏正好放下
+            （左栏 5 行、右栏 船只/推荐航线/四方态度 2×2）。768 那档保持单栏。
             拆栏的依据不是"字数差不多"，是**玩家读它的时机**：
             左栏是"我现在什么状况"（船长/军官/船员/船况/船只），
             右栏是"下一步做什么、世界怎么看我"（推荐航线/四方态度）。
 
-            实现细节：两栏容器在 1280 以下是 `display:contents` ——
+            实现细节：两栏容器在 1024 以下是 `display:contents` ——
             子项直接回到外层 flex 里，`gap-3` 与 `shortViewport` 的
             `order-first`（844×390 横屏时航线提到最前）都照旧生效。
             这比复制两份 JSX 稳：只有一套 DOM，不存在两处漂移。
           */}
-          <div className="contents min-[1280px]:flex min-[1280px]:min-w-0 min-[1280px]:flex-col min-[1280px]:gap-3">
+          <div className="contents min-[1024px]:flex min-[1024px]:min-w-0 min-[1024px]:flex-col min-[1024px]:gap-3">
           {/* 声望与船长特质：声望 ≥40 起港口交易享优惠 */}
           <div className="border-t border-gold-700/60 pt-3 space-y-1.5">
             {/*
@@ -433,7 +436,7 @@ export default function FleetPanel() {
             把船卡（148px）挪到右栏，左右变成 615 / 774，两个都进得去一屏。
             分栏依据仍是语义：左=人（船长/军官/船员/补给），右=船与去处。
           */}
-          <div className="contents min-[1280px]:flex min-[1280px]:min-w-0 min-[1280px]:flex-col min-[1280px]:gap-3">
+          <div className="contents min-[1024px]:flex min-[1024px]:min-w-0 min-[1024px]:flex-col min-[1024px]:gap-3">
           <div data-section="ships" className="border-t border-gold-700/60 pt-3 space-y-2">
             <h4 className="text-gold-400 font-serif t-body tracking-[0.16em] flex items-center gap-1">
               <Ship size={11} aria-hidden="true" />船只
@@ -544,10 +547,13 @@ export default function FleetPanel() {
                     <Anchor size={12} /> 推荐航线
                   </h4>
                   {/*
-                    【大屏放开 128px 的高度上限】两栏之后右栏有富余，而列表仍只露两条、
+                    【1280 起放开 128px 的高度上限】两栏之后右栏有富余，而列表仍只露两条、
                     还要在面板里再滚一次 —— 套娃滚动条是这一屏最差的体验。
                     1280 以上不设上限（这个港的推荐航线一般 3~6 条，全列得完）；
                     窄屏保持不变，短屏上它是唯一能被压缩的块。
+                    【1024 不收上限会多滚 75px】1024 视口低（768 高、可视 663），
+                    两栏之后这一屏就差最后一条航线的高度（实测溢出 75px）。
+                    所以上限只在 ≥1280 放开，1024 继续 max-h-32。
                   */}
                   <ScrollFade className="space-y-1.5 max-h-32 min-[1280px]:max-h-none overflow-y-auto scroll-parchment">
                     {availableRoutes.map(route => {
@@ -651,16 +657,16 @@ export default function FleetPanel() {
           {/*
             【派系态度：世界上有人记得你做过什么】
 
-            ≥1280 时四家排成 2×2。原因不是"好看"，是高度：
+            ≥1024 时四家排成 2×2。原因不是"好看"，是高度：
             竖排四家（每家两行小字）要 300px，是右栏超标的主因 ——
             实测中局 1440 上右栏 714px 超出可视区 54px、1280 上超出 154px，
             换句话说四家里的最后一家永远要滚一下才看得见。2×2 之后
             右栏降到 584px，两档视口都进得去。四家的信息一条不少。
           */}
           <div data-section="factions" className="border-t border-gold-700/60 pt-3 space-y-2
-            min-[1280px]:grid min-[1280px]:grid-cols-2 min-[1280px]:items-start
-            min-[1280px]:gap-x-7 min-[1280px]:gap-y-2 min-[1280px]:space-y-0">
-            <div className="flex items-center justify-between min-[1280px]:col-span-2">
+            min-[1024px]:grid min-[1024px]:grid-cols-2 min-[1024px]:items-start
+            min-[1024px]:gap-x-7 min-[1024px]:gap-y-2 min-[1024px]:space-y-0">
+            <div className="flex items-center justify-between min-[1024px]:col-span-2">
               <h4 className="text-gold-400 font-serif t-body tracking-[0.16em] flex items-center gap-1">
                 <Globe size={11} aria-hidden="true" />四方态度
               </h4>
@@ -685,7 +691,7 @@ export default function FleetPanel() {
               const next = nextPerks(f, rep)
               const owned = ownedPerks(f, rep)
               return (
-                <div key={f.id} className="t-body font-serif pt-2 first:pt-0 min-[1280px]:pt-0">
+                <div key={f.id} className="t-body font-serif pt-2 first:pt-0 min-[1024px]:pt-0">
                   <div className="flex items-center justify-between">
                     <span className="text-gold-400 flex items-center gap-1.5">
                       <Badge kind="faction" id={f.id} fallback={f.icon} size={15} />
@@ -732,7 +738,7 @@ export default function FleetPanel() {
           </div>
 
           {currentRoute && (
-            <div className="border-t border-gold-700/30 pt-2 min-[1280px]:col-span-2">
+            <div className="border-t border-gold-700/30 pt-2 min-[1024px]:col-span-2">
               <div className="flex items-center justify-center gap-1.5 text-gold-400 font-serif text-sm">
                 <Sailboat size={13} aria-hidden="true" />
                 航行中... {Math.round(routeProgress * 100)}%
