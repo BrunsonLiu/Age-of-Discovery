@@ -132,6 +132,34 @@ for (const w of widths) {
     check(s.offRight.length === 0, `面板 ${p} 无横向越界${s.offRight.length ? '：' + s.offRight.map(o => `${o.tag}@${o.right}`).join(', ') : ''}`)
     check(s.textClip.length === 0, `面板 ${p} 无文字被裁${s.textClip.length ? '：' + s.textClip.map(o => `「${o.text}」${o.sw}>${o.cw}`).join(', ') : ''}`)
     noPageOverflow(s, `面板 ${p}`)
+    /*
+     * 【任务页「还没到火候」：≥1024 分两列，且标题不许被截】
+     * 这一组 21 条在 1440 下占 1000px（整页 1535 的三分之二），是这一页要滚 750px
+     * 的主因；改 multicol 两列后整页 1055、溢出 270。
+     * 先按 md(768) 做过一版，768 每列 336 → 标题只剩 38px，
+     * 「香料合约」「丝路余晖」被省略号吃掉半截，所以断点是 lg。
+     * 两条一起卡：列数对不上 = 布局回退；标题被截 = 为了压高度牺牲了字。
+     */
+    if (p === 'task') {
+      const tk = await page.evaluate(() => {
+        const rows = [...document.querySelectorAll('[data-testid^="task-locked-"]')]
+        const xs = []
+        for (const r of rows) {
+          const x = Math.round(r.getBoundingClientRect().left)
+          if (!xs.some(v => Math.abs(v - x) < 3)) xs.push(x)
+        }
+        const clip = rows.map(r => {
+          const h = r.querySelector('h3')
+          return h && h.scrollWidth > h.clientWidth + 1 ? (h.textContent || '').trim().slice(0, 10) : null
+        }).filter(Boolean)
+        return { n: rows.length, cols: xs.length, clip }
+      })
+      const want = w >= 1024 ? 2 : 1
+      check(tk.n === 0 || tk.cols === want,
+        `任务页：锁定清单 ${want} 列（实测 ${tk.cols} 列 / ${tk.n} 条，视口 ${w}）`)
+      check(tk.clip.length === 0,
+        `任务页：锁定行的标题不被截断（${tk.clip.join('、') || '无'}）`)
+    }
     // 关掉
     /*
      * 【不能靠再点一次侧栏按钮】面板改成整屏之后，打开期间 `chartUiVisible`

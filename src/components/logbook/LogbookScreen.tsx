@@ -438,12 +438,27 @@ function TaskPage() {
               玩家滚三屏都滚不到底，而这三屏里没有一件是他现在能做的事。
               密度就是层级：**能动手的用大卡、还不能动的用一行**。
               现在标题与"几时/在哪能接"同排、右对齐，每条 40px，22 条 = 880px。
+
+              【仍然太长：1440 实测 21 条 1000px，占整页 1535 的三分之二】
+              这一页要滚 750px，其中 1000px 是这张"现在动不了"的清单。
+              ≥1024 改成两列（`columns-2`）：列优先、按高度自动平衡，
+              21 条变 11 行，1440 实测整页 1535 → 1055，溢出 750 → 270。
+              用 multicol 而不是 grid：清单是"按天数从上往下查"的，
+              grid 的行优先会把顺序读成 1→2、3→4 横着走。
+              每条 `break-inside-avoid`，卡片不会被劈成两半。
+
+              【断点是 lg 不是 md：768 两列会把标题切掉】先按 md(768) 做过一版，
+              768 下单栏正文 688 → 每列 336，减去类型签与「第 30 天 · 在开普敦接」
+              之后标题只剩 38px —— 实测「香料合约」「丝路余晖」「要塞的火炮」
+              全被省略号吃掉半截。1024 起主内容 944 → 每列 464，实测四种宽度
+              1440/1280/1024 全部无截断；768 宁可再生 480px 滚动，也不截字。
             */}
+            <div className="lg:columns-2 lg:gap-x-4">
             {locked.map(t => (
               <div
                 key={t.id}
                 data-testid={`task-locked-${t.id}`}
-                className="flex items-center gap-2.5 rounded-sm border border-gold-700/15 bg-black/10 px-3 py-2"
+                className="mb-2 flex break-inside-avoid items-center gap-2.5 rounded-sm border border-gold-700/15 bg-black/10 px-3 py-2"
               >
                 {/*
                   320：这一行只有 256px，类型签 38 + 「第 30 天 · 在塞维利亚接」132
@@ -463,6 +478,7 @@ function TaskPage() {
                 </span>
               </div>
             ))}
+            </div>
           </Section>
         )}
 
@@ -950,7 +966,16 @@ function RivalPage() {
         />
         <div className="mt-2" />
         <div className="rounded-sm border border-gold-700/25 bg-black/20 overflow-hidden">
-          <div className="hidden md:grid grid-cols-[minmax(0,1fr)_5.6rem_4.4rem_6.2rem_5rem] gap-4 px-3 py-1.5 border-b border-gold-700/20 text-xs font-serif text-gold-600">
+          {/*
+            【768 这一档名字列只剩 33px，五个字的名字全被截成「"白银】实测。
+            五列固定宽 5.6+4.4+6.2+5 = 21.2rem（339px）+ 4 个 16px 间距 = 403，
+            加上左右 padding 24 —— 456 已经比 768 下可用的 462 只剩 6px，
+            留给 `minmax(0,1fr)` 的名字列只有 32.8px（截图里是「"白银」「"黑帆」
+            「"星眸」三行残字，这一页唯一要回答的"谁排第几"直接没了）。
+            做法：md 用紧凑列宽（60.8/51.2/67.2/62.4，刚好放下「6000 #1」这档），
+            名字列 `minmax(6.5rem,1fr)` → 768 实测 132px；xl 回到原列宽。
+          */}
+          <div className="hidden md:grid grid-cols-[minmax(6.5rem,1fr)_3.8rem_3.2rem_4.2rem_3.9rem] xl:grid-cols-[minmax(0,1fr)_5.6rem_4.4rem_6.2rem_5rem] gap-4 px-3 py-1.5 border-b border-gold-700/20 text-xs font-serif text-gold-600">
             <span>船长</span>
             <span className="text-right pr-[26px]">金币</span>
             <span className="text-right pr-[26px]">声望</span>
@@ -972,7 +997,7 @@ function RivalPage() {
                 data-testid={`standing-${b.item.key}`}
                 data-you={b.item.you ? '1' : '0'}
                 className={`grid grid-cols-2 gap-x-3 gap-y-1 px-3 py-2 t-body font-serif
-                  md:grid-cols-[minmax(0,1fr)_5.6rem_4.4rem_6.2rem_5rem] md:items-center md:gap-4 md:py-1.5
+                  md:grid-cols-[minmax(6.5rem,1fr)_3.8rem_3.2rem_4.2rem_3.9rem] xl:grid-cols-[minmax(0,1fr)_5.6rem_4.4rem_6.2rem_5rem] md:items-center md:gap-4 md:py-1.5
                   ${b.item.you ? 'bg-gold-700/15 border-l-2 border-l-gold-500' : 'border-l-2 border-l-transparent'}`}
               >
                 <span

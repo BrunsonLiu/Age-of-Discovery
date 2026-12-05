@@ -266,6 +266,44 @@ check(units.totals >= 3 && units.bare === 0,
   `竞争船长卡写「共 N 人」而不是裸数字（${units.totals} 处带单位 / ${units.bare} 处裸的）`)
 check(units.rumor, '「酒馆里传的话」的计数带「条」')
 
+/*
+ * ── 七、768 这一档：名字列不许被压成残字 ──
+ *
+ * 【实测过的事故】五列本来都是固定宽（5.6+4.4+6.2+5 = 21.2rem）+ 4 个 16px 间距
+ * + 左右 padding 24 = 456px；768 视口下这张表只有 462 可用，留给
+ * `minmax(0,1fr)` 的名字列只剩 **32.8px** —— 截图里三行是
+ * 「"白银」「"黑帆」「"星眸」：这一页唯一要回答的"谁排第几"没了。
+ * 1440（名字列 573）与 1024（614）都正常，所以只跑桌面那一档永远发现不了。
+ * 现在 md 档用紧凑列宽、xl 回到原值；判据直接量"名字是否被切"，
+ * 加上"名字列至少 5 个汉字宽"，两条一起卡住"把固定列又调回去"。
+ */
+await page.setViewport({ width: 768, height: 768 })
+await sleep(400)
+await openWith(700, 12, 4)
+const names768 = await page.evaluate(() => {
+  const rows = [...document.querySelectorAll('[data-testid^="standing-"]')]
+  return rows.map(el => {
+    const name = el.querySelector('[data-field="name"]')
+    if (!name) return null
+    return {
+      t: name.textContent.trim(),
+      w: Math.round(name.getBoundingClientRect().width),
+      clipped: name.scrollWidth > name.clientWidth + 1,
+    }
+  }).filter(Boolean)
+})
+const fs768 = await page.evaluate(() => {
+  const el = document.querySelector('[data-testid^="standing-"] [data-field="name"]')
+  return el ? parseFloat(getComputedStyle(el).fontSize) : 0
+})
+check(names768.length === 4, `768：座次表四行都在（${names768.length}）`)
+check(names768.every(r => !r.clipped),
+  `768：船长名字不被截断（${names768.filter(r => r.clipped).map(r => r.t).join('、') || '全部完整'}）`)
+check(names768.every(r => r.w >= fs768 * 5),
+  `768：名字列至少 5 个字宽（${names768.map(r => r.w).join('/')}px，字号 ${fs768}）`)
+await page.setViewport({ width: 1440, height: 900 })
+await sleep(300)
+
 check(errs.length === 0, `无 pageerror（${errs.slice(0, 2).join(' | ')}）`)
 
 console.log(`\n${pass} 通过 / ${fails.length} 失败`)
