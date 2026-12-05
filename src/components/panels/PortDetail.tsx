@@ -386,9 +386,19 @@ export default function PortDetail() {
         {/*
           * 【1440 上这一列只用到 896 里的 896，右边空 272px，6 个小节还要往下滚】
           * 宽屏改两栏：每节自带 `border-t`，两列排下来像一张两栏的港务表。
-          * 只在 ≥1280 生效 —— 1024 的可用宽（896-80 内边距）分两栏会挤。
+          *
+          * 【分栏点从 1280 降到 1024（2026-12-05）】上一版写"1024 分两栏会挤"，
+          * 那是没量过的猜测。同一局（停塞维利亚、船有伤、5 个服务全开）
+          * 六个视口实测正文需求：
+          *   1024×768  1357px 需滚 694  ← 改成两栏后 1011px，需滚 348
+          *   1280×800  1011px 需滚 316
+          *   1440×900  1011px 需滚 216
+          * 1024 两栏后的 1011 与 1280 一栏的值**完全相等**，说明 896-80 分两栏
+          * 没有挤到换行（每栏 394，服务铜牌 4+1 的排法与 1440 逐像素一致）。
+          * 真正挤下去的是 768~1023 这一档（正文 688 以下），继续留单栏。
+          * 1024 是 iPad 横屏 / 老笔记本的宽度，这一档原来要滚 2 屏才能到底。
           */}
-        <div className={`space-y-3 ${short ? 'mt-2.5' : 'mt-4'} min-[1280px]:grid min-[1280px]:grid-cols-2 min-[1280px]:gap-x-7 min-[1280px]:gap-y-3 min-[1280px]:space-y-0 min-[1280px]:items-start`}>          {isAtPort && (
+        <div className={`space-y-3 ${short ? 'mt-2.5' : 'mt-4'} min-[1024px]:grid min-[1024px]:grid-cols-2 min-[1024px]:gap-x-7 min-[1024px]:gap-y-3 min-[1024px]:space-y-0 min-[1024px]:items-start`}>          {isAtPort && (
             <div className="border-t border-gold-700/60 pt-3">
               <h4 className="text-gold-400 font-serif t-body tracking-[0.16em] mb-2 flex items-center gap-1">
                 <Anchor size={14} /> 港口服务
@@ -627,7 +637,7 @@ export default function PortDetail() {
           )}
 
           {isAtPort && portTasks.length > 0 && (
-            <div className="border-t border-gold-700/60 pt-3 min-[1280px]:col-span-2">
+            <div className="border-t border-gold-700/60 pt-3 min-[1024px]:col-span-2">
               <h4 className="text-gold-400 font-serif t-body tracking-[0.16em] mb-2 flex items-center gap-1">
                 <ScrollText size={12} /> 可接任务
               </h4>
@@ -637,9 +647,9 @@ export default function PortDetail() {
                 三条任务并排之后每张 ~340px，标题/奖励/目的地在同一张卡里，
                 「接受」就在奖励旁边，眼睛不用横跨整屏去找。
               */}
-              <div className="min-[1280px]:grid min-[1280px]:grid-cols-3 min-[1280px]:gap-2">
+              <div className="min-[1024px]:grid min-[1024px]:grid-cols-3 min-[1024px]:gap-2">
               {portTasks.slice(0, 3).map(task => (
-                <div key={task.id} className="inlay--flat rounded p-1.5 mb-1 min-[1280px]:mb-0">
+                <div key={task.id} className="inlay--flat rounded p-1.5 mb-1 min-[1024px]:mb-0">
                   <div className="flex items-center justify-between">
                     <span className="text-gold-200 t-body font-serif">{task.title}</span>
                     <button
