@@ -335,13 +335,22 @@ for (const vp of VIEWPORTS) {
      * auditJs 把带 `truncate` 的当"有意为之"放过，而任务卡的标题恰恰曾经是 truncate：
      * 320 实测「送一船生丝去满剌加」渲染成「送一船生丝去满…」—— 送货单最重要的
      * 目的地没了。改成换行后又出现第二行只有一个「加」。
-     * 这里单独量"卡片标题"（15px 的 h3，locked 列表的 13px 行不算）：
-     * 不截断；若折行，末行不能短于 1.6 个字号（≈一个孤字）。
+     * 这里单独量"卡片标题"：不截断；若折行，末行不能短于 1.6 个字号（≈一个孤字）。
+     *
+     * 怎么认出"卡片标题"：**不能按字号认**。第一版用「字号 ≈ 15px」过滤，那时标题
+     * 写死 15；后来标题改成 `text-[15px] md:text-base`（桌面 16，与 `.t-body` 的 14
+     * 保持 2px 级差），844 一档立刻 0 张 —— 判据红在"没有卡"，而不是"卡有问题"。
+     * 改成认结构：卡片标题的祖先 `div.flex.items-baseline` 的**紧邻下一个兄弟**
+     * 是那张卡的正文 `p.t-body`。「还没到火候」的锁定行（`h3.t-body.truncate`，
+     * 下一个兄弟是另一条锁定行）与分区标题（下一个兄弟不是 p）都不会被算进来。
      */
     if (pg === 'task') {
       const titles = await page.evaluate(() => {
         const root = document.querySelector('[data-testid="logbook-page-task"]')
-        const hs = [...root.querySelectorAll('h3')].filter(h => Math.abs(parseFloat(getComputedStyle(h).fontSize) - 15) < 0.5)
+        const hs = [...root.querySelectorAll('h3')].filter(h => {
+          const p = h.parentElement?.nextElementSibling
+          return !!p && p.tagName === 'P' && /t-body/.test(p.className)
+        })
         return hs.map(h => {
           const r = document.createRange()
           r.selectNodeContents(h)

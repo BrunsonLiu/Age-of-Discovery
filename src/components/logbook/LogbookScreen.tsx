@@ -365,7 +365,21 @@ function TaskPage() {
                 */}
                 <div className="flex items-baseline gap-2">
                   <Tag>{TYPE_LABEL[t.type] ?? t.type}</Tag>
-                  <h3 className="min-w-0 font-serif text-[15px] text-gold-200 leading-snug [text-wrap:balance]">{t.title}</h3>
+                  {/*
+                    【标题 15 → md:16：级差不许随屏幕缩小】
+                    标题原来写死 `text-[15px]`，而正文是 `.t-body`（手机 13 / 桌面 14）。
+                    于是同一张卡，手机上标题比正文大 2px、**桌面上只大 1px** ——
+                    越大的屏层级越弱，正好反了。实测（三档同一张卡）：
+                      390  标题 15 / 正文 13 → 级差 2
+                      768  标题 15 / 正文 14 → 级差 1
+                      1440 标题 15 / 正文 14 → 级差 1
+                    1px 在中文里读不出层级（同一张 1440 截图里标题与说明看起来一样大，
+                    层级全靠颜色 gold-200 / gold-500 撑着）。现在桌面补 1px 到 16，
+                    两档级差都回到 2 —— 规则跟着 `.t-body` 走，而不是又写死一个数。
+                    其余 `text-[15px]` 不动：那些是数字（tab 读数、单价、天数）与主按钮，
+                    与正文字号的级差不是同一件事。
+                  */}
+                  <h3 className="min-w-0 font-serif text-[15px] md:text-base text-gold-200 leading-snug [text-wrap:balance]">{t.title}</h3>
                 </div>
                 <p className="t-body font-serif text-gold-500 mt-1 leading-relaxed">{t.description}</p>
                 <Reward gold={gold(t.reward.gold, t.type)} fame={t.reward.fame} />
@@ -391,7 +405,8 @@ function TaskPage() {
                   {/* 同一件事：手上这单的标题也不许截（没有右侧按钮，但行更窄） */}
                   <div className="flex items-baseline gap-2">
                     <Tag>{TYPE_LABEL[t.type] ?? t.type}</Tag>
-                    <h3 className="min-w-0 font-serif text-[15px] text-gold-200 leading-snug [text-wrap:balance]">{t.title}</h3>
+                    {/* 同上：桌面补到 16，与 `.t-body` 的 14 保持 2px 级差 */}
+                    <h3 className="min-w-0 font-serif text-[15px] md:text-base text-gold-200 leading-snug [text-wrap:balance]">{t.title}</h3>
                   </div>
                   <p className="t-body font-serif text-gold-500 mt-1">
                     目的地：{ports.find(p => p.id === (t.targetPortId ?? t.portId))?.nameCn ?? '—'}

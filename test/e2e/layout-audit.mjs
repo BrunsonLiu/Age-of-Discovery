@@ -159,6 +159,31 @@ for (const w of widths) {
         `任务页：锁定清单 ${want} 列（实测 ${tk.cols} 列 / ${tk.n} 条，视口 ${w}）`)
       check(tk.clip.length === 0,
         `任务页：锁定行的标题不被截断（${tk.clip.join('、') || '无'}）`)
+      /*
+       * 【委托卡的标题级差：≥2px，且不许随屏幕缩小】
+       * 标题原来写死 15px，正文是 `.t-body`（手机 13 / 桌面 14）——
+       * 于是手机上级差 2px、桌面只剩 1px，越大的屏层级越弱。
+       * 1440 的 2x 截图里标题与说明看起来一样大（层级全靠颜色撑）。
+       * 判据落在「量出来的字号差」，不落类名：改回 15 时这一条立刻红。
+       */
+      const gap = await page.evaluate(() => {
+        const out = []
+        for (const h of document.querySelectorAll('[data-testid="logbook-page-task"] h3')) {
+          // 只认"卡片标题"：它的**紧邻下一个兄弟**是那张卡的正文 p.t-body。
+          // 分区标题（眼下能接 / 手上这单）也是 h3，下一个兄弟是卡片容器而不是 p ——
+          // 第一版按"祖先后代里有 p.t-body"找，把分区标题也算进去了（量表 0px 假红）。
+          const p = h.parentElement?.nextElementSibling
+          if (!p || p.tagName !== 'P' || !/t-body/.test(p.className)) continue
+          out.push({
+            t: (h.textContent || '').trim().slice(0, 8),
+            d: +(parseFloat(getComputedStyle(h).fontSize) - parseFloat(getComputedStyle(p).fontSize)).toFixed(1),
+          })
+        }
+        return out
+      })
+      const thin = gap.filter(g => g.d < 2)
+      check(gap.length > 0 && thin.length === 0,
+        `任务页：委托卡标题比正文大 ≥2px（${gap.map(g => `${g.t} ${g.d}px`).join('、') || '没量到卡片'}）`)
     }
     // 关掉
     /*
