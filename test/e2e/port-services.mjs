@@ -227,6 +227,12 @@ const head = await page.evaluate(() => {
       return c ? Math.round(c.getBoundingClientRect().width) : null
     })(),
     imgW: ir ? Math.round(ir.width) : null,
+    /* 五个铜牌的排布：3+2 是设计（见 PortDetail 那段注释），4+1 会出"假主按钮" */
+    serviceRows: [...new Set(services.map(el => Math.round(el.getBoundingClientRect().top)))].length,
+    serviceW: (() => {
+      const ws = services.map(el => Math.round(el.getBoundingClientRect().width))
+      return ws.length ? [Math.min(...ws), Math.max(...ws)] : null
+    })(),
   }
 })
 if (head.services > 0) {
@@ -248,10 +254,31 @@ if (head.services > 0) {
    * **港口图不许被撑成半屏**（它的作用是"认路"，不是主角），
    * 所以直接量图片宽度（原来靠"正文容器叫 max-w-3xl"间接推）。
    */
-  check(head.contentW !== null && head.contentW <= 920,
-    `正文限宽（实际 ${head.contentW}）—— 面板不再是一条窄巷`)
+  /*
+   * 【2026-12-05 从「≤920」改成区间】宽档 896 → 1152（`width="lg"`，与贸易相同）。
+   * 896 是当年"一条窄巷"的修法：1440 下两侧各空 272，两个 394 的栏并排，
+   * 每行只放得下 26 个汉字；正文提到 1152 后两栏各 522（35 字/行），
+   * 两侧留白 272 → 144，与贸易面板一致。同一局实测整屏 1011 → 977px。
+   * 顺带的好处：五个服务铜牌从「4+1」回到**一行五个**（5×88+24 < 522）。
+   * 判据仍要有区分力：写死 ≤920 或 ≤1200 都测不出"退回 896"，
+   * 所以量成一个窄区间 —— 上界留给 padding 误差，下界卡住 896 那一档。
+   */
+  check(head.contentW !== null && head.contentW >= 1100 && head.contentW <= 1180,
+    `正文宽在 1152 档（实际 ${head.contentW}）—— 不再是 896 的窄巷`)
   check(head.imgW !== null && head.imgW <= 480,
     `港口图不超过 480px（实际 ${head.imgW}）—— 它是认路用的，不许占半屏`)
+  /*
+   * 【五个铜牌排成 3+2，宽度不许悬殊】
+   * 曾经的排法是 `md:basis-20%`（按视口假设"一行五个"）：1440 两栏各 522 放得下
+   * 5×88+24=464，看着没问题；1024 两栏各 418 放不下，于是退成 **4+1** ——
+   * 第五个「造船厂」独占整行（394 宽 vs 其它 94），读起来像主按钮，其实五个平级。
+   * 现在固定 1/3：永远 3 个一行、2 个各占一半（226 / 149，1.5 倍）。
+   * 判据两条一起卡：行数必须 2，且最宽/最窄比 ≤1.8 —— 只卡行数的话，
+   * "五个一行"（1 行）与"4+1"（2 行但 4.2 倍）会从两边漏过去。
+   */
+  const [wMin, wMax] = head.serviceW ?? [0, 0]
+  check(head.serviceRows === 2 && wMax / Math.max(1, wMin) <= 1.8,
+    `五个服务铜牌排成 3+2、宽度不悬殊（${head.serviceRows} 行，${wMin}/${wMax} = ${(wMax / Math.max(1, wMin)).toFixed(1)} 倍）`)
 }
 
 /*

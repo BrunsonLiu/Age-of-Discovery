@@ -228,7 +228,7 @@ export default function PortDetail() {
       tabs={DOCK_TABS}
       activeTab="port"
       onTab={setActivePanel}
-      width="wide"
+      width="lg"
       title={port.nameCn}
       subtitle={`第 ${fleet.day} 天 · ${fleet.isSailing ? '在海上' : '已靠岸'}`}
       /* "都是真按钮"是写给自己的辩解，不是给玩家的信息：脚注要说清这里有什么 */
@@ -410,6 +410,16 @@ export default function PortDetail() {
                 改成拉伸填满：第一行三个等宽，第二行两个各占一半。
                 网格不该为了"整齐的列宽"留下一个假空位。
               */}
+              {/*
+                【一律 3+2，不按视口切一行五个】原来 `md:basis-20%` 假设视口宽
+                就等于容器宽：1440 两栏各 522 时 5×88+24=464 放得下（一行五个），
+                但 1024 两栏各 418 放不下 → 变成 4+1，「造船厂」**独占整行**
+                （394 宽 vs 其它 94），读起来像这是主按钮，其实五个是平级的。
+                改成固定 1/3：永远 3 个一行 + 2 个各占一半，两种宽度下都填满。
+                试过容器查询（`@container` + `@[29rem]:`）按容器宽切换，
+                本项目 Tailwind 3.4.19 没生成任何 container-type 规则（实测 CSS 里 0 条），
+                所以退回纯 flex 方案 —— 少一行不如没有假主按钮。
+              */}
               <div className="flex flex-wrap gap-1.5">
                 {port.services.map(svc => (
                   <button
@@ -440,7 +450,7 @@ export default function PortDetail() {
                      * "被按下"的回执；凹陷槽读作"这里是个输入框/展示位"。
                      * 原来用 inlay + 1px 金边，在深棕面板上是一块扁平色块。
                      */
-                    className="flex-1 basis-[calc(33.333%-0.4rem)] md:basis-[calc(20%-0.5rem)] min-w-[5.5rem] flex items-center justify-center gap-1.5
+                    className="flex-1 basis-[calc(33.333%-0.4rem)] min-w-[5.5rem] flex items-center justify-center gap-1.5
                       plate-btn rounded px-2 py-1.5 t-body text-gold-300 font-serif
                       transition-colors hover:text-gold-200"
                   >
@@ -464,7 +474,7 @@ export default function PortDetail() {
                     }}
                     data-service="tribute"
                     aria-label="跳到交勘合那一栏"
-                    className="flex-1 basis-[calc(33.333%-0.4rem)] md:basis-[calc(20%-0.5rem)] min-w-[5.5rem] flex items-center justify-center gap-1.5
+                    className="flex-1 basis-[calc(33.333%-0.4rem)] min-w-[5.5rem] flex items-center justify-center gap-1.5
                       plate-btn rounded px-2 py-1.5 t-body text-gold-300 font-serif
                       transition-colors hover:text-gold-200"
                   >
