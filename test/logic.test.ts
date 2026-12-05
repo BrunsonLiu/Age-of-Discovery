@@ -17137,10 +17137,21 @@ console.log('== 帧率撑不住时，画质预设是最后一道闸 ==')
    * 裸文字 `<span>士气+8</span>`"之后**没红** —— 9 减 1 还是 ≥7。
    * 判据要能区分"少了一个"，就得钉到区块上：补给 2 个、休整区 7 个（3+4）。
    */
-  const supplyBlock = pd.slice(pd.indexOf('data-service-anchor="supply"'), pd.indexOf('港口休整'))
+  /*
+   * 【切片的搜索起点必须从锚点之后开始（2026-12-05 第三次踩）】
+   * `pd.indexOf('港口休整')` 原本从文件头找。这轮在两栏网格那段注释里写了
+   * "补给物资（80）与港口休整（274）同排"，于是右界指到了第 400 行的注释，
+   * 切出**空串** —— 两条同时红：「补给区实测 0」「休整区实测 9」（0+2+7）。
+   * 注释里出现分区名是正常写作，不能让注释决定切片位置；
+   * 所以右界一律从锚点位之后开始搜。
+   */
+  const supplyAt = pd.indexOf('data-service-anchor="supply"')
+  const restAt = pd.indexOf('港口休整', supplyAt)
+  const retireAt = pd.indexOf('data-service-anchor="retire"', restAt)
+  const supplyBlock = pd.slice(supplyAt, restAt)
   // 切片右界用 `data-service-anchor="retire"`，不能用「金盆洗手」——那个词在文件开头的
   // 注释里先出现过一次，indexOf 会指到第 71 行，切出空串（实测 chips=0 假红）
-  const restBlock = pd.slice(pd.indexOf('港口休整'), pd.indexOf('data-service-anchor="retire"'))
+  const restBlock = pd.slice(restAt, retireAt)
   const countIn = (t: string) => (t.match(/<EffectChip /g) ?? []).length
   assert(countIn(supplyBlock) === 2, `③ 补给区是"食物/淡水"两枚芯片（实测 ${countIn(supplyBlock)}）`)
   assert(countIn(restBlock) === 7, `③ 休整区是 3+4 枚芯片（实测 ${countIn(restBlock)}）`)

@@ -289,10 +289,14 @@ if (head.services > 0) {
  * 两列 380"—— 那是猜的。同一局六个视口量下来：1024 单栏正文 1357px（要滚 694），
  * 两栏后 1011px（滚 348），与 1280 单栏的值**一模一样**，压根没挤。
  * 这一档是 iPad 横屏 / 老笔记本，原来要滚 2 屏才到底。
+ *
+ * 【再降到 768 同日】`useIsMobile` 的分界是 `<768`，768 本身是桌面结构，
+ * iPad 竖屏 768×1024 单栏 1357（滚 438）、两栏 1062（滚 143）。每栏 330，
+ * 逐块量过只有「退役」那一行需要配合（见下面 retire 段）。
  * 判据量"小节标题有几个不同的左边缘"，1 列 / 2 列直接可数。
  */
 {
-  for (const [w, want] of [[1440, 2], [1366, 2], [1024, 2]]) {
+  for (const [w, want] of [[1440, 2], [1366, 2], [1024, 2], [768, 2]]) {
     await page.setViewport({ width: w, height: 900 })
     await sleep(700)
     const info = await page.evaluate(() => {
@@ -320,6 +324,51 @@ if (head.services > 0) {
       else check(info.taskOffset < info.clientH - 40,
         `1440：可接任务在首屏内（距正文顶 ${info.taskOffset}px / 可视 ${info.clientH}px）`)
     }
+  }
+  await page.setViewport({ width: 1440, height: 900 })
+}
+
+/*
+ * 【退役那行：说明文字不许被压折行】
+ * 768 两栏后每栏 330，而「金盆洗手：把这一局收在一份生涯评价上」14px 下要 252px，
+ * 右侧按钮 92 —— 加起来 344 > 330。原来只有 `justify-between`，flex 的默认行为是
+ * **先把文字压窄**（min-width:auto 对中文等于一个字），于是文字被压到 238 折成 2 行、
+ * 按钮端端正正挂在第 1 行，读起来像一句话断在半截。现在文字 `flex-none`（不许压缩）
+ * + 行 `flex-wrap`，一行放不下时换行的是按钮。
+ * 判据量三件事，缺一不可：
+ *   ① 文字必须 1 行（Range.getClientRects 按 top 去重，rect 数 ≠ 行数）；
+ *   ② 按钮自己不许被压到截字（scrollWidth ≤ clientWidth）；
+ *   ③ 文字与按钮不许重叠（换个写法很容易把按钮绝对定位糊上去）。
+ */
+{
+  for (const w of [768, 1024]) {
+    await page.setViewport({ width: w, height: w === 768 ? 1024 : 900 })
+    await sleep(700)
+    const r = await page.evaluate(() => {
+      const box = document.querySelector('[data-service-anchor="retire"]')
+      if (!box) return { err: 'no-retire' }
+      const span = [...box.querySelectorAll('span')].find(e => /金盆洗手：/.test(e.textContent || ''))
+      const btn = box.querySelector('[data-testid="retire-open"]')
+      if (!span || !btn) return { err: 'no-parts' }
+      const lineTops = []
+      const rg = document.createRange(); rg.selectNodeContents(span)
+      for (const rc of rg.getClientRects()) {
+        if (!lineTops.some(t => Math.abs(t - rc.top) < 3)) lineTops.push(rc.top)
+      }
+      const sb = span.getBoundingClientRect(), bb = btn.getBoundingClientRect()
+      const overlap = sb.left < bb.right && bb.left < sb.right && sb.top < bb.bottom && bb.top < sb.bottom
+      return {
+        colW: Math.round(box.getBoundingClientRect().width),
+        lines: lineTops.length,
+        spanW: Math.round(sb.width),
+        btnW: Math.round(bb.width),
+        clipped: btn.scrollWidth > btn.clientWidth + 1,
+        overlap,
+      }
+    })
+    if (r.err) { check(false, `${w}：找不到退役区块（${r.err}）`); continue }
+    check(r.lines === 1 && !r.clipped && !r.overlap,
+      `${w}：退役说明文字单行、按钮不截不压（栏宽 ${r.colW}，文字 ${r.spanW} 占 ${r.lines} 行，按钮 ${r.btnW}，截=${r.clipped}，叠=${r.overlap}）`)
   }
   await page.setViewport({ width: 1440, height: 900 })
 }

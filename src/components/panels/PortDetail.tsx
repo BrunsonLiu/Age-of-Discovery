@@ -387,18 +387,28 @@ export default function PortDetail() {
           * 【1440 上这一列只用到 896 里的 896，右边空 272px，6 个小节还要往下滚】
           * 宽屏改两栏：每节自带 `border-t`，两列排下来像一张两栏的港务表。
           *
-          * 【分栏点从 1280 降到 1024（2026-12-05）】上一版写"1024 分两栏会挤"，
+          * 【分栏点 1280 → 1024（2026-12-05）】上一版写"1024 分两栏会挤"，
           * 那是没量过的猜测。同一局（停塞维利亚、船有伤、5 个服务全开）
-          * 六个视口实测正文需求：
-          *   1024×768  1357px 需滚 694  ← 改成两栏后 1011px，需滚 348
-          *   1280×800  1011px 需滚 316
-          *   1440×900  1011px 需滚 216
-          * 1024 两栏后的 1011 与 1280 一栏的值**完全相等**，说明 896-80 分两栏
-          * 没有挤到换行（每栏 394，服务铜牌 4+1 的排法与 1440 逐像素一致）。
-          * 真正挤下去的是 768~1023 这一档（正文 688 以下），继续留单栏。
-          * 1024 是 iPad 横屏 / 老笔记本的宽度，这一档原来要滚 2 屏才能到底。
+          * 六个视口实测正文需求 / 需滚：
+          *   390×844   1598 / 870   单栏（手机档，结构级移动布局）
+          *   768×1024  1357 / 438 → 两栏 1062 / 143   ← 这一档就是 iPad 竖屏
+          *   1024×768  1357 / 694 → 两栏 1011 / 348
+          *   1280×800  1011 / 316（单栏时的值，与 1024 两栏完全相等）
+          *   1440×900  1011 / 216
+          *
+          * 【为什么一路降到 768】`useIsMobile` 的分界是 `<768`（MOBILE_BREAKPOINT），
+          * 所以 768 本身走的是**桌面结构**（侧栏 + 桌面底栏），不是手机抽屉 ——
+          * iPad 竖屏 768×1024 是这一档唯一的真实设备，而它原来要滚 1.4 屏。
+          * 两栏后 1062px，只溢出 143（相当于一次轻微滚动）。每栏 330。
+          *
+          * 【330 宽的栏里逐块量过，只有一处需要配合：退役那行】
+          * 详见退役区块自己的注释（说明文字 `flex-none` + `flex-wrap`）。
+          * 其余各块在 330 下都不换行：服务铜牌仍 3+2、补给物资仍一行、
+          * 任务卡仍三张并排（`col-span-2`，每张 ~232）。
+          * 网格空洞与 1024 同源：补给物资（80）与港口休整（274）同排，
+          * 左栏下方空 194（1024 是同 150），属于两栏网格的固有代价，不是 768 才有的。
           */}
-        <div className={`space-y-3 ${short ? 'mt-2.5' : 'mt-4'} min-[1024px]:grid min-[1024px]:grid-cols-2 min-[1024px]:gap-x-7 min-[1024px]:gap-y-3 min-[1024px]:space-y-0 min-[1024px]:items-start`}>          {isAtPort && (
+        <div className={`space-y-3 ${short ? 'mt-2.5' : 'mt-4'} min-[768px]:grid min-[768px]:grid-cols-2 min-[768px]:gap-x-7 min-[768px]:gap-y-3 min-[768px]:space-y-0 min-[768px]:items-start`}>          {isAtPort && (
             <div className="border-t border-gold-700/60 pt-3">
               <h4 className="text-gold-400 font-serif t-body tracking-[0.16em] mb-2 flex items-center gap-1">
                 <Anchor size={14} /> 港口服务
@@ -647,7 +657,7 @@ export default function PortDetail() {
           )}
 
           {isAtPort && portTasks.length > 0 && (
-            <div className="border-t border-gold-700/60 pt-3 min-[1024px]:col-span-2">
+            <div className="border-t border-gold-700/60 pt-3 min-[768px]:col-span-2">
               <h4 className="text-gold-400 font-serif t-body tracking-[0.16em] mb-2 flex items-center gap-1">
                 <ScrollText size={12} /> 可接任务
               </h4>
@@ -657,9 +667,9 @@ export default function PortDetail() {
                 三条任务并排之后每张 ~340px，标题/奖励/目的地在同一张卡里，
                 「接受」就在奖励旁边，眼睛不用横跨整屏去找。
               */}
-              <div className="min-[1024px]:grid min-[1024px]:grid-cols-3 min-[1024px]:gap-2">
+              <div className="min-[768px]:grid min-[768px]:grid-cols-3 min-[768px]:gap-2">
               {portTasks.slice(0, 3).map(task => (
-                <div key={task.id} className="inlay--flat rounded p-1.5 mb-1 min-[1024px]:mb-0">
+                <div key={task.id} className="inlay--flat rounded p-1.5 mb-1 min-[768px]:mb-0">
                   <div className="flex items-center justify-between">
                     <span className="text-gold-200 t-body font-serif">{task.title}</span>
                     <button
@@ -770,13 +780,27 @@ export default function PortDetail() {
               </h4>
               {!confirmRetire ? (
                 <>
-                  <div className="flex items-center justify-between t-body">
-                    <span className="text-gold-400 font-serif">金盆洗手：把这一局收在一份生涯评价上</span>
+                  {/*
+                    【说明文字 `flex-none` 是关键】这一行是「19 字说明 + 按钮」并排。
+                    原来只写了 `justify-between`，flex 会先把**文字压窄**再让它折行：
+                    768 分栏后栏宽 330，文字被压到 238 → 折成 2 行，
+                    而右侧按钮端端正正挂在第 1 行 —— 读起来像一句话断在半截
+                    （实测 768x1024：文字 238×2 行；1024 栏宽 458 → 252×1 行）。
+                    改成 `flex-wrap` + 文字 `flex-none`：文字的假设主轴尺寸=max-content，
+                    不许压缩；一行放不下时换行的是**按钮**，`ml-auto` 让它靠右。
+                    这样不需要写断点，也不需要写"栏宽 <344 就换行"这种魔数 ——
+                    规则由文字本身的宽度决定：
+                      390(13px, 350 宽) 234+88=322 同排；
+                      768(14px, 330 宽) 252+92=344 换行；
+                      1024+(458+) 同排。
+                  */}
+                  <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 t-body">
+                    <span className="flex-none text-gold-400 font-serif">金盆洗手：把这一局收在一份生涯评价上</span>
                     <button
                       type="button"
                       onClick={() => setConfirmRetire(true)}
                       data-testid="retire-open"
-                      className="shrink-0 px-3 py-1.5 rounded-sm border border-gold-700/40 t-body font-serif text-gold-300 hover:bg-gold-700/20 transition-colors"
+                      className="ml-auto shrink-0 px-3 py-1.5 rounded-sm border border-gold-700/40 t-body font-serif text-gold-300 hover:bg-gold-700/20 transition-colors"
                     >
                       金盆洗手…
                     </button>
