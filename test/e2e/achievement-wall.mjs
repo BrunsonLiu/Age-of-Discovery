@@ -1,10 +1,10 @@
-// 成就殿：三面墙（商路 / 航迹 / 见闻）+ 自绘勋章。
+// 成就殿：三面墙（商路 / 航迹 / 见闻）+ 17 枚勋章图。
 //
 // 【为什么单独一套】成就页从"一张卡片墙"改成"三面分组墙 + 勋章"之后，
 // 最容易坏的不是样式，是**数字**与**分组完整性**：
 //   · 每面墙的进度加起来必须等于顶部那个总数（不然界面自相矛盾）
 //   · 17 条一条都不许从墙上掉下来（拼错 group 就会静默消失）
-//   · 已得 / 未得必须真的换了描边（不是同一枚暗一点的章）
+//   · 已得 / 未得必须一眼分得开（现在是原色 vs 灰度压暗，不是描边了）
 // 这三件事单测只能查源码字符串，查不到"渲染出来到底几条"。
 let puppeteer
 try { puppeteer = (await import('puppeteer-core')).default }
@@ -106,33 +106,117 @@ check(nums.earnedCards === EARNED.length, `已得卡 ${EARNED.length} 张（实�
 check(EARNED.every(id => nums.earnedIds.includes(id)),
   `点亮的正是设的那几条（${nums.earnedIds.join(',')}）`)
 
-/* ── 三、勋章：已得实线金环 / 未得虚线暗环 ── */
+/* ── 三、勋章：贴的是真图，已得原色 / 未得压暗 ── */
+/*
+ * 【判据为什么从 svg 改成 img】2026-12-06 之前这里是一枚**画出来的**章
+ * （`<circle>` 盘面 + `<path>` 绶带 + 24px lucide 图标），理由是"项目里没有
+ * 17 张勋章素材"。素材到了（17 枚 112×128，显示 56×64 正好 2 倍），
+ * 于是"已得实线金环 / 未得虚线暗环"这套判据整个失效 —— 环没了。
+ *
+ * 换成的四条，一条都不许退化成"看类名"：
+ *   ① 两枚都是真 `<img>` 且 `naturalWidth>0`（404 会读成 0，缺文件也不白屏）；
+ *   ② 显示 56×64（±1）—— 与卡片宽度同一条判据，见第五节；
+ *   ③ 已得**实测更亮**：把两枚勋章的方框各自截一张小图，算平均亮度，
+ *      已得必须是未得的 **2 倍**以上。阈值不是拍的：正常状态实测 2.61；
+ *      把未得的 `grayscale(1) brightness(.5)` 删掉、只留 `contrast(1.04)`，
+ *      比值掉到 **1.55** —— 1.5 这个阈值抓不住那种退化，2.0 才抓得住。
+ *      （这块裁图里同时含卡片底色，已得卡的底本来就亮一点；不影响结论，
+ *       但要清楚这 2 倍里有一部分是底色贡献的。）
+ *   ④ 17 枚**两两可分辨**：8×8 亮度签名，任意一对的平均绝对差 ≥ 6
+ *      （满量程 255）—— 防的是"拿同一张图复制 17 份"这种降级。
+ * 第 ③ 条会同时吃到卡片底色（已得卡的底本来就亮一点），但这不影响结论：
+ * 要证的是"一眼能分开"，底色也是"分开"的一部分。
+ */
 console.log('=== 勋章 ===')
-const medals = await page.evaluate(() => {
-  const pick = (id) => {
-    const card = document.querySelector(`[data-testid="achievement-${id}"]`)
-    const c = card?.querySelector('svg circle:nth-of-type(2)')
-    const all = card?.querySelectorAll('svg circle') || []
-    return {
-      earned: card?.getAttribute('data-earned'),
-      svg: !!card?.querySelector('svg'),
-      // 第二个 circle 是外环（第一个是盘面填充、第三个是内环）
-      stroke: all[1]?.getAttribute('stroke') || null,
-      dash: all[1]?.getAttribute('stroke-dasharray'),
-      width: all[1]?.getAttribute('stroke-width'),
-      path: !!card?.querySelector('svg path'),
+
+/** 取一枚勋章的方框 + 元数据 */
+const medalMeta = async (id) => page.evaluate((id) => {
+  const card = document.querySelector(`[data-testid="achievement-${id}"]`)
+  const el = card?.querySelector(`[data-testid="medal-${id}"]`)
+  const img = el?.querySelector('img')
+  const r = el?.getBoundingClientRect()
+  return {
+    earned: card?.getAttribute('data-earned'),
+    img: !!img,
+    src: img?.getAttribute('src') || null,
+    nw: img?.naturalWidth || 0,
+    nh: img?.naturalHeight || 0,
+    w: r ? Math.round(r.width) : 0,
+    h: r ? Math.round(r.height) : 0,
+    filter: img ? getComputedStyle(img).filter : null,
+    box: r ? { x: r.x, y: r.y, w: r.width, h: r.height } : null,
+  }
+}, id)
+
+/** 截一块方框、算平均亮度（0~255） */
+const cropLuma = async (box) => {
+  const buf = await page.screenshot({
+    clip: { x: Math.floor(box.x), y: Math.floor(box.y), width: Math.ceil(box.w), height: Math.ceil(box.h) },
+  })
+  return page.evaluate(async (b64) => {
+    const img = new Image()
+    img.src = 'data:image/png;base64,' + b64
+    await img.decode()
+    const c = document.createElement('canvas')
+    c.width = img.naturalWidth; c.height = img.naturalHeight
+    const g = c.getContext('2d')
+    g.drawImage(img, 0, 0)
+    const d = g.getImageData(0, 0, c.width, c.height).data
+    let sum = 0
+    for (let i = 0; i < d.length; i += 4) sum += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]
+    return +(sum / (d.length / 4)).toFixed(1)
+  }, buf.toString('base64'))
+}
+
+const on = await medalMeta('first_trade')       // 已得
+const off = await medalMeta('merchant_5000')    // 未得
+check(on.img && off.img, '已得与未得都贴了真图（不是自绘盘）')
+check(on.nw > 0 && off.nw > 0, `两张都真解码了（naturalWidth ${on.nw} / ${off.nw}）`)
+check(on.nw === 112 && on.nh === 128, `素材是显示尺寸的 2 倍（${on.nw}×${on.nh}，DPR2 不糊）`)
+check(on.w === 56 && on.h === 64 && off.w === 56 && off.h === 64,
+  `显示 56×64（已得 ${on.w}×${on.h} / 未得 ${off.w}×${off.h}）`)
+check(on.filter !== off.filter, `已得与未得的滤镜不同（${on.filter} / ${off.filter}）`)
+check(/grayscale/.test(off.filter || ''), '未得是灰度压暗（同一幅画褪色，形状还认得出）')
+
+const lumOn = await cropLuma(on.box)
+const lumOff = await cropLuma(off.box)
+check(lumOn >= lumOff * 2,
+  `已得那枚实测更亮（${lumOn} vs ${lumOff}，比值 ${(lumOn / lumOff).toFixed(2)}，要 ≥2）`)
+
+/* 17 枚两两可分辨：8×8 亮度签名，透明处记 0（章是透明的，形状就是差异本身） */
+const sigDist = await page.evaluate(async () => {
+  const srcs = [...document.querySelectorAll('[data-testid^="medal-"] img')].map(i => i.currentSrc || i.src)
+  const sig = async (src) => {
+    const img = new Image()
+    img.src = src
+    await img.decode()
+    const c = document.createElement('canvas')
+    c.width = 8; c.height = 8
+    const g = c.getContext('2d')
+    g.drawImage(img, 0, 0, 8, 8)
+    const d = g.getImageData(0, 0, 8, 8).data
+    const out = []
+    for (let i = 0; i < 64; i++) {
+      out.push(d[i * 4 + 3] > 20 ? 0.2126 * d[i * 4] + 0.7152 * d[i * 4 + 1] + 0.0722 * d[i * 4 + 2] : 0)
+    }
+    return out
+  }
+  const sigs = []
+  for (const s of srcs) sigs.push(await sig(s))
+  let min = 255, pair = ''
+  for (let a = 0; a < sigs.length; a++) {
+    for (let b = a + 1; b < sigs.length; b++) {
+      let sum = 0
+      for (let i = 0; i < 64; i++) sum += Math.abs(sigs[a][i] - sigs[b][i])
+      const d = sum / 64
+      if (d < min) { min = d; pair = `${a}/${b}` }
     }
   }
-  return { on: pick('first_trade'), off: pick('merchant_5000') }
+  return { n: sigs.length, min: +min.toFixed(2), pair }
 })
-check(medals.on.svg && medals.off.svg, '已得与未得都有自绘勋章')
-check(medals.on.stroke === '#e6c67a', `已得的环是实心金（${medals.on.stroke}）`)
-check(medals.on.dash === null, '已得的环没有虚线（实线）')
-check(medals.off.dash === '3 4', `未得的环是虚线（${medals.off.dash}）`)
-check(medals.off.stroke !== medals.on.stroke, `未得的环换了颜色（${medals.off.stroke}）`)
-check(medals.on.path && medals.off.path, '两枚勋章都有绶带（path）')
-check(Number(medals.on.width) > Number(medals.off.width),
-  `已得的环更粗（${medals.on.width} vs ${medals.off.width}）`)
+check(sigDist.n >= 17, `墙上有 ≥17 枚勋章图（实际 ${sigDist.n}）`)
+check(sigDist.min >= 6,
+  `17 枚两两可分辨（最像的一对 ${sigDist.pair} 距离 ${sigDist.min}，满量程 255）`)
 
 /* ── 四、已得卡的底真的画出来了（Tailwind 会静默丢掉不合法的透明度） ── */
 {
@@ -179,8 +263,8 @@ for (const [w, h] of [[1920, 1080], [1024, 768]]) {
     const card = document.querySelector('[data-testid="achievement-first_trade"]')
     if (!card) return null
     const r = card.getBoundingClientRect()
-    const svg = card.querySelector('svg')
-    const sr = svg?.getBoundingClientRect()
+    const el = card.querySelector('[data-testid="medal-first_trade"]')
+    const sr = el?.getBoundingClientRect()
     return { w: Math.round(r.width), h: Math.round(r.height), medal: Math.round(sr?.width || 0) }
   })
   check(!!box && box.w >= 240 && box.medal === 56,

@@ -141,14 +141,15 @@ const bySrc = new Map()
 for (const r of rows.filter(r => r.nw)) bySrc.set(r.src, (bySrc.get(r.src) ?? []).concat(r.id))
 const worst = [...bySrc.entries()].sort((a, b) => b[1].length - a[1].length)[0]
 console.log(`    用到的图 ${bySrc.size} 张；最挤的一张 ${worst[0]} 服务 ${worst[1].length} 港`)
-// 21 港 - 两对共用 = 19 张。补图前是 18 张全景 + 伦敦那张缩略图 = 19，数字没变，
-// 变的是伦敦那一张从 port_northern_europe 换成了 harbor_london。
-check(bySrc.size === 19, `21 港用 19 张不同的画（现 ${bySrc.size} 张；两对共用）`)
-check(worst[1].length <= 2, `单张图最多服务 2 港（现 ${worst[0]} ← ${worst[1].length} 港）`)
-/* 两处共用是交付单点名的：加的斯→塞维利亚（同一条河口）、桑给巴尔→蒙巴萨（同一段海岸） */
+// 2026-12-06 第二批到位后：21 港一港一图，**一张都不共用**。
+// 上一版这里是 19（两对共用是交付单当时允许的）。共用图的问题不在"省没省流量"，
+// 而在玩家从蒙巴萨开一天到桑给巴尔，看到的是**同一张画** —— 那比糊更出戏。
+check(bySrc.size === 21, `21 港用 21 张不同的画（现 ${bySrc.size} 张；一港一图）`)
+check(worst[1].length === 1, `没有一张图服务两个港（现最多 ${worst[0]} ← ${worst[1].length} 港）`)
+/* 两对曾经的共用，现在必须各自有图：这是"补上了"而不是"换成另一张借的" */
 for (const [a, b] of [[6, 20], [16, 17]]) {
   const sa = rows.find(r => r.id === a)?.src, sb = rows.find(r => r.id === b)?.src
-  check(!!sa && sa === sb, `港${a} 与港${b} 共用同一张（${sa} / ${sb}）`)
+  check(!!sa && !!sb && sa !== sb, `港${a} 与港${b} 不再共用（${sa} / ${sb}）`)
 }
 
 const tooBig = rows.filter(r => r.nw && r.cover > 1.5)

@@ -793,17 +793,68 @@ function JournalPage() {
 /* ────────────────────────── 成就 ────────────────────────── */
 
 /**
- * 一枚勋章：圆盘 + 绶带。已得是实心金环，未得是暗铜虚线环。
- *
- * 【为什么画 SVG 而不是用图片】项目里没有 17 张勋章素材，而成就这一页
- * 的视觉重心本来就该是"章"，不是一段描述文字。圆盘 + 绶带用几何画出来，
- * 零素材、任意 DPR 不糊，而且"已得/未得"只改两个颜色就能一眼分开。
- *
- * 尺寸：56×64 的框，盘心 (28,26) r=24，绶带从盘底垂到 y=58。
- * 图标必须落在盘心 —— 所以它被单独绝对定位在 `top-0 h-[52px]` 那一格里
- * （盘心正好是 26），不是塞进 svg 里（lucide 是 React 组件，不能当 svg 子节点）。
+ * 勋章图：`src/assets/achievements/<成就 id>.webp`（构建期收，缺文件得到 `{}`，
+ * 不 404、不白屏）。2026-12-06 素材方交付 17 枚，文件名就是 `ach_<id>`，
+ * 改成 `<id>.webp` 之后与本表一一对应，不需要手写映射。
  */
-function AchievementMedal({ icon: Icon, earned }: { icon: LucideIcon; earned: boolean }) {
+const MEDAL_ART: Record<string, string> = (() => {
+  const files = import.meta.glob('../../assets/achievements/*.webp', {
+    eager: true, query: '?url', import: 'default',
+  }) as Record<string, string>
+  const out: Record<string, string> = {}
+  for (const [path, url] of Object.entries(files)) {
+    const m = /\/([a-z0-9_]+)\.webp$/.exec(path)
+    if (m) out[m[1]] = url
+  }
+  return out
+})()
+
+/**
+ * 一枚勋章：圆盘 + 绶带。
+ *
+ * 【2026-12-06：从"画一枚"换成"贴一枚"】原来这里用 SVG 画圆盘 + 绶带，
+ * 中间放一枚 24px 的 lucide 图标 —— 理由写在旧注释里：「项目里没有 17 张勋章素材」。
+ * 素材到了（`art-assets-wave2/ach_*.png`，17 枚，112×128 带 alpha），
+ * 于是改成真图：**112×128 正好是显示尺寸 56×64 的 2 倍**，DPR2 屏不糊，
+ * 也不用再算盘心坐标、不用再给 17 个 id 各配一个 lucide 图标。
+ *
+ * 【已得/未得的区分不能靠描边了，靠"滤镜 + 亮度"】
+ * 描的了环，描不了整幅画。现在的做法：已得保持原色 + 一圈暖光 drop-shadow；
+ * 未得 `grayscale(1) brightness(.5)` 压成暗铜色 —— 实测平均亮度差 3 倍以上，
+ * 隔着两米也分得清，而"看图就知道是哪一枚"这件事在未得状态下仍然成立
+ * （形状没变，只是褪色），这正是这一页要的。
+ *
+ * 【为什么保留 SVG 那条路】`MEDAL_ART` 是构建期 glob：素材漏交一枚、
+ * 文件名拼错、以后再加新成就而没配图 —— 都不会报错，只会让那一格空着。
+ * 缺图时退回原来那枚自绘盘（配 `icon` 字段），一格都不许空。
+ */
+function AchievementMedal({ id, icon: Icon, earned }: { id: string; icon: LucideIcon; earned: boolean }) {
+  const art = MEDAL_ART[id]
+  if (art) {
+    return (
+      <span
+        className="relative block h-16 w-14 shrink-0"
+        data-testid={`medal-${id}`}
+        data-earned={earned ? '1' : '0'}
+        aria-hidden="true"
+      >
+        <img
+          src={art}
+          alt=""
+          width={56}
+          height={64}
+          loading="lazy"
+          decoding="async"
+          className="block h-16 w-14 object-contain"
+          style={{
+            filter: earned
+              ? 'drop-shadow(0 0 7px rgba(230,198,122,0.42))'
+              : 'grayscale(1) brightness(0.5) contrast(1.04)',
+          }}
+        />
+      </span>
+    )
+  }
   return (
     <span className="relative block h-16 w-14 shrink-0" aria-hidden="true">
       <svg
@@ -845,7 +896,7 @@ function AchievementCard({ a, earned }: { a: Achievement; earned: boolean }) {
       className={`flex items-start gap-3 rounded-sm border p-3 transition-colors
         ${earned ? 'border-gold-600/55 bg-gold-700/12' : 'border-gold-700/20 bg-black/20'}`}
     >
-      <AchievementMedal icon={a.icon} earned={earned} />
+      <AchievementMedal id={a.id} icon={a.icon} earned={earned} />
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline gap-2">
           <h3 className={`font-serif t-body ${earned ? 'text-gold-200' : 'text-gold-600'}`}>{a.title}</h3>

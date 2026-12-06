@@ -1935,27 +1935,60 @@ console.log('== 17f. 航海志：记录类面板只有一个来源 ==')
       '没有见闻时走单栏（记事在上、见闻提示在页尾）')
   }
   /*
-   * 【成就页：三面墙 + 自绘勋章】
+   * 【成就页：三面墙 + 勋章素材】
    * 这一页原来是一张 4~5 列的卡片墙，17 格里 11 格是灰的 —— 整屏是整屏了，
    * 但玩家只看得见"还差 11 个"，看不出还差哪一类；勋章也只是个小图标。
    *
-   * 守四件（都只认渲染路径，不认注释）：
+   * 守五件（都只认渲染路径，不认注释）：
    *   ① 三面墙从 ACHIEVEMENT_GROUPS 来，不在这里写死中文组名；
    *   ② 每组自己算已得数（`on` 与 `list.length` 一起上屏）；
-   *   ③ 勋章是自绘 svg（圆盘 + 绶带），已得/未得的环用不同 stroke；
-   *   ④ 每张卡仍带 data-testid + data-earned（e2e 靠它数"已得几张"）。
+   *   ③ 勋章走 `assets/achievements/<id>.webp`（glob 收，缺图退回自绘盘，一格不许空）；
+   *   ④ 已得/未得靠滤镜分开（原色+暖光 vs 灰度压暗），不是同一枚亮一点的章；
+   *   ⑤ 每张卡仍带 data-testid + data-earned（e2e 靠它数"已得几张"）。
+   *
+   * 【2026-12-06：从"画一枚"换成"贴一枚"】旧注释写的是「项目里没有 17 张勋章素材」，
+   * 素材到了就换掉 —— 17 枚 112×128 正好是显示尺寸 56×64 的 2 倍。
+   * 「③ 勋章是自绘 svg」这条判据因此反过来了：现在要验的是**贴的是真图**，
+   * 而自绘盘降级成 fallback（缺图时兜底），判据盯的是"两者都在"。
    */
   {
     assert(/ACHIEVEMENT_GROUPS\.map/.test(lb), '三面墙由 ACHIEVEMENT_GROUPS 驱动')
     assert(/data-testid=\{`ach-group-\$\{g\.key\}`\}/.test(lb), '每面墙有独立锚点')
     assert(/list\.filter\(a => got\.has\(a\.id\)\)\.length/.test(lb), '每面墙自己算已得数')
     assert(/ach-group-count-/.test(lb), '进度数字有锚点（e2e 要把它加起来跟总进度对账）')
-    assert(/<svg[\s\S]*?viewBox="0 0 56 64"/.test(lb), '勋章是自绘 svg（零素材，任意 DPR 不糊）')
-    assert(/strokeDasharray=\{earned \? undefined : '3 4'\}/.test(lb),
-      '已得是实线金环、未得是虚线暗环（一眼分得开）')
-    assert(/stroke=\{earned \? '#e6c67a'/.test(lb), '未得的环换色（不是同一条描边换个透明度）')
+    assert(/import\.meta\.glob\('\.\.\/\.\.\/assets\/achievements\/\*\.webp'/.test(lb),
+      '勋章素材走 glob（缺图得到 {}，不 404、不白屏）')
+    assert(/const art = MEDAL_ART\[id\]/.test(lb) && /if \(art\) \{/.test(lb),
+      '有图就贴图、没图才退回自绘盘（fallback 不是死代码）')
+    assert(/<svg[\s\S]{0,220}viewBox="0 0 56 64"/.test(lb), 'fallback 仍是那枚自绘盘（缺一枚也不空一格）')
+    assert(/grayscale\(1\) brightness\(0\.5\)/.test(lb),
+      '未得压成暗铜（同一幅画褪色，形状还认得出）')
+    assert(/drop-shadow\(0 0 7px rgba\(230,198,122,0\.42\)\)/.test(lb), '已得带一圈暖光')
+    assert(/data-testid=\{`medal-\$\{id\}`\}/.test(lb), '勋章有 medal-<id> 锚点（e2e 要逐枚量亮度）')
     assert(/data-testid=\{`achievement-\$\{a\.id\}`\}/.test(lb), '每张卡仍有 achievement-<id> 锚点')
     assert(/data-earned=\{earned \? '1' : '0'\}/.test(lb), '每张卡仍标 data-earned')
+
+    /*
+     * 文件层面：17 条成就一条不许缺图，且每张都是 112×128、合起来不许超过 200KB。
+     * 这条是给"以后再加一条成就但忘了配图"准备的 —— 缺图不会报错，只会静默降级
+     * 成自绘盘，界面上一眼看不出来（那一格仍然是枚章），所以要在这里红。
+     */
+    let medalTotal = 0
+    for (const a of achievements) {
+      const p = join(process.cwd(), 'src', 'assets', 'achievements', `${a.id}.webp`)
+      assert(existsSync(p), `成就「${a.title}」有勋章图（${a.id}.webp）`)
+      if (!existsSync(p)) continue
+      const buf = readFileSync(p)
+      assert(buf.subarray(0, 4).toString('ascii') === 'RIFF', `${a.id}.webp 是 WebP 容器`)
+      let w = 0, h = 0
+      const tag = buf.subarray(12, 16).toString('ascii')
+      if (tag === 'VP8X') { w = buf.readUIntLE(24, 3) + 1; h = buf.readUIntLE(27, 3) + 1 }
+      else if (tag === 'VP8 ') { w = buf.readUInt16LE(26) & 0x3fff; h = buf.readUInt16LE(28) & 0x3fff }
+      else if (tag === 'VP8L') { const b = buf.readUInt32LE(21); w = (b & 0x3fff) + 1; h = ((b >> 14) & 0x3fff) + 1 }
+      assert(w === 112 && h === 128, `${a.id}.webp 是 112×128（显示 56×64 的 2 倍；实际 ${w}×${h}）`)
+      medalTotal += buf.length
+    }
+    assert(medalTotal <= 200 * 1024, `17 枚勋章合计 ≤200KB（实际 ${Math.round(medalTotal / 1024)}KB）`)
   }
 
   /*
@@ -3260,7 +3293,7 @@ console.log('== 29. 环境资产：海面/港口/天气层/结局背景 ==')
    *   ② 文件真实存在，原生宽 ≥1670、高 ≥940（交付的都是 1670~1672×941，
    *      没有插值放大——这条挡的是"拿小图放大后替换"）；
    *   ③ 单张 ≤600KB（岸上整屏是进图才下的资源，2.7MB 无损原图不能塞回来）；
-   *   ④ 该共用的两处仍然共用（加的斯→塞维利亚、桑给巴尔→蒙巴萨）。
+   *   ④ 21 港用 21 张互不相同的图（第二批到齐后，共用这一档彻底取消）。
    */
   {
     const HB_IDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]
@@ -3278,11 +3311,24 @@ console.log('== 29. 环境资产：海面/港口/天气层/结局背景 ==')
      */
     assert(/\/harbor_london\.webp$/.test(harborBackdrop(8) ?? ''), `伦敦有了自己的全景（${harborBackdrop(8)}）`)
     assert(harborBackdrop(8) !== portImage(8), '伦敦的全景与面板缩略图是两张（不是把小图放大）')
-    assert(harborBackdrop(20) === harborBackdrop(6), '加的斯与塞维利亚共用同一张（同一条河口）')
-    assert(harborBackdrop(17) === harborBackdrop(16), '桑给巴尔与蒙巴萨共用同一张（同一段海岸）')
+
+    /*
+     * 【2026-12-06 第二批：最后两处共用也取消了】
+     * 上一版的判据钉的是"加的斯 === 塞维利亚""桑给巴尔 === 蒙巴萨"——那是交付单
+     * 允许共用时的写法。第二批补到了这两港各自的图，**判据必须反过来**：
+     * 共用曾经是"没办法"，现在再共用就是"拿同一张画糊弄两个港"。
+     * 玩家从蒙巴萨开一天到桑给巴尔，看到一模一样的岸，比糊更出戏。
+     * 所以这两条从 `===` 改成 `!==`，并且要求文件名就是那个港自己的。
+     */
+    assert(/\/harbor_cadiz\.webp$/.test(harborBackdrop(20) ?? ''),
+      `加的斯有自己的全景（${harborBackdrop(20)}）`)
+    assert(harborBackdrop(20) !== harborBackdrop(6), '加的斯不再借用塞维利亚那张')
+    assert(/\/harbor_zanzibar\.webp$/.test(harborBackdrop(17) ?? ''),
+      `桑给巴尔有自己的全景（${harborBackdrop(17)}）`)
+    assert(harborBackdrop(17) !== harborBackdrop(16), '桑给巴尔不再借用蒙巴萨那张')
 
     const files = [...new Set(HB_IDS.map(id => harborBackdrop(id)!.split('/').pop()!))]
-    assert(files.length === 19, `21 个港口用 19 张全景（两处共用；实际 ${files.length} 张）`)
+    assert(files.length === 21, `21 个港口用 21 张不同的全景（一港一图；实际 ${files.length} 张）`)
     for (const file of files) {
       const p = join(pubDir, 'public', 'assets', 'ports', file)
       assert(existsSync(p), `全景图 ${file} 存在`)

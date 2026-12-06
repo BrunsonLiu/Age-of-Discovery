@@ -3,26 +3,30 @@
 // 与 `goods_icons_to_webp.mjs` 同一套做法（裁边界 → 按比例装进方框 → WebP），
 // 只是输出尺寸不同：门牌上的图标显示 24px，96px 在 3x 屏上还有 1.3 倍余量。
 //
-// 【为什么不是 5 张全用】素材里只有 4 张能对上五块门牌：
-//   商行 = 天平与砝码、港务 = 补给桶、造船厂 = 船体肋骨＋锯斧、酒馆 = 三角帽＋钱袋。
-//   「航海日志」没有对应的图（没有册子/羽毛笔那一类），所以它继续用线稿图标；
-//   `svc_shipwright-hammer`（一把锤子）与 `svc_ship-frame` 同义但信息更少，
-//   一个门牌只放一幅图，取信息密度更高的船体图 —— 那张不进口袋。
+// 【五块门牌现在是五张图】第一批只来了 4 张（商行 = 天平与砝码、港务 = 补给桶、
+// 造船厂 = 船体肋骨＋锯斧、酒馆 = 三角帽＋钱袋），「航海日志」一直用线稿书图标，
+// 因为当时"没有册子/羽毛笔那一类"。2026-12-06 第二批补到了 `logbook.png`
+// （摊开的书 + 羽毛笔 + 蜡烛，512×512），五块门牌终于齐了。
+// `svc_shipwright-hammer`（一把锤子）与 `svc_ship-frame` 同义但信息更少，
+// 一个门牌只放一幅图，取信息密度更高的船体图 —— 那张不进口袋。
 import puppeteer from 'puppeteer-core'
 import { mkdirSync, writeFileSync, existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const SRC = 'C:/Users/Brunson/Downloads/Age-of-Discovery-art-assets'
+/** 第二批交付：只有 `logbook.png` 取自这里 */
+const SRC2 = 'C:/Users/Brunson/Downloads/Age-of-Discovery-art-assets-wave2'
 const OUT = 'src/assets/services'
 const SIZE = 96
 const PAD = 0.05
 
-/** 门牌 key → 源文件名 */
+/** 门牌 key → [源目录, 源文件名] */
 const MAP = {
-  trade: 'svc_scales-trade.png',
-  port: 'svc_barrel-provisions.png',
-  shipyard: 'svc_ship-frame.png',
-  tavern: 'svc_recruit-hat.png',
+  trade: [SRC, 'svc_scales-trade.png'],
+  port: [SRC, 'svc_barrel-provisions.png'],
+  shipyard: [SRC, 'svc_ship-frame.png'],
+  tavern: [SRC, 'svc_recruit-hat.png'],
+  logbook: [SRC2, 'logbook.png'],
 }
 
 if (!existsSync(OUT)) mkdirSync(OUT, { recursive: true })
@@ -36,8 +40,8 @@ const page = await browser.newPage()
 await page.goto('about:blank')
 
 let total = 0
-for (const [key, file] of Object.entries(MAP)) {
-  const src = readFileSync(join(SRC, file))
+for (const [key, [dir, file]] of Object.entries(MAP)) {
+  const src = readFileSync(join(dir, file))
   const dataUri = 'data:image/png;base64,' + src.toString('base64')
   const out = await page.evaluate(async ({ dataUri, SIZE, PAD }) => {
     const img = new Image()

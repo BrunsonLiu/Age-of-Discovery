@@ -5,14 +5,16 @@
 // 【这条判据守的是什么】
 // 门牌原来全是 14px 的 lucide 线稿（天平、锚、锤子、卷轴、书）—— 清晰、统一，
 // 但五块牌子读起来像五个符号，不像"这条街上真开着这五家铺子"。
-// 2026-12-06 交付了手绘图，四块门牌换成了画（商行=天平与砝码、港务=补给桶、
-// 造船厂=船体肋骨+锯斧、酒馆=三角帽+钱袋+绳圈）。
+// 2026-12-06 第一批交付 4 张手绘图（商行=天平与砝码、港务=补给桶、
+// 造船厂=船体肋骨+锯斧、酒馆=三角帽+钱袋+绳圈），**航海日志仍用线稿书**；
+// 第二批补到了 `logbook.png`（摊开的书 + 羽毛笔 + 蜡烛），五块门牌终于齐了。
 //
-// 【为什么是"正好四块"而不是"五块"】
-// 素材里只有四张对得上：「航海日志」没有对应画面（没有册子、羽毛笔那一类），
-// 继续用线稿书。判据写成**有图的集合必须正好等于这四块**，而不是"至少四块"——
-// 以后补到第五张（或改了映射）会直接红，提醒把这条和 `scripts/service_icons_to_webp.mjs`
-// 一起改，而不是悄悄放过。这与 `harbor-backdrop.mjs` 里"伦敦回落"那条同一套写法。
+// 【判据的写法：有图的集合必须正好等于这五块】
+// 不是"至少五块"。这条判据上一版写的是"正好四块"，并留了一句
+// 「以后补到第五张会直接红，提醒把这条一起改」—— 它真的红了，所以这一版
+// 把 ART_KEYS 补成五块、`scripts/service_icons_to_webp.mjs` 的 MAP 同步补上。
+// 保留下来的意义是：**再想悄悄加/删一块，它会拦住你**。
+// 与 `harbor-backdrop.mjs` 里"伦敦回落"那条同一套写法。
 //
 // 【测不出来的】画得像不像一杆天平 —— 美观不进判据。能测的是：
 // 有没有、是不是真加载了、大小是否一致、重心是否一条线、有没有压到文字。
@@ -25,8 +27,8 @@ const EDGE = process.env.EDGE_PATH ?? 'C:/Program Files (x86)/Microsoft/Edge/App
 const BASE = process.env.GAME_URL ?? 'http://localhost:5174/Age-of-Discovery/'
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 
-/** 当前有手绘图的四块门牌（第五块航海日志是线稿，见文件头） */
-const ART_KEYS = ['trade', 'port', 'shipyard', 'tavern']
+/** 当前有手绘图的五块门牌（第二批补齐了航海日志，见文件头） */
+const ART_KEYS = ['trade', 'port', 'shipyard', 'tavern', 'logbook']
 const SIZE_DESKTOP = 24
 const SIZE_MOBILE = 22
 const SIZE_TOL = 1
@@ -117,7 +119,7 @@ for (const [w, h, expectSize] of [[1440, 900, SIZE_DESKTOP], [390, 844, SIZE_MOB
 
   const arts = rows.filter(r => r.mark && r.mark.kind === 'art').map(r => r.key).sort()
   check(JSON.stringify(arts) === JSON.stringify([...ART_KEYS].sort()),
-    `${w}：有手绘图的正好是这四块（实际 ${arts.join(',') || '无'}）`)
+    `${w}：有手绘图的正好是这五块（实际 ${arts.join(',') || '无'}）`)
 
   const notLoaded = rows.filter(r => r.mark && r.mark.kind === 'art' && !r.mark.loaded)
   check(notLoaded.length === 0,
