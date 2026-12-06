@@ -21,6 +21,8 @@ import { harborMood } from '@/utils/harborMood'
  */
 export function useHarborAmbience() {
   const veilRef = useRef<HTMLDivElement | null>(null)
+  /** 夜幕第二层：`color` 混合，只中和底图色相、不动亮度 */
+  const hueRef = useRef<HTMLDivElement | null>(null)
   const warmRef = useRef<HTMLDivElement | null>(null)
   const warmGlowRef = useRef<HTMLDivElement | null>(null)
   const starsRef = useRef<HTMLDivElement | null>(null)
@@ -60,6 +62,12 @@ export function useHarborAmbience() {
       const { night } = skyAt(performance.now(), st.routeProgress ?? 0)
       const m = harborMood(night, st.weather.kind)
       put('veil', veilRef.current, m.veil)
+      /*
+       * 色相中和层跟 `veil` 同步、但不取满 1.0：留一点底图自己的偏色，
+       * 否则 21 港的夜会像同一条染色带 —— 玩家在加勒比看到的夜和海上的夜完全一样，
+       * 反而抹掉了"这是哪片海"。系数待实测（见 e2e night-tone 的极差判据）。
+       */
+      put('hue', hueRef.current, m.veil * 0.92)
       put('warm', warmRef.current, m.warm)
       put('warmGlow', warmGlowRef.current, m.warm)
       put('stars', starsRef.current, m.stars)
@@ -80,5 +88,5 @@ export function useHarborAmbience() {
     return () => cancelAnimationFrame(raf)
   }, [])
 
-  return { veilRef, warmRef, warmGlowRef, starsRef, glintRef, rainRef, fogRef, lampsRef, deckRef }
+  return { veilRef, hueRef, warmRef, warmGlowRef, starsRef, glintRef, rainRef, fogRef, lampsRef, deckRef }
 }
