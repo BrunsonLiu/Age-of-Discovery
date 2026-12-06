@@ -124,8 +124,13 @@ check(!afterEsc.open, 'Esc 关掉了面板')
 check(afterEsc.active === 'map-mode-toggle', `焦点回到打开前那个按钮（${afterEsc.active}）`)
 
 // ④ 航海志（按 2 开任务页）同样要跟进去
+//
+// 【等选择器，不要固定 sleep】第 ②步（按 7）2026-12-03 就踩过一次：负载高时
+// sleep(700) 之后面板还没挂上，紧接着的 querySelector 拿到 null → 报"焦点没进去"，
+// 而实现是好的。这里第 ④ 步当时漏改，同样的坑又埋了半个月。
 await page.keyboard.press('2')
-await sleep(700)
+await page.waitForSelector('[data-testid="logbook-screen"]', { visible: true, timeout: 5000 }).catch(() => {})
+await sleep(250)
 const inBook = await page.evaluate(() => {
   const root = document.querySelector('[data-testid="logbook-screen"]')
   const ae = document.activeElement
@@ -181,11 +186,14 @@ const card = await page.evaluate(() => {
     ariaModal: cardRoot?.getAttribute('aria-modal'),
     focusInside: !!cardRoot && (cardRoot === ae || cardRoot.contains(ae)),
     activeTag: ae?.tagName,
+    // 失败时得知道焦点落在**谁**身上：只说"不在卡里"没法判断是时序还是实现
+    activeHtml: (ae?.outerHTML || '').slice(0, 120),
+    dialogs: [...document.querySelectorAll('[role="dialog"]')].map(d => d.getAttribute('aria-label') || '(无)'),
   }
 })
 check(card.hasDialog, `事件卡声明了 role="dialog" + aria-label（事件 ${ev}）`)
 check(card.ariaModal === 'true', '事件卡是 aria-modal（底下的海图不可操作）')
-check(card.focusInside, `事件卡打开后焦点在卡里（activeElement = ${card.activeTag}）`)
+check(card.focusInside, `事件卡打开后焦点在卡里（activeElement = ${card.activeTag} · ${card.activeHtml} · 同屏 dialog: ${card.dialogs.join(',')}）`)
 await page.evaluate(() => window.__gameStore.setState({ gamePhase: 'playing', currentEvent: null }))
 await sleep(400)
 
