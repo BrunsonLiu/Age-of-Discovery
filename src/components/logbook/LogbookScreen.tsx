@@ -292,16 +292,47 @@ const TYPE_LABEL: Record<string, string> = {
 /**
  * 「还没到火候」里的一行 —— 两段共用。
  *
- * 320：这一行只有 256px，类型签 38 + 「第 30 天 · 在塞维利亚接」132
- * 把标题压到 76px —— 实测「新大陆的烟叶」「东印度的账本」
- * 「送一船生丝去满剌加」都被截成半句。类型签是三者里最轻的信息
- * （标题与奖励已经说明是什么单），窄屏让它让位给标题；360 以上照常显示。
+ * 【这一行只放三样：标题 / 门槛 / 价码】原来是四样（多一个类型签），价码缺席。
+ *
+ * 加价码：这 21 行（13 条只差航程 + 8 条还差天数）原来只有「在哪接 / 第几天」，
+ * **一个钱数都没有**；而同一页上方「眼下能接」的卡把「200 金 +10 声望」写得清清楚楚。
+ * 于是同一批委托，站在本港是四要素（标题 / 说明 / 赏金 / 动作），
+ * 站在别处只剩一要素（接单港）—— 而玩家对别处那 21 单要做的**唯一决策**
+ * 恰恰是「值不值得为它专门跑一趟」，判据就是赏金。数字缺席 = 只能盲选。
+ * 补上之后右端成一个可以竖着扫的价码列，跟账本最后那列一个道理。
+ *
+ * 声望不显示：40px 的行再放第二串数字，标题就没地方了，而声望只是赏金的附注。
+ * 要看全的，接单之后「手上这单」里两样都有。
+ *
+ * 撤类型签：21 行里 18 行写「送货」。一个占 86% 的标签区分不了任何东西
+ * （实测这一段类型签的信息量 0.82 bit，满量程 4.39 bit），却带着边框
+ * 固定吃掉 48px —— 而 1440 的格子里只有 298px。实测（站在哈瓦那，
+ * panel-audit 那套状态）留下的 3 行签把「东方的诱惑」挤到 70>66，
+ * 让它换行成了「东方的诱 / 惑」：一个孤字吊在第二行，比省略号还难看。
+ * 更要紧的是**这一行现在还动不了手**：类型要到能接的那一刻才有用，
+ * 而那正是「眼下能接」的卡（那里签和说明都在）。
+ *
+ * 【价码在 <360 上让位】这一行只有 256px。类型签当年就是在这儿让位的，
+ * 现在签没了，让位的是价码 —— 有赏金没标题等于没任务。
+ * 实测（320，价码强制显示）21 行里**只有 1 行**截字：「东印度的账本」的标题框
+ * 只剩 65px（要 78），超 13px —— 就是 wait 段右端最宽那行
+ * （「第 40 天 · 在巴达维亚接」126px）。13px 靠收内距也能抠出来，但那是拿
+ * 一个刚好够的排法去赌字宽；360 起标题最长的那条（「送一船生丝去满剌加」117px）
+ * 实测仍有 40px 余量，所以门槛就卡在 360。
+ * 代价说清楚：**320 上看不到价码**。这是这一屏唯一的退让，不是遗漏。
+ *
+ * 【标题不给 `truncate`，让它换行】撤掉签之后实测所有行都在 1 行内
+ * （最挤的「送一船生丝去满剌加」+「第 3 天 · 在广州接」= 279/298）。
+ * 但任务表会继续加条目，长度是数据说了算不是样式说了算：
+ * 真挤了宁可长高 20px 也不要把标题吃掉半句（省略号读起来像"标题本来就这么长"）。
  *
  * `bucket` 是给判据用的（`sail` = 只差一趟航程 / `wait` = 还差天数），
  * 它同时决定了右端那行字：`sail` 只有「在X接」，`wait` 一定带「第 N 天」。
  */
-function LockedList({ list, day, currentPortId, bucket }: {
+function LockedList({ list, day, currentPortId, bucket, payOf }: {
   list: Task[]; day: number; currentPortId: number; bucket: 'sail' | 'wait'
+  /** 赏金按**接单时那套倍率**算（商人 / 王室声望），与「当下能接」卡同一个函数 */
+  payOf: (t: Task) => number
 }) {
   return (
     /*
@@ -321,17 +352,21 @@ function LockedList({ list, day, currentPortId, bucket }: {
           key={t.id}
           data-testid={`task-locked-${t.id}`}
           data-bucket={bucket}
+          data-pay={payOf(t)}
           className="flex items-center gap-2.5 rounded-sm border border-gold-700/15 bg-black/10 px-3 py-2"
         >
-          <span className="hidden shrink-0 rounded-sm border border-gold-700/30 px-1.5 py-px t-caption font-serif text-gold-600 min-[360px]:inline-block">
-            {TYPE_LABEL[t.type] ?? t.type}
-          </span>
-          <h3 className="min-w-0 truncate font-serif t-body text-gold-500">{t.title}</h3>
+          <h3 className="min-w-0 font-serif t-body text-gold-500">{t.title}</h3>
           <span className="ml-auto shrink-0 t-caption font-serif text-gold-600 tabular-nums">
             {t.minDay !== undefined && day < t.minDay ? `第 ${t.minDay} 天` : ''}
             {t.portId != null && currentPortId !== t.portId
               ? `${t.minDay !== undefined && day < t.minDay ? ' · ' : ''}在${ports.find(p => p.id === t.portId)?.nameCn ?? '别处'}接`
               : ''}
+          </span>
+          <span
+            data-testid={`task-pay-${t.id}`}
+            className="hidden shrink-0 t-caption font-serif text-gold-400 tabular-nums min-[360px]:inline"
+          >
+            {payOf(t)} 金
           </span>
         </div>
       ))}
@@ -535,12 +570,12 @@ function TaskPage() {
             */}
             {sailNow.length > 0 && (
               <Section title="一趟航程就能接" count={sailNow.length} hint="天数够了，只差没在那个港">
-                <LockedList list={sailNow} day={fleet.day} currentPortId={fleet.currentPortId} bucket="sail" />
+                <LockedList list={sailNow} day={fleet.day} currentPortId={fleet.currentPortId} bucket="sail" payOf={t => gold(t.reward.gold, t.type)} />
               </Section>
             )}
             {waiting.length > 0 && (
               <Section title="还要等些天" count={waiting.length} hint="天数没到，在哪儿都接不了">
-                <LockedList list={waiting} day={fleet.day} currentPortId={fleet.currentPortId} bucket="wait" />
+                <LockedList list={waiting} day={fleet.day} currentPortId={fleet.currentPortId} bucket="wait" payOf={t => gold(t.reward.gold, t.type)} />
               </Section>
             )}
           </>

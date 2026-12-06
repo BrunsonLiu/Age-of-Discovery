@@ -237,6 +237,67 @@ await sleep(500)
     '第一段不写「第 N 天」（天数已经够了）')
 }
 
+console.log('=== 锁定清单的行里有什么：价码进来、类型签出去 ===')
+/*
+ * 【这一段的立论】那 21 行原来只有「在哪接 / 第几天」，一个钱数都没有；
+ * 而同一页上方「眼下能接」的卡把「200 金 +10 声望」写全了 —— 同一批委托，
+ * 站在本港是四要素、站在别处只剩一要素，而玩家对别处那 21 单要做的唯一决策
+ * 就是「值不值得为它跑一趟」。反过来，类型签 18 行都写「送货」，
+ * 占 86% 的值区分不了任何东西却每行吃 48px —— 实测留在 3 行上也会把
+ * 「东方的诱惑」挤成「东方的诱 / 惑」，所以整组撤掉。
+ *
+ * 判据分三类，都不看文案好不好看：
+ *   ① 数出得来（每行 data-pay > 0，屏幕上的字与 data-pay 逐字相同）；
+ *   ② 形状对（价码右缘齐平成一个列；标题不换行 —— DOM 文字断言看不出这两个）；
+ *   ③ 一个类型签都没有。
+ */
+await page.evaluate(() => {
+  const s = window.__gameStore.getState()
+  window.__gameStore.setState({
+    activeTasks: [], completedTasks: [],
+    fleet: { ...s.fleet, day: 20, currentPortId: 6, isSailing: false },
+  })
+  window.__mapStore.getState().openLogbook('task')
+})
+await sleep(500)
+{
+  const seg = await page.evaluate(() => {
+    const rows = [...document.querySelectorAll('[data-bucket]')]
+    return rows.map(r => {
+      const pay = r.querySelector('[data-testid^="task-pay-"]')
+      const tagEl = [...r.querySelectorAll('span')].find(s => /border-gold-700\/30/.test(s.className || ''))
+      const h3 = r.querySelector('h3')
+      const rr = r.getBoundingClientRect()
+      const pr = pay?.getBoundingClientRect()
+      const cs = pay ? getComputedStyle(pay) : null
+      return {
+        title: h3?.textContent?.trim() || '',
+        payAttr: r.dataset.pay || '',
+        payText: pay?.textContent?.trim() || '',
+        payShown: !!cs && cs.display !== 'none',
+        payRightGap: pr ? Math.round(rr.right - pr.right) : null,
+        tag: tagEl && cs && getComputedStyle(tagEl).display !== 'none' ? tagEl.textContent.trim() : '',
+        clipped: h3 ? h3.scrollWidth - h3.clientWidth : 0,
+        // 标题占几行：h3 高度 / 行高（舍入）—— 换行是可接受的降级，但要看得见
+        lines: h3 ? Math.round(h3.getBoundingClientRect().height / parseFloat(getComputedStyle(h3).lineHeight)) : 0,
+      }
+    })
+  })
+  check(seg.length === 21, `第 20 天塞维利亚：别处能接 21 单（实际 ${seg.length}）`)
+  check(seg.every(x => +x.payAttr > 0), '每行都带 data-pay（屏幕上的数有出处）')
+  check(seg.every(x => x.payShown), '价码在 1440 全部显示')
+  check(seg.every(x => x.payText === `${x.payAttr} 金`),
+    `屏幕上写的与 data-pay 逐字一致（例：${seg[0]?.payText}）`)
+  const tagged = seg.filter(x => x.tag)
+  check(tagged.length === 0, `21 行都不挂类型签（挂了的：${tagged.map(x => x.tag).join(',') || '无'}）`)
+  check(seg.every(x => x.lines === 1), `标题全部压在 1 行内（换行的：${seg.filter(x => x.lines > 1).map(x => x.title).join('、') || '无'}）`)
+  /* 13 = 行右内距 12（px-3）+ 边框 1。齐平才是重点，数字只是它的地址 */
+  const gaps = [...new Set(seg.map(x => x.payRightGap))]
+  check(gaps.length === 1 && gaps[0] === 13,
+    `价码右缘齐平成一个列（各行到行外缘的距离 ${gaps.join(' / ')}px，应全为 13 = 12 内距 + 1 边框）`)
+  check(seg.every(x => x.clipped <= 1), '加了价码之后标题仍然不截字')
+}
+
 /* 不在目标港时不许交付 —— 按钮不该出现 */
 await page.evaluate(() => {
   const s = window.__gameStore.getState()
@@ -391,6 +452,44 @@ await sleep(700)
   })
   check(body >= 300, `正文有可用宽度（${body}px）`)
 }
+
+/*
+ * 320：价码让位给标题。
+ * 这一行在 320 只有 256px 内宽。实测把价码强制显示时，21 行里只有一行截字
+ * ——「东印度的账本」，标题框只剩 65px（要 78）。所以门槛卡在 360，
+ * 320 上价码整组隐藏。**这条退让必须有判据**：它是这一屏唯一"少给"的地方，
+ * 哪天有人顺手把 hidden 删掉，用户看到的会是截断的标题而不是报错。
+ */
+await m.setViewport({ width: 320, height: 640, isMobile: true, hasTouch: true, deviceScaleFactor: 1 })
+await m.evaluate(() => window.__mapStore.getState().openLogbook('task'))
+await sleep(600)
+{
+  const r = await m.evaluate(() => {
+    const rows = [...document.querySelectorAll('[data-bucket]')]
+    const titleOf = x => x.querySelector('h3')?.textContent?.trim() || ''
+    return {
+      n: rows.length,
+      shown: rows.filter(x => {
+        const p = x.querySelector('[data-testid^="task-pay-"]')
+        return p && getComputedStyle(p).display !== 'none'
+      }).length,
+      clipped: rows.filter(x => {
+        const h = x.querySelector('h3')
+        return h && h.scrollWidth - h.clientWidth > 1
+      }).map(titleOf),
+      /* 只看册子内部：主屏的海图在 320 上本来就有一堆隐藏的溢出，
+         量全文档会把这个数变成噪声（实测 90 个，与任务页无关） */
+      over: [...(document.querySelector('[role="dialog"]') ?? document.body).querySelectorAll('*')]
+        .filter(e => e.scrollWidth - e.clientWidth > 2).length,
+    }
+  })
+  check(r.n === 21, `320：锁定清单 21 行（实际 ${r.n}）`)
+  check(r.shown === 0, `320：价码整组让位（显示 ${r.shown} 个）`)
+  check(r.clipped.length === 0, `320：标题一行不截（截字：${r.clipped.join('、') || '无'}）`)
+  check(r.over === 0, `320：没有横向溢出元素（${r.over}）`)
+}
+await m.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 1 })
+await sleep(300)
 check(!!(await m.$('[data-testid="logbook-close"]')), '移动端关闭按钮在')
 await m.click('[data-testid="logbook-close"]')
 await sleep(400)

@@ -578,6 +578,78 @@ assert(/if \(version < 21\)/.test(storeSrc), '老存档有 v20→v21 迁移（�
   useGameStore.setState(base)
 }
 
+/*
+ * 任务页「还没到火候」的行里该放什么：价码进来，类型签出去。
+ *
+ * 【真问题】那 21 行（13 条只差航程 + 8 条还差天数）原来只有「在哪接 / 第几天」，
+ * **一个钱数都没有**；而同一页上方「眼下能接」的卡把「200 金 +10 声望」写全了。
+ * 同一批委托，站在本港是四要素，站在别处只剩一要素 —— 而玩家对别处那 21 单
+ * 要做的唯一决策恰恰是「值不值得为它专门跑一趟」。赏金跨度实测 140~1600（11 倍），
+ * 这不是"差一点细节"，是把决策依据整个拿掉了。
+ *
+ * 反过来，类型签在这 21 行里 18 行都写「送货」：占 86% 的值区分不了任何东西
+ * （信息量 0.82 bit / 满量程 4.39），却带着边框每行固定吃 48px。
+ * 中间试过"只给非送货的 3 行挂签"，实测（站在哈瓦那）那 3 行把「东方的诱惑」
+ * 挤到 70>66 —— 换行成「东方的诱 / 惑」，一个孤字吊在第二行。
+ * 最终整组撤掉：这一行现在还动不了手，类型要到能接的那一刻才有用，
+ * 而那正是「眼下能接」的卡（签与说明都在那儿）。
+ *
+ * 守五件：
+ *   ① 数据事实（18/21 送货、赏金 11 倍跨度）——立论不许凭感觉；
+ *   ② 锁定行**一个类型签都不挂**（退回噪声就红）；
+ *   ③ 价码带单位写出来（「金」），并留 `data-pay` 给 e2e 对账；
+ *   ④ 价码与「交付领赏」用**同一个** `gold()` 闭包 —— 行里写的数就是到手的钱；
+ *   ⑤ 窄屏让位是真的让位（`hidden` + `min-[360px]:inline` 在同一个 span 上）。
+ */
+{
+  const base = useGameStore.getState()
+  useGameStore.setState({ ...base, fleet: { ...base.fleet, day: 20, currentPortId: 6 }, activeTasks: [], completedTasks: [] })
+
+  // ① 与 e2e 同一个场景：第 20 天站在塞维利亚
+  const DAY = 20, HOME = 6
+  const nowOpen = tasks.filter(t =>
+    t.status === 'available' && dayGateOpen(t, DAY) && t.portId === HOME)
+  const locked = tasks.filter(t => t.status === 'available' && !nowOpen.includes(t))
+  const { sailNow, waiting } = splitLockedTasks(locked, DAY)
+  assert(locked.length === 21, `第 20 天塞维利亚：别处能接的 21 单（实际 ${locked.length}）`)
+  assert(sailNow.length === 13 && waiting.length === 8, `13 只差航程 + 8 还差天数（实际 ${sailNow.length}+${waiting.length}）`)
+  const trades = locked.filter(t => t.type === 'trade')
+  assert(trades.length === 18, `21 行里 18 行是「送货」（实际 ${trades.length}）—— 86% 的行写同一个标签`)
+  const odd = locked.filter(t => t.type !== 'trade')
+  assert(odd.length === 3 && odd.map(t => t.type).sort().join(',') === 'escort,main,treasure',
+    `只有 3 行不是送货（实际 ${odd.map(t => t.type).join(',')}）`)
+  // 「护送商船」的标题自己就写着护送，另两条（「沉船的坐标」「环球之梦」）光看标题
+  // 猜不出类型 —— 撤签的代价就在这里：这 2 条的类型要等到能接才看得到。
+  // 记下来是为了让这个代价写在测试里，而不是消失在"反正也没人手动画签"里。
+  const blind = odd.filter(t => !t.title.includes({ main: '主线', treasure: '寻宝', escort: '护送' }[t.type]))
+  assert(blind.length === 2, `撤签的代价：2 条标题认不出类型（${blind.map(t => t.title).join('、')}）`)
+  const pays = locked.map(t => t.reward.gold).sort((a, b) => a - b)
+  const spread = pays[pays.length - 1] / pays[0]
+  assert(spread >= 10, `赏金跨度 ${pays[0]}~${pays[pays.length - 1]} 金（${spread.toFixed(1)} 倍）—— 不写价码等于让玩家盲选`)
+
+  // ②③④⑤ 源码守卫：组件必须照上面做
+  const lb = readFileSync(join(process.cwd(), 'src', 'components', 'logbook', 'LogbookScreen.tsx'), 'utf8')
+  const fn = /function LockedList\([\s\S]*?\n}\n/.exec(lb)?.[0] ?? ''
+  assert(fn.length > 500, '读得到 LockedList 的实现')
+  assert(!/TYPE_LABEL/.test(fn),
+    '锁定行不挂类型签（21 行里 18 行同值 = 噪声，且它抢的 48px 是标题的）')
+  assert(!/truncate/.test(fn),
+    '锁定行的标题不写 truncate（挤了宁可长高，也不要把标题吃掉半句）')
+  assert(/data-pay=\{payOf\(t\)\}/.test(fn),
+    '行上留了 data-pay（e2e 用它把屏幕上的数字和 store 对账）')
+  assert(/\{payOf\(t\)\} 金/.test(fn), '价码带单位（裸数字在屏幕上不知道该读成什么）')
+  assert(/hidden shrink-0 t-caption font-serif text-gold-400 tabular-nums min-\[360px\]:inline/.test(fn),
+    '价码在 <360 让位给标题（hidden 与 min-[360px]:inline 必须在同一个 span 上）')
+  const paySites = lb.match(/payOf=\{t => gold\(t\.reward\.gold, t\.type\)\}/g) ?? []
+  assert(paySites.length === 2, `两段都传了 payOf（实际 ${paySites.length} 处）`)
+  assert(/const goldGot = gold\(t\.reward\.gold, t\.type\)/.test(lb),
+    '交付领赏用的是同一个 gold() —— 行里写的价码就是到手的钱')
+  // 声望不在这 21 行里显示：40px 的行放两串数字会把标题挤没
+  assert(!/payOf\(t\)\} 金[\s\S]{0,40}声望/.test(fn), '行里只写金，不写声望')
+
+  useGameStore.setState(base)
+}
+
 console.log('== 8. 航段方针档案 ==')
 // 方针是游戏里**唯一**的速度/风险旋钮（原「航速档位」已并入）。
 // 这里锁定它的倍率表——改了这些数字，玩家的因果推演就全错了。
