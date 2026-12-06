@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useShortViewport } from '@/hooks/useIsMobile'
 import { getStatusColor } from '@/utils/resourceColor'
 import { Anchor, Wrench, Package, Users, Coins, Shield, Heart, Ship, Map, Compass, ScrollText, Moon, PartyPopper, Utensils, Droplets, Star, ChevronDown } from 'lucide-react'
@@ -12,7 +12,7 @@ import { tributeState } from '@/data/nations'
 import { OFFICERS } from '@/data/officers'
 import { CREW_CHARS } from '@/data/crewChars'
 import { officerPortrait, crewPortrait } from '@/data/portraits'
-import { portImage } from '@/data/portImages'
+import { portImage, harborBackdrop } from '@/data/portImages'
 import { portServiceMul, escortRewardMul } from '@/utils/crewPerks'
 import { repairCost, taskGold, supplyCost, supplyAmounts } from '@/utils/crewPerks'
 import { FACTIONS, portFaction, factionAttitude } from '@/data/factions'
@@ -132,6 +132,26 @@ export default function PortDetail() {
 
   const portId = fleet.currentPortId || selectedPortId
   const port = ports.find(p => p.id === portId)
+
+  /*
+   * 预取岸上视图：玩家在港口面板里正对着「上岸走走」的这几秒，chunk 与该港底图先拉下来。
+   *
+   * 【为什么需要】不预取的话，请求是在**点下去那一刻**才发。MainMap 里岸上那层是
+   * `viewMode==='harbor'` 才挂上的包装层（`backgroundColor:#140d06`, z=12），
+   * 它的 `Suspense fallback={null}` 在 chunk 到达前什么都不画 —— 屏幕中间就只剩那块
+   * 写死的底色。实测 1440×900 连拍：点击后连续 233~400ms 中心带 stdev 是 0（整块纯色），
+   * 到岸上真的看得见要 500~984ms。表现是「点一下 → 空一块 → 岸上才升起来」。
+   *
+   * 预取只做两件事：拉模块、解码底图。它不改变 HarborView 自己的入场动画（那是设计），
+   * 只是把"什么都没有"压到一帧内。判据见 test/e2e/harbor-enter-frames.mjs（量像素 stdev，
+   * 不看代码怎么写）。
+   */
+  useEffect(() => {
+    if (!port) return
+    void import('@/components/harbor/HarborView')
+    const src = harborBackdrop(port)
+    if (src) { const im = new Image(); im.src = src }
+  }, [port])
 
   /*
    * 既不在港、也没点选过任何港口 —— 这一页没有对象可讲。

@@ -471,12 +471,24 @@ export default function HarborView() {
     s => s.needs === null || (port && hasAnyService(port.services, s.needs)),
   )
   const reduced = prefersReducedMotion()
+  /*
+   * 【入场：位移走 620ms，透明度只走 280ms】
+   * 原来两者都是 `DURATION.grand`（620ms）。问题不在"有动画"，在于**起点是 opacity 0**：
+   * 根节点自己带 `backgroundColor:#140d06`，而 MainMap 那一层包装层也是同一个色
+   * —— 所以淡入的前半段，屏幕看起来和"什么都没有"完全一样。
+   * 实测（1440×900 连拍，判据 test/e2e/harbor-enter-frames.mjs）：
+   *   两者都 620ms 时，点击后中心带 stdev 连续 233~400ms 是 0（整块纯色），
+   *   到岸上真的看得见要 500~984ms。
+   * 把透明度缩短到 280ms：画面立刻"到"，位移仍然用 620ms 慢慢升起 ——
+   * 观感上还是"岸上滑进来"，但不再有一段什么都看不见的空屏。
+   * 别把这两个时长改回同一个数：它们在这里回答的是两个问题。
+   */
   const enterStyle: React.CSSProperties = reduced
     ? { opacity: 1 }
     : {
         opacity: shown ? 1 : 0,
         transform: shown ? 'translateY(0)' : 'translateY(14px)',
-        transition: `opacity ${DURATION.grand}ms ${EASE_STANDARD}, transform ${DURATION.grand}ms ${EASE_STANDARD}`,
+        transition: `opacity ${DURATION.quick}ms ${EASE_STANDARD}, transform ${DURATION.grand}ms ${EASE_STANDARD}`,
       }
 
   const backToChart = () => setViewMode('chart')
