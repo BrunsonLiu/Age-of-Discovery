@@ -49,18 +49,72 @@ interface HarborService {
   label: string
   sub: string
   icon: typeof Package
+  /**
+   * 门牌上的手绘图（`src/assets/services/<key>.webp`）。
+   * 没有就是 `undefined`，退回上面那个线稿 `icon` —— 两种都要能看，
+   * 因为素材是按"这个门牌具体卖什么"一张张来的，不是每个门牌都有。
+   */
+  art?: string
   /** null = 任何港口都有（酒馆、日志不看港口设施） */
   needs: readonly string[] | null
   panel: NonNullable<PanelType>
 }
 
-const SERVICES: readonly HarborService[] = [
+/**
+ * 门牌手绘图：`src/assets/services/<key>.webp`。构建期收，缺文件得到 `{}`，不 404。
+ * 2026-12-06 交付的 5 张里只有 4 张对得上五块门牌（商行/港务/造船厂/酒馆），
+ * **航海日志没有对应素材**（没有册子、羽毛笔那一类），继续用线稿书；
+ * 那把单独的 `svc_shipwright-hammer`（锤子）与船体图同义但信息少，一个门牌一幅图，
+ * 取信息更多的船体图。详见 `scripts/service_icons_to_webp.mjs` 文件头。
+ */
+const SERVICE_ART: Record<string, string> = {}
+for (const [path, url] of Object.entries(
+  import.meta.glob('../../assets/services/*.webp', { eager: true, query: '?url', import: 'default' }) as Record<string, string>,
+)) {
+  const m = /\/([a-z]+)\.webp$/.exec(path)
+  if (m) SERVICE_ART[m[1]] = url
+}
+
+const SERVICES: readonly HarborService[] = (([
   { key: 'trade', label: '商行', sub: '看行情 · 买卖货物', icon: Package, needs: ['trade'], panel: 'trade' },
   { key: 'port', label: '港务', sub: '补给 · 修理 · 招募', icon: Anchor, needs: ['supply', 'repair', 'recruit'], panel: 'port' },
   { key: 'shipyard', label: '造船厂', sub: '修船 · 添置新船', icon: Hammer, needs: ['shipyard'], panel: 'shipyard' },
   { key: 'tavern', label: '酒馆', sub: '听听最近的传闻', icon: Scroll, needs: null, panel: 'task' },
   { key: 'logbook', label: '航海日志', sub: '翻翻带回的见闻', icon: BookOpen, needs: null, panel: 'event' },
-]
+] as const).map(s => ({ ...s, art: SERVICE_ART[s.key] as string | undefined })))
+
+/**
+ * 门牌标记：有手绘图就用手绘图，没有就退回线稿。
+ *
+ * 两种图标必须在**同一个方框**里，否则五块门牌并排时图标的重心一高一低。
+ * 尺寸 24（桌面）/ 22（手机）：14px 那档是线稿的尺寸，手绘 512 缩到 14px
+ * 只剩一个色块 —— 货物图标那边实测过同一件事（20px 才认得出轮廓）。
+ */
+function ServiceMark({ s, size }: { s: HarborService; size: number }) {
+  if (s.art) {
+    return (
+      <img
+        src={s.art}
+        alt=""
+        aria-hidden="true"
+        data-service-art={s.key}
+        width={size}
+        height={size}
+        className="shrink-0 object-contain"
+        style={{ width: size, height: size }}
+      />
+    )
+  }
+  const Icon = s.icon
+  return (
+    <Icon
+      size={size}
+      aria-hidden="true"
+      data-service-glyph={s.key}
+      className="shrink-0 text-gold-300 group-hover:text-gold-200"
+    />
+  )
+}
 
 const PLATE_STYLE: React.CSSProperties = {
   background: 'linear-gradient(180deg, rgba(46,33,19,0.95) 0%, rgba(27,19,10,0.97) 100%)',
@@ -1054,7 +1108,6 @@ export default function HarborView() {
                   <p className="text-gold-500 font-serif text-[12px] mb-3">想去哪儿都可以，也可以直接回船上。</p>
                   <div className="grid grid-cols-2 gap-2">
                     {serviceEntries.map(s => {
-                      const Icon = s.icon
                       return (
                       <button
                         key={s.key}
@@ -1065,7 +1118,7 @@ export default function HarborView() {
                       >
                         {/* 与桌面门牌带同一套：图标一列、两行文字共用一列（手机 15px 图标） */}
                         <span className="flex items-start gap-1.5">
-                          <Icon size={15} aria-hidden="true" className="shrink-0 mt-[3px] text-gold-300" />
+                          <ServiceMark s={s} size={22} />
                           <span className="min-w-0">
                             <span className="block text-gold-100 font-serif text-[14px] leading-snug">{s.label}</span>
                             <span className="block text-gold-400 font-serif text-[12px] mt-1 leading-snug">{s.sub}</span>
@@ -1118,7 +1171,6 @@ export default function HarborView() {
             style={{ gridTemplateColumns: `repeat(${Math.max(serviceEntries.length, 1)}, minmax(0, 1fr))` }}
           >
             {serviceEntries.map(s => {
-              const Icon = s.icon
               return (
               <button
                 key={s.key}
@@ -1141,7 +1193,7 @@ export default function HarborView() {
                   门牌名与说明在第二列**共用一个左边缘**。
                 */}
                 <span className="flex items-start gap-1.5">
-                  <Icon size={14} aria-hidden="true" className="shrink-0 mt-[3px] text-gold-300 group-hover:text-gold-200" />
+                  <ServiceMark s={s} size={24} />
                   <span className="min-w-0">
                     <span className="block text-gold-100 font-serif text-[13px] leading-snug">{s.label}</span>
                     <span className="block text-gold-400 font-serif text-[12px] mt-0.5 leading-tight truncate">

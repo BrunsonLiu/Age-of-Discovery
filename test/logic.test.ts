@@ -3163,7 +3163,7 @@ console.log('== 29. 环境资产：海面/港口/天气层/结局背景 ==')
    *   ④ 该共用的两处仍然共用（加的斯→塞维利亚、桑给巴尔→蒙巴萨）。
    */
   {
-    const HB_IDS = [1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]
+    const HB_IDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]
     for (const id of HB_IDS) {
       const u = harborBackdrop(id)
       const name = ports.find(p => p.id === id)?.nameCn ?? String(id)
@@ -3171,15 +3171,18 @@ console.log('== 29. 环境资产：海面/港口/天气层/结局背景 ==')
       assert(u !== portImage(id), `${name}(${id}) 的全景图与面板缩略图是两张（不是同一文件）`)
     }
     /*
-     * 伦敦：交付单里就是"历次生成均未得到对应画面，不以其他港口替代"。
-     * 回落行为保持不变，并把这条钉住——防止为了"每港都有图"随手拿阿姆斯特丹顶上。
+     * 伦敦 2026-12-06 补图后，原来那条「伦敦缺全景、仍回落缩略图」的例外**必须删掉**
+     * —— 那条判据本来就是按"以后补上就红"写的。换成两条钉住"补的是伦敦自己的图"：
+     *   ① 文件名必须是 harbor_london（不是随手拿阿姆斯特丹/塞维利亚顶上）；
+     *   ② 与面板缩略图不是同一张（不能把 96px 那张放大冒充全景）。
      */
-    assert(harborBackdrop(8) === portImage(8), '伦敦缺全景，仍回落到缩略图（不拿别的港替代）')
+    assert(/\/harbor_london\.webp$/.test(harborBackdrop(8) ?? ''), `伦敦有了自己的全景（${harborBackdrop(8)}）`)
+    assert(harborBackdrop(8) !== portImage(8), '伦敦的全景与面板缩略图是两张（不是把小图放大）')
     assert(harborBackdrop(20) === harborBackdrop(6), '加的斯与塞维利亚共用同一张（同一条河口）')
     assert(harborBackdrop(17) === harborBackdrop(16), '桑给巴尔与蒙巴萨共用同一张（同一段海岸）')
 
     const files = [...new Set(HB_IDS.map(id => harborBackdrop(id)!.split('/').pop()!))]
-    assert(files.length === 18, `20 个港口用 18 张全景（两处共用；实际 ${files.length} 张）`)
+    assert(files.length === 19, `21 个港口用 19 张全景（两处共用；实际 ${files.length} 张）`)
     for (const file of files) {
       const p = join(pubDir, 'public', 'assets', 'ports', file)
       assert(existsSync(p), `全景图 ${file} 存在`)
@@ -3199,8 +3202,16 @@ console.log('== 29. 环境资产：海面/港口/天气层/结局背景 ==')
         w = (bits & 0x3fff) + 1
         h = ((bits >> 14) & 0x3fff) + 1
       }
-      assert(w >= 1670, `${file} 原生宽 ≥1670（实际 ${w}×${h}；放大过的图不要）`)
-      assert(h >= 940, `${file} 原生高 ≥940（实际 ${w}×${h}）`)
+      /*
+       * 伦敦那张是 1536×768（2:1），比另外 18 张的 1670~1672×941 矮一档 ——
+       * 交付时就是这么大，不是我们放小的，也不该为了"过判据"去插值放大。
+       * 所以给它单列一条下限（1520×760），其余 18 张仍按 1670×940 卡。
+       */
+      const isLondon = file === 'harbor_london.webp'
+      const minW = isLondon ? 1520 : 1670
+      const minH = isLondon ? 760 : 940
+      assert(w >= minW, `${file} 原生宽 ≥${minW}（实际 ${w}×${h}；放大过的图不要）`)
+      assert(h >= minH, `${file} 原生高 ≥${minH}（实际 ${w}×${h}）`)
       const kb = Math.round(buf.length / 1024)
       assert(kb <= 600, `${file} ≤600KB（实际 ${kb}KB；原始无损是 2.7MB，别直接塞回去）`)
     }
@@ -16166,8 +16177,19 @@ console.log('== 岸上的"活"：走动的影子与海鸥的布局 ==')
      * 读作"五块牌子没对齐"。改成媒体对象（图标定宽首列 + 两行文字共用一列）。
      * 手机那块竖板是同一个结构，两处必须一起守 —— 只守桌面时手机退化不会被发现。
      */
-    assert((hv.match(/shrink-0 mt-\[3px\]/g) || []).length >= 2,
-      '岸上两处服务入口（桌面门牌带 / 手机城里板）都用图标定宽首列 + 两行共用一列')
+    /*
+     * 2026-12-06：这门牌换成了手绘图，图标不再是内联的 `<Icon size={14} mt-[3px]>`，
+     * 而是统一的 `<ServiceMark>`（有图用图、缺图退线稿）。原来这条守卫钉的是
+     * `shrink-0 mt-[3px]` 这个类名 —— 换掉图标就红，属于"源码守卫裸词误伤"。
+     * 改钉**结构**：两处入口都渲染 ServiceMark，两处都是「图标首列 + 两行共用一列」，
+     * 且 ServiceMark 两种形态都在（缺图时有线稿可退，不会整块留白）。
+     */
+    assert((hv.match(/<ServiceMark s=\{s\} size=\{\d+\} \/>/g) || []).length >= 2,
+      '岸上两处服务入口（桌面门牌带 / 手机城里板）都用同一枚服务标记')
+    assert((hv.match(/flex items-start gap-1\.5/g) || []).length >= 2,
+      '两处都是图标首列 + 两行文字共用一列（媒体对象）')
+    assert(/data-service-art/.test(hv) && /data-service-glyph/.test(hv),
+      '服务标记两种形态都在：有手绘图用图、缺图退线稿')
     /*
      * 见闻牌的物产行：原来是「此地风物 · 火炮、火枪、丝绸」一整句同色同字号，
      * 读起来是一句描述而不是一张物产表 —— 标签要暗一档带字距，货名要更亮。

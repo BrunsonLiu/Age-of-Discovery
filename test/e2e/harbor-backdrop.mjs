@@ -127,20 +127,22 @@ const noImg = rows.filter(r => !r.ok || !r.nw)
 check(noImg.length === 0, `21 港全部有整屏背景图（缺 ${noImg.map(r => r.id).join(',') || '无'}）`)
 
 /*
- * 全景覆盖率：2026-12-06 起 18 张按港图到位，20/21 港走 `harbor_*`，
- * 唯一回落的是伦敦（交付单写明"历次生成均未得到对应画面，不以其他港口替代"）。
- * 判据写成"回落的港必须正好是伦敦"，而不是钉某个文件名 —— 以后补上伦敦的全景，
- * 这条会直接红，提醒把这个例外删掉，而不是悄悄继续放过。
+ * 全景覆盖率：2026-12-06 先到 18 张，当天晚些补了伦敦 —— **21 港全部走 `harbor_*`，
+ * 回落为 0**。原来这里写的是「回落的港必须正好是伦敦」，按设计它会在补图后变红，
+ * 提醒把例外删掉；现在就是那一刻，改成「一个都不许回落」。
+ * 这条不复述文件名（不钉 harbor_xxx），判的是"铺满整屏的是全景、不是面板缩略图"。
  */
 const fallback = rows.filter(r => r.nw && !/^harbor_/.test(r.src)).map(r => r.id)
-check(fallback.length === 1 && fallback[0] === 8,
-  `只有伦敦(8)回落（实际回落的港：${fallback.join(',') || '无'}）`)
+check(fallback.length === 0,
+  `21 港全部走整屏全景，没有回落缩略图的（实际回落：${fallback.join(',') || '无'}）`)
 
 // 同一张图被多少港共用 —— 不是错误，但要求"不是 18 个港全撞一张"
 const bySrc = new Map()
 for (const r of rows.filter(r => r.nw)) bySrc.set(r.src, (bySrc.get(r.src) ?? []).concat(r.id))
 const worst = [...bySrc.entries()].sort((a, b) => b[1].length - a[1].length)[0]
 console.log(`    用到的图 ${bySrc.size} 张；最挤的一张 ${worst[0]} 服务 ${worst[1].length} 港`)
+// 21 港 - 两对共用 = 19 张。补图前是 18 张全景 + 伦敦那张缩略图 = 19，数字没变，
+// 变的是伦敦那一张从 port_northern_europe 换成了 harbor_london。
 check(bySrc.size === 19, `21 港用 19 张不同的画（现 ${bySrc.size} 张；两对共用）`)
 check(worst[1].length <= 2, `单张图最多服务 2 港（现 ${worst[0]} ← ${worst[1].length} 港）`)
 /* 两处共用是交付单点名的：加的斯→塞维利亚（同一条河口）、桑给巴尔→蒙巴萨（同一段海岸） */
