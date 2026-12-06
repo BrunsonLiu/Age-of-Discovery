@@ -512,6 +512,39 @@ export default function HarborView() {
       aria-label="岸上视角"
     >
       {/* ── 远景：港口大图 + 天光 + 暗角 ───────────────────────────── */}
+      {/*
+        底图缺失时的降级画面（纯 CSS，不依赖任何素材）。
+
+        【为什么需要】下面那张 img 的 onError 只做了一件事：`display:none`。
+        于是图 404 之后，屏幕上露出的是根节点的 `#140d06` —— 实测（1440×900，
+        拦掉 harbor_seville.webp 让它 404）分带标准差：
+          天空 0.079 / 中景 0.038 / **水面 0.004** / 码头 0.086
+        水面带 sd 0.004 就是一块纯色。表现是「码头浮在虚空里、按钮浮在虚空里」，
+        比空屏更像渲染坏了 —— 而这条路径只要用户网络抖一下就会撞上。
+        `harbor-backdrop.mjs` 有「空白/纯色图」判据，但它验的是**图片像素**；
+        图根本加载不出来时，那个判据连样本都取不到。
+
+        【为什么是渐变而不是别的】21 港各一张图，缺哪张都可能是这张降级；
+        用某一港的图代替另一港，`harbor-backdrop.mjs` 判据①明确禁止
+        （「不许拿别港替代」）。纯 CSS 不引入任何新素材，也不需要 AI 生成。
+
+        【层次】上冷下暖再沉：地平线附近留一抹暖光（远处城里的灯 / 晚霞残留），
+        近水给一层冷调反光当"水面"，让脚底下的石砌码头有立足面。
+        它压在 img 之下（DOM 在前），图正常时被完全盖住，不影响任何现有画面。
+      */}
+      <div
+        data-testid="harbor-backdrop-fallback"
+        aria-hidden="true"
+        className="absolute inset-0"
+        style={{
+          background: [
+            'radial-gradient(ellipse 62% 10% at 50% 43.5%, rgba(214,166,102,0.22), transparent 70%)',
+            'linear-gradient(180deg, transparent 44%, rgba(7,10,14,0.72) 46.5%, rgba(7,10,14,0.72) 51%, transparent 53.5%)',
+            'radial-gradient(ellipse 140% 32% at 50% 68%, rgba(86,112,124,0.34), transparent 76%)',
+            'linear-gradient(180deg, #16202e 0%, #222c3a 26%, #363a40 45%, #332d26 56%, #1d1811 70%, #100c08 100%)',
+          ].join(','),
+        }}
+      />
       {backdrop && (
         <img
           src={backdrop}
