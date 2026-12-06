@@ -22,6 +22,9 @@ import type { ReactNode } from 'react'
  *
  * 两条都遵守同三条：**文字在左、计数在右、底下一道 30% 金线**。
  * 线是统一的：它把"标题"和"下面那一堆"括在一起，比任何字号都更能说明分组。
+ *
+ * 唯一的例外是段头的 `mark`（分段徽记）：它在**文字左侧**，一页里只有成就页用。
+ * 徽记不吃计数的位置——计数仍然钉在最右端，并且仍然只属于这一段。
  */
 
 /** 页头：一页只有一个。右侧放计数，note 放一句口径说明 */
@@ -61,19 +64,28 @@ export function PageHead({ title, note, right, testId }: {
  *
  * `en` 只在有英文原名的地方给（商路 COMMERCE），`hint` 是"这一段在说什么"，
  * 两者都不占计数的位置 —— 计数永远在最右端，**不跟着文字飘**。
+ *
+ * `mark` 是段头左侧的版面（2026-12-06 加）。只有成就页用：三面墙各配一块
+ * 「桌上一景」，因为那三组**只靠两个汉字分组**（商路 / 航迹 / 见闻），
+ * 扫读时三行标题是同一个字重、同一个颜色、同一条线 —— 形状上完全没有区别，
+ * 必须逐字读才知道换组了。给了 `mark` 之后三行的**明暗分布**就不同了
+ * （实测 96×60 下三张两两亮度差 12.7 / 14.0 / 13.5，满量程 255）。
  */
-export function PageSection({ title, en, hint, right, testId }: {
+export function PageSection({ title, en, hint, right, mark, testId }: {
   title: ReactNode
   en?: string
   hint?: ReactNode
   right?: ReactNode
+  /** 段头左侧的徽记／版面。**图没有基线**，给了它整行改垂直居中 */
+  mark?: ReactNode
   testId?: string
 }) {
   return (
     <div
       data-testid={testId}
-      className="flex items-baseline gap-2 pb-1 border-b border-gold-700/30"
+      className={`flex gap-2 pb-1 border-b border-gold-700/30 ${mark ? 'items-center' : 'items-baseline'}`}
     >
+      {mark}
       <h3 className="shrink-0 font-serif t-body tracking-[0.12em] text-gold-300">{title}</h3>
       {en && <span className="shrink-0 t-caption tracking-[0.18em] text-gold-600">{en}</span>}
       {/* hint 同页头 note：手机折行、桌面单行截断（320 实测「按金币排…同分并列」被切） */}

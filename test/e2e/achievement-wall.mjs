@@ -188,6 +188,107 @@ for (const [w, h] of [[1920, 1080], [1024, 768]]) {
 }
 await page.screenshot({ path: `${SHOTS}/ach-wall-1024.png` })
 
+/* ── 六、段头版面：三面墙各一块，而且三块必须彼此可分辨 ── */
+/*
+ * 【为什么用像素算，不用"图在不在"算】
+ * 三张素材都是同一套布光的暖棕静物（书堆 / 灯笼 / 摊开的册子）。放进段头之后
+ * 真正的问题是**在 128×80 下这三块看起来是不是同一张图** —— 如果看起来一样，
+ * 那它们就只是三块装饰，白占了 85px 一行。这一条只能量：
+ * 把每块缩到 8×8 的平均亮度签名，两两比平均绝对差。
+ * 实测 12.70 / 14.07 / 13.03（满量程 255），阈值取 8。
+ * 反向验证：把其中一张换成另一张的副本 → 那一对距离变 0 → 红。
+ */
+console.log('=== 段头版面 ===')
+const KEYS = ['trade', 'voyage', 'lore']
+async function readPlates() {
+  return page.evaluate((KEYS) => {
+    const sig = {}
+    const meta = {}
+    const style = (el) => getComputedStyle(el)
+    // 页面上实际渲染的那一块（不是文件）：缺图时 img 不在，key 也就不在
+    for (const img of document.querySelectorAll('[data-group-plate]')) {
+      const key = img.getAttribute('data-group-plate')
+      if (!KEYS.includes(key)) continue
+      const r = img.getBoundingClientRect()
+      const head = img.parentElement
+      const h3 = head.querySelector('h3')
+      const cnt = head.querySelector('[data-testid^="ach-group-count-"]')
+      const hr = h3.getBoundingClientRect()
+      const cr = cnt.getBoundingClientRect()
+      const hit = (a, b) => !(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top)
+      meta[key] = {
+        w: Math.round(r.width), h: Math.round(r.height),
+        loaded: img.complete && img.naturalWidth > 0,
+        gap: Math.round(hr.left - r.right),
+        hitsTitle: hit(r, hr),
+        hitsCount: hit(r, cr),
+        // 折行判据 = 行盒个数，用 Range 取 rect 再按 top 聚簇：
+        // 「2 / 7」是三个文本段拼的，inline 盒按段拆 rect（实测 3 个），
+        // 而那三个 rect 在同一条水平线上 —— 直接数 rect 会把单行读成三行。
+        countRects: (() => {
+          const rg = document.createRange(); rg.selectNodeContents(cnt)
+          const tops = [...rg.getClientRects()].map(x => x.top).sort((a, b) => a - b)
+          let n = 0, last = -1e9
+          for (const t of tops) if (t - last > 3) { n++; last = t }
+          return n
+        })(),
+        inSection: !!img.closest(`[data-testid="ach-group-${key}"]`),
+      }
+      // 8×8 亮度签名 —— 量的就是屏上那一眼
+      const c = document.createElement('canvas'); c.width = 48; c.height = 30
+      const g = c.getContext('2d'); g.drawImage(img, 0, 0, 48, 30)
+      const d = g.getImageData(0, 0, 48, 30).data
+      const s = []
+      for (let by = 0; by < 8; by++) for (let bx = 0; bx < 8; bx++) {
+        let sum = 0, n = 0
+        for (let y = Math.floor(by * 30 / 8); y < Math.floor((by + 1) * 30 / 8); y++)
+          for (let x = Math.floor(bx * 48 / 8); x < Math.floor((bx + 1) * 48 / 8); x++) {
+            const i = (y * 48 + x) * 4
+            sum += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]; n++
+          }
+        s.push(sum / n)
+      }
+      sig[key] = s
+    }
+    return { meta, sig }
+  }, KEYS)
+}
+const DISTINCT_MIN = 8
+{
+  await page.setViewport({ width: 1440, height: 900 })
+  await sleep(500)
+  const { meta, sig } = await readPlates()
+  check(KEYS.every(k => !!meta[k]), `三面墙各有一块版面（${KEYS.map(k => (meta[k] ? k : `${k}!缺`)).join(',')}）`)
+  check(KEYS.every(k => meta[k]?.inSection), '每块版面都长在自己那面墙的段头里（不是错挂到别组）')
+  check(KEYS.every(k => meta[k]?.loaded), '三张图都真的解码出来了（naturalWidth > 0）')
+  check(KEYS.every(k => meta[k] && Math.abs(meta[k].w / meta[k].h - 1.6) < 0.03),
+    `版面是 16:10（${KEYS.map(k => meta[k] && `${meta[k].w}×${meta[k].h}`).join(' ')}）`)
+  check(KEYS.every(k => meta[k] && !meta[k].hitsTitle && !meta[k].hitsCount && meta[k].gap >= 8),
+    '版面不压标题、不压计数，且与标题至少隔 8px')
+  check(KEYS.every(k => meta[k]?.countRects === 1),
+    `段头的计数没有被版面挤成两行（行盒数 ${KEYS.map(k => meta[k]?.countRects).join('/')}）`)
+  // 两两距离：缺签名按 0 算（缺一块必须红，不是"空数组恒真"）
+  const dist = (a, b) => (sig[a] && sig[b])
+    ? +(sig[a].reduce((s, v, i) => s + Math.abs(v - sig[b][i]), 0) / sig[a].length).toFixed(2)
+    : 0
+  const pairs = [['trade', 'voyage'], ['trade', 'lore'], ['voyage', 'lore']]
+  for (const [a, b] of pairs) {
+    const d = dist(a, b)
+    check(d >= DISTINCT_MIN, `${a} 与 ${b} 的版面能分辨（亮度签名差 ${d} ≥ ${DISTINCT_MIN}）`)
+  }
+}
+{
+  // 手机段头吃掉 80px：390 下最容易把「2 / 7」挤成两行，单独量一次
+  await page.setViewport({ width: 390, height: 844 })
+  await sleep(500)
+  const { meta } = await readPlates()
+  check(KEYS.every(k => meta[k] && meta[k].w === 80 && meta[k].h === 50),
+    `390 下版面 80×50（实际 ${KEYS.map(k => meta[k] && `${meta[k].w}×${meta[k].h}`).join(' ')}）`)
+  check(KEYS.every(k => meta[k] && !meta[k].hitsTitle && !meta[k].hitsCount && meta[k].countRects === 1),
+    '390 下不压标题、不压计数、计数不折行')
+  await page.setViewport({ width: 1440, height: 900 })
+}
+
 check(errs.length === 0, `无 pageerror（${errs.slice(0, 2).join(' | ')}）`)
 
 console.log(`\n${pass} 通过 / ${fails.length} 失败`)

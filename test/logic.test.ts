@@ -4,7 +4,7 @@ import { events } from '../src/data/events'
 import { checkEventTrigger, consumeEventFlags, selectOutcome, markExplorerBonus } from '../src/utils/eventEngine'
 import { SCENE_KEYS } from '../src/components/events/EventScene'
 import { applyTraitToOutcome, priceMultiplier, traits } from '../src/data/traits'
-import { checkAchievements, achievements } from '../src/data/achievements'
+import { checkAchievements, achievements, ACHIEVEMENT_GROUPS } from '../src/data/achievements'
 import { GAME_BALANCE } from '../src/data/gameConfig'
 import { RIVALS } from '../src/data/rivals'
 import { rankOf, standings } from '../src/utils/rivalRank'
@@ -1901,6 +1901,51 @@ console.log('== 17f. 航海志：记录类面板只有一个来源 ==')
     assert(/stroke=\{earned \? '#e6c67a'/.test(lb), '未得的环换色（不是同一条描边换个透明度）')
     assert(/data-testid=\{`achievement-\$\{a\.id\}`\}/.test(lb), '每张卡仍有 achievement-<id> 锚点')
     assert(/data-earned=\{earned \? '1' : '0'\}/.test(lb), '每张卡仍标 data-earned')
+  }
+
+  /*
+   * 【成就页：三面墙各带一块版面】
+   *
+   * 分组本来就有，但三行段头在**形状上完全一样**（同字重、同色、同一条 30% 金线），
+   * 区别只在"商路 / 航迹 / 见闻"几个字上 —— 扫读走形状通道、汉字要逐条解码，
+   * 所以滚到哪一组必须停下来读一眼。三块「桌上一景」让三行的亮度分布直接分开。
+   *
+   * 守五件：
+   *   ① 版面的 key 从 ACHIEVEMENT_GROUPS 来（`GROUP_PLATE[g.key]`），不写死中文；
+   *   ② 素材走 import.meta.glob（缺图得到 {}，不 404、不白屏）；
+   *   ③ 三组**每组都有一个文件**，且都是 16:10、总重 ≤ 40KB；
+   *   ④ 段头组件的 `mark` 槽真的渲染在标题**前面**（不是挂在末尾当装饰）；
+   *   ⑤ e2e 有锚点 data-group-plate。
+   */
+  {
+    const parts = readFileSync(join(process.cwd(), 'src', 'components', 'logbook', 'PageParts.tsx'), 'utf8')
+    assert(/mark\?: ReactNode/.test(parts), '段头留了 mark 槽（徽记／版面）')
+    assert(/className=\{`flex gap-2[\s\S]{0,80}mark \? 'items-center' : 'items-baseline'/.test(parts),
+      '给了版面就整行垂直居中（图没有基线）')
+    const markAt = parts.indexOf('{mark}')
+    const titleAt = parts.indexOf('<h3')
+    assert(markAt > 0 && titleAt > markAt, '版面渲染在标题之前（徽记在左、字在右）')
+
+    assert(/import\.meta\.glob\('\.\.\/\.\.\/assets\/logbook\/\*\.webp'/.test(lb),
+      '版面素材走 glob（缺图不白屏，也不进主包之外的多余引用）')
+    assert(/GROUP_PLATE\[g\.key\]/.test(lb), '版面的 key 从 ACHIEVEMENT_GROUPS 来')
+    assert(/data-group-plate=\{g\.key\}/.test(lb), '每块版面标了所属组（e2e 用它认「哪面墙有图」）')
+    assert(/mark=\{plate && \(/.test(lb), '缺图时不留空槽（plate 为空就不渲染 mark）')
+
+    const dir = join(process.cwd(), 'src', 'assets', 'logbook')
+    const files = readdirSync(dir).filter(f => f.endsWith('.webp')).sort()
+    const keys = ACHIEVEMENT_GROUPS.map(g => g.key).sort()
+    assert(files.join() === keys.map(k => `${k}.webp`).join(),
+      `版面正好三张、文件名就是组 key（磁盘 ${files.join()} / 组 ${keys.join()}）`)
+    let bytes = 0
+    for (const k of keys) {
+      const buf = readFileSync(join(dir, `${k}.webp`))
+      bytes += buf.length
+      const info = imageInfo(buf)
+      assert(info.format === 'webp' && info.width === 240 && info.height === 150,
+        `${k}.webp 是 240×150（16:10，显示 128×80 时有 1.9 倍余量；实际 ${info.width}×${info.height}）`)
+    }
+    assert(bytes < 40 * 1024, `三张版面合计 < 40KB（实际 ${(bytes / 1024).toFixed(1)}KB）`)
   }
 }
 

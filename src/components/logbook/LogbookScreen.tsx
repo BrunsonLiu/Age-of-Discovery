@@ -809,6 +809,34 @@ function AchievementCard({ a, earned }: { a: Achievement; earned: boolean }) {
   )
 }
 
+/**
+ * 三面墙的段头版面：一边一块「桌上一景」。
+ *
+ * 【为什么要有它】分组本身是有的（`ACHIEVEMENT_GROUPS` + 三行段头），但三行
+ * 段头在**形状上完全一样** —— 同字重、同颜色、同一条 30% 金线，区别只在
+ * 「商路 / 航迹 / 见闻」两个字上。扫读（pre-attentive）走的是形状通道，
+ * 汉字必须逐条解码，所以滚到哪一组要停下来读一眼才知道。
+ * 换成三块明暗分布不同的版面之后，三行的**亮度签名**立刻分开：
+ * 实测 96×60 显示尺寸下两两平均亮度差 12.7 / 14.0 / 13.5（满量程 255）。
+ *
+ * 【为什么是 16:10 且不裁】三张源图是 1024×640 = 16:10，段头版面也是 16:10
+ * （桌面 96×60、手机 72×45），按比例直接缩，主体一个不丢。
+ * 前两轮的图标要裁 alpha 边界，是因为它们留白比例各不相同；这三张是全幅静物，
+ * 四周暗角是构图的一部分，裁掉会让主体顶到框边。
+ *
+ * 【图是数据】`import.meta.glob` 缺文件时得到 `{}`，不 404、不白屏；
+ * 缺哪一组就那一组没有徽记（段头照常显示），单测里对账三个 key 必须都在。
+ */
+const GROUP_PLATE: Record<string, string> = (() => {
+  const files = import.meta.glob('../../assets/logbook/*.webp', { eager: true, query: '?url', import: 'default' }) as Record<string, string>
+  const out: Record<string, string> = {}
+  for (const [path, url] of Object.entries(files)) {
+    const m = /\/([a-z]+)\.webp$/.exec(path)
+    if (m) out[m[1]] = url
+  }
+  return out
+})()
+
 function AchievementPage() {
   const earned = useGameStore(s => s.achievements)
   const stats = useGameStore(s => s.stats)
@@ -910,11 +938,25 @@ function AchievementPage() {
       {ACHIEVEMENT_GROUPS.map(g => {
         const list = achievements.filter(a => a.group === g.key)
         const on = list.filter(a => got.has(a.id)).length
+        const plate = GROUP_PLATE[g.key]
         return (
           <section key={g.key} data-testid={`ach-group-${g.key}`} className="space-y-2.5">
             <PageSection
               title={g.label}
               en={g.en}
+              mark={plate && (
+                <img
+                  src={plate}
+                  alt=""
+                  aria-hidden="true"
+                  data-group-plate={g.key}
+                  width={128}
+                  height={80}
+                  loading="lazy"
+                  decoding="async"
+                  className="shrink-0 mr-1 w-20 h-[50px] sm:w-32 sm:h-20 rounded object-cover border border-gold-700/40"
+                />
+              )}
               right={<span data-testid={`ach-group-count-${g.key}`}>{on} / {list.length}</span>}
             />
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
