@@ -84,7 +84,24 @@ export default function PortDetail() {
    */
   const [openOfficers, setOpenOfficers] = useState(false)
   const [openCrew, setOpenCrew] = useState(false)
-  /** 手机横屏：把插图压小、去掉装饰旗，让港口服务按钮回到首屏 */
+  /**
+   * 手机横屏（高 < 520）：港头压成一条横带，让五个港口服务按钮回到首屏。
+   *
+   * 【为什么原来那句注释没兑现】上一版只把插图限到 18rem、去掉装饰旗 ——
+   * 但 844×390 下港头高度**不是图决定的**，是右列决定的：
+   *   名称行 26 + 简介 46 + 势力行 36 + 「上岸走走」整宽两行 52 + 间距 30 = 197
+   * 图只有 162，港头照样 197。可视区只有 285px（65..350），港头吃掉 69%，
+   * 五个铜牌的第二行落在 383..418 —— 屏外 68px（不是 28：判据拿 innerHeight 比，
+   * 而内容在 350 就被脚注条截住）。
+   *
+   * 现在三件事一起做（每件都对着一张实测数）：
+   *   图 18rem → 9rem（144×81 缩略图）      港头不再有 162 这个下限
+   *   「上岸走走」挤进名称行右端、去副题      -52（整宽两行 → 32px 小按钮）
+   *   右列间距 2.5 → 2（-8）；简介 clamp 2 行（防 3 行把港头又撑高）
+   * 结果：港头 197 → 107，铜牌 252..328，全在 350 以内（余 22px）。
+   * 实测 812×375 / 768×400 / 926×428 / 1024×390 四个横屏尺寸：港头都是 107，
+   * 铜牌底 328，视口底分别是 335 / 360 / 388 / 350 —— 最紧的一档（812×375）余 7px。
+   */
   const short = useShortViewport()
   const fleet = useGameStore(s => s.fleet)
   const retire = useGameStore(s => s.retire)
@@ -222,6 +239,30 @@ export default function PortDetail() {
     recruitCrew(shipId, GAME_BALANCE.DEFAULT_RECRUIT_COUNT)
   }
 
+  /*
+   * 「上岸走走」：常规视口是整宽两行大按钮；短视口压成名称行右端的小按钮。
+   * 一份定义、两个落点，不各写一遍 —— 否则"点它进岸上"这件事会有两个实现。
+   */
+  const ashoreBtn = (compact: boolean) => (
+    <button
+      onClick={() => { setActivePanel(null); setViewMode('harbor') }}
+      data-testid="harbor-enter"
+      className={compact
+        ? 'shrink-0 min-h-8 px-2.5 py-1 rounded border border-gold-500/60 bg-gold-700/25 hover:bg-gold-700/45 press transition-colors'
+        : 'w-full px-3 py-2.5 rounded border border-gold-500/60 bg-gold-700/25 hover:bg-gold-700/45 press transition-colors text-left'}
+    >
+      <span className="flex items-center gap-1.5 text-gold-100 font-serif text-[14px]">
+        <Map size={14} aria-hidden="true" />
+        上岸走走
+      </span>
+      {!compact && (
+        <span className="block text-gold-300 font-serif t-caption mt-0.5 pl-5">
+          收起海图，走进这座城
+        </span>
+      )}
+    </button>
+  )
+
   return (
     <FullScreenPanel
       testId="port-panel"
@@ -253,7 +294,7 @@ export default function PortDetail() {
           两者顶边对齐，右边再也不会空出一条 448 宽的死区。
         */}
         <div className={`grid items-start ${short
-          ? 'gap-3 md:grid-cols-[18rem_minmax(0,1fr)]'
+          ? 'gap-3 md:grid-cols-[9rem_minmax(0,1fr)]'
           : 'gap-4 md:gap-6 md:grid-cols-[minmax(0,21rem)_minmax(0,1fr)]'}`}>
           <div className="min-w-0">
             {/* 港口场景插图（C 组）：到港第一眼——按区域/建筑风格选图 */}
@@ -271,7 +312,7 @@ export default function PortDetail() {
                * 不是主角：448 封顶，再大就是喧宾夺主。
                */
               <div
-                className={`relative aspect-[16/9] w-full ${short ? 'max-w-[18rem]' : 'max-w-md'} overflow-hidden rounded-sm`}
+                className={`relative aspect-[16/9] w-full ${short ? 'max-w-[9rem]' : 'max-w-md'} overflow-hidden rounded-sm`}
                 style={{
                   boxShadow:
                     'inset 0 0 0 1px rgba(206,172,108,0.62), inset 0 0 0 3px rgba(18,12,5,0.9), inset 0 0 18px rgba(0,0,0,0.5), 0 2px 7px rgba(0,0,0,0.55)',
@@ -307,12 +348,14 @@ export default function PortDetail() {
             )}
           </div>
 
-          <div className="min-w-0 space-y-2.5">
+          <div className={`min-w-0 ${short ? 'space-y-2' : 'space-y-2.5'}`}>
             <div className="flex items-center gap-2 flex-wrap">
               <span className="text-gold-400 font-serif text-sm">{port.name}</span>
               <span className="t-caption bg-black/30 text-gold-300 px-2 py-0.5 rounded font-serif">
                 {regionNames[port.region] || port.region}
               </span>
+              {/* 短视口：「上岸走走」挤进这一行右端，不再单独占 52px */}
+              {short && isAtPort && !fleet.isSailing && ashoreBtn(true)}
             </div>
 
             {/*
@@ -321,7 +364,7 @@ export default function PortDetail() {
                  * 就是这两行。正文用**暖白**（parchment-200，压在 #14100b 上约 12:1），
                  * 金色留给数值与可点，淡墨留给"读了有用的补充"。
                  */}
-            <p className="text-parchment-200 t-body font-serif leading-relaxed [text-wrap:balance]">{port.description}</p>
+            <p className={`text-parchment-200 t-body font-serif leading-relaxed [text-wrap:balance] ${short ? 'line-clamp-2' : ''}`}>{port.description}</p>
 
             {/* 本港势力态度：第二条线的本地视角 */}
             {(() => {
@@ -364,22 +407,7 @@ export default function PortDetail() {
               只在**人真的在这座港且没在航行**时出现：远处港口的详情卡不该
               承诺一个走不到的岸。点进去先收起面板，让岸上视图独占这一层。
             */}
-            {isAtPort && !fleet.isSailing && (
-              <button
-                onClick={() => { setActivePanel(null); setViewMode('harbor') }}
-                data-testid="harbor-enter"
-                className="w-full px-3 py-2.5 rounded border border-gold-500/60
-                  bg-gold-700/25 hover:bg-gold-700/45 press transition-colors text-left"
-              >
-                <span className="flex items-center gap-1.5 text-gold-100 font-serif text-[14px]">
-                  <Map size={14} aria-hidden="true" />
-                  上岸走走
-                </span>
-                <span className="block text-gold-300 font-serif t-caption mt-0.5 pl-5">
-                  收起海图，走进这座城
-                </span>
-              </button>
-            )}
+            {isAtPort && !fleet.isSailing && !short && ashoreBtn(false)}
           </div>
         </div>
 

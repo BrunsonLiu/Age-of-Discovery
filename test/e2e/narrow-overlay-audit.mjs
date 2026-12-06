@@ -185,6 +185,56 @@ for (const vp of [
     `港口服务按钮在首屏内（${services.total} 个，屏外：${services.off.join('、') || '无'}）`)
 
   /*
+   * ---- 短视口（高 < 520，即横屏手机）的港头预算 ----
+   * 844×390 的可视区只有 285px（65..350），而港头原来 197px：
+   * 图 162（左列，不决定高度）+ 右列 197（名称 26 + 简介 46 + 势力行 36 +
+   * 「上岸走走」整宽两行 52 + 间距 30）。港头吃掉 69% 的可视区，
+   * 五个服务铜牌的第二行因此落在 418 —— 屏外 68px。
+   *
+   * 现在短视口把港头压成一条：图 9rem(144×81)、「上岸走走」挤进名称行右端
+   * （无副题）、右列间距 2.5→2、简介 line-clamp-2。港头 197 → 104，
+   * 铜牌 249..325，五个全部落在 350 以内。
+   *
+   * 判据要防的是"压缩压过头"：港头不许塌成一条空壳 ——
+   * 「上岸走走」必须还在、可点（≥32px）、且与名称同一行；简介与势力行不许消失。
+   */
+  if (vp.height < 520) {
+    const head = await page.evaluate(() => {
+      const panel = document.querySelector('[data-testid="port-panel"]')
+      const sc = [...panel.querySelectorAll('*')].find(e =>
+        /auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 4)
+      const mid = el => { const r = el.getBoundingClientRect(); return (r.top + r.bottom) / 2 }
+      const h = sc.children[0].children[0] // 港头 grid
+      const name = h.querySelector('.t-caption')?.previousElementSibling
+      const ent = h.querySelector('[data-testid="harbor-enter"]')
+      const desc = [...h.querySelectorAll('p')][0]
+      return {
+        headH: Math.round(h.getBoundingClientRect().height),
+        imgW: Math.round(h.querySelector('img')?.getBoundingClientRect().width ?? 0),
+        /* 同一行按**垂直中心**比：按钮 min-h-8(32) 比名称行(26) 高，
+           items-center 下顶边天生差 3px，比顶边会把"同一行"判成两行 */
+        nameMid: name ? Math.round(mid(name)) : null,
+        entMid: ent ? Math.round(mid(ent)) : null,
+        entBox: ent ? [Math.round(ent.getBoundingClientRect().width), Math.round(ent.getBoundingClientRect().height)] : null,
+        entSub: ent ? ent.textContent.includes('收起海图') : null,
+        descLen: desc?.textContent.trim().length ?? 0,
+        descLines: desc ? Math.round(desc.getBoundingClientRect().height / parseFloat(getComputedStyle(desc).lineHeight)) : 0,
+        faction: !!h.textContent.includes('话事'),
+      }
+    })
+    check(head.headH <= 130, `短视口港头收到 ≤130px（${head.headH}px）`)
+    check(head.imgW > 0 && head.imgW <= 160, `插图像缩略图（${head.imgW}px 宽）`)
+    check(head.entBox !== null, '「上岸走走」还在（压缩不许把入口压没）')
+    check(!!head.entBox && head.entBox[1] >= 32, `「上岸走走」≥32px（${head.entBox?.join('×')}）`)
+    check(head.entMid !== null && head.nameMid !== null && Math.abs(head.entMid - head.nameMid) < 6,
+      `「上岸走走」与港口名同一行（中心 名 ${head.nameMid} / 按钮 ${head.entMid}）`)
+    check(head.entSub === false, '短视口不再占副标题那一行')
+    check(head.descLen > 10 && head.descLines <= 2, `简介还在且 ≤2 行（${head.descLen} 字 / ${head.descLines} 行）`)
+    check(head.faction, '势力行没被压掉')
+  }
+
+
+  /*
    * 招募区的价格牌：320 实测「阿尔芒少爷·见习航海士」把雇佣按钮挤到 60px，
    * 「400 金」断成「400 / 金」——价格读成两个数。按钮现在 shrink-0 + nowrap，
    * 这里滚到底逐个量高度：折行的按钮一定高于 44px。
