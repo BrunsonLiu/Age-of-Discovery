@@ -1,10 +1,10 @@
 import type { ReactNode } from 'react'
-import { X } from 'lucide-react'
 import type { PanelType } from '@/types'
 import { useGameStore } from '@/store/useGameStore'
 import { useBackLabel } from './useBackLabel'
 import { useModalFocus } from '@/hooks/useModalFocus'
 import ScrollFade from '@/components/ui/ScrollFade'
+import PanelCloseButton from '@/components/ui/PanelCloseButton'
 import { useIsTouchPrimary } from '@/hooks/useIsMobile'
 
 interface FullScreenPanelProps {
@@ -203,16 +203,13 @@ export default function FullScreenPanel({
             </nav>
           )}
         </div>
-        <button
+        <PanelCloseButton
           onClick={onClose}
-          data-testid={`${testId}-close`}
-          className="absolute right-4 top-2 md:static flex min-h-[32px] shrink-0 items-center gap-1.5 px-3 py-2 rounded-sm plate-btn
-            text-gold-300 hover:text-gold-100 font-serif text-sm press transition-colors"
+          testId={`${testId}-close`}
+          label={backLabel}
           title={`${backLabel}（Esc）`}
-        >
-          <X size={14} aria-hidden="true" />
-          <span className="hidden sm:inline">{backLabel}</span>
-        </button>
+          className="absolute right-4 top-2 md:static"
+        />
       </header>
       {/*
         【分隔线改成渐变】原来是一条 `border-b` 通栏 1px 金线 —— 两端齐头齐尾，

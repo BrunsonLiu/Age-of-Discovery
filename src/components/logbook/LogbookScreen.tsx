@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { BookOpen, X, Compass, Trophy, Newspaper, Calendar, ChevronDown } from 'lucide-react'
+import { BookOpen, Compass, Trophy, Newspaper, Calendar, ChevronDown } from 'lucide-react'
 import { useGameStore } from '@/store/useGameStore'
 import { atlasBadge } from '@/utils/atlasProgress'
 import { useModalFocus } from '@/hooks/useModalFocus'
@@ -14,6 +14,7 @@ import { taskGold, escortRewardMul } from '@/utils/crewPerks'
 import { ScrollText as ScrollIcon, CheckCircle2, Package, Coins } from 'lucide-react'
 import VoyageNextCard from '@/components/panels/VoyageNextCard'
 import { useBackLabel } from '@/components/ui/useBackLabel'
+import PanelCloseButton from '@/components/ui/PanelCloseButton'
 import { useFxStore as useFx } from '@/store/useFxStore'
 import { rivalPortrait } from '@/data/portraits'
 import type { Rival, Achievement } from '@/types'
@@ -145,14 +146,12 @@ export default function LogbookScreen() {
           <span className="hidden sm:block text-xs font-serif text-gold-500">
             {fleet.name} · 第 {fleet.day} 天 · {discoveredPorts.length}/{ports.length} 港
           </span>
-          <button
+          <PanelCloseButton
             onClick={close}
-            data-testid="logbook-close"
-            className="flex items-center gap-1.5 px-3 py-2.5 rounded-sm border border-gold-700/40 text-gold-300 hover:bg-gold-700/15 transition-colors font-serif text-sm"
+            testId="logbook-close"
+            label={backLabel}
             title={`${backLabel}（Esc）`}
-          >
-            <X size={14} /> <span className="hidden sm:inline">{backLabel}</span>
-          </button>
+          />
         </div>
       </header>
 

@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
-import { Footprints, X } from 'lucide-react'
+import { Footprints } from 'lucide-react'
 import { useGameStore } from '@/store/useGameStore'
 import { useMapStore } from '@/store/useMapStore'
 import { STANCES, type StanceId } from '@/utils/segment'
+import PanelCloseButton from '@/components/ui/PanelCloseButton'
 import { cloudDriftRadPerSec, createCloudLayer } from './cloudBillboards'
 import { skyAt } from '@/utils/skyClock'
 import { useIsTouchPrimary } from '@/hooks/useIsMobile'
@@ -2477,15 +2478,12 @@ export default function DeckView() {
           <Footprints size={14} />
           {walking ? '回看船' : '上甲板'}
         </button>
-        <button
-          type="button"
+        <PanelCloseButton
           onClick={() => setDeckView(false)}
-          className="flex items-center gap-1.5 rounded-full border border-gold-600/50 bg-black/60 px-3 py-2 text-xs text-parchment-100 backdrop-blur transition hover:bg-black/60"
-          data-testid="deck-view-close"
-        >
-          <X size={14} />
-          回海图
-        </button>
+          testId="deck-view-close"
+          label="回海图"
+          variant="pill"
+        />
       </div>
       <div
         ref={hudRef}

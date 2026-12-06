@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { Anchor, ArrowRight, X } from 'lucide-react'
+import { Anchor, ArrowRight } from 'lucide-react'
 import { useGameStore } from '@/store/useGameStore'
 import { useMapStore } from '@/store/useMapStore'
 import { ports } from '@/data/ports'
 import { DURATION, EASE_STANDARD, prefersReducedMotion } from '@/utils/motion'
+import PanelCloseButton from '@/components/ui/PanelCloseButton'
 
 /**
  * 靠岸邀请：航行 → 停泊那一下，把「还有第二个空间」说给玩家听。
@@ -99,14 +100,12 @@ export default function HarborInvite() {
         上岸走走
         <ArrowRight size={13} aria-hidden="true" />
       </button>
-      <button
+      <PanelCloseButton
         onClick={() => setVisible(false)}
-        aria-label="收起靠岸提示"
-        data-testid="harbor-invite-close"
-        className="grid h-8 w-8 shrink-0 place-items-center rounded text-gold-500 hover:text-gold-200 hover:bg-gold-700/25 press transition-colors"
-      >
-        <X size={13} aria-hidden="true" />
-      </button>
+        testId="harbor-invite-close"
+        label="收起靠岸提示"
+        variant="icon"
+      />
     </div>
   )
 }
