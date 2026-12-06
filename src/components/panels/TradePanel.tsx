@@ -5,6 +5,7 @@ import { useMapStore } from '@/store/useMapStore'
 import { ports, portGoods, localSpecialties, localDemands, localDemandDetail, demandBarPct } from '@/data/ports'
 import { goods } from '@/data/goods'
 import FullScreenPanel from '@/components/ui/FullScreenPanel'
+import GoodMark from '@/components/ui/GoodMark'
 import { useShortViewport } from '@/hooks/useIsMobile'
 import { DOCK_TABS } from '@/components/ui/dockTabs'
 import DockEmpty from '@/components/ui/DockEmpty'
@@ -76,6 +77,15 @@ function BuyRow({ portId, pg, fleet, usedCapacity, totalCapacity, onBuy, recomme
       )}
 
       <div className="min-w-0">
+        {/*
+          【第一列从「一行字」变成「符号 + 字」】
+          探针量过全项目每屏的文字重量：这一屏墨迹只占 1.9%，字并不是太多；
+          问题是十件货只走一条文字通道，眼睛得逐条读。符号可以并行扫。
+          320 上首列只有 64px（按钮列 7.5rem + 单价列 4rem），28px 标记 + 6px 间距
+          会把「朗姆酒」挤成两行 —— 窄屏整块省掉，判据也只从 390 起要求它。
+        */}
+        <span className="flex items-center gap-1.5 min-w-0">
+          <GoodMark goodId={pg.goodId} size={28} className="hidden min-[380px]:block text-gold-500" />
         <span className="whitespace-nowrap text-gold-100 text-[14px] font-serif leading-none max-[379px]:block">
           {good.nameCn}
           {/* 标出"掮客让你买的这一件"。没有这个标记时，玩家在五件货里只能靠
@@ -94,6 +104,7 @@ function BuyRow({ portId, pg, fleet, usedCapacity, totalCapacity, onBuy, recomme
               <span className="hidden min-[380px]:inline">· </span>掮客推荐
             </span>
           )}
+        </span>
         </span>
         {/* 手机上省掉"库存"整列，把它并进名称下方 */}
         <span className="sm:hidden block text-gold-500 t-caption font-serif mt-0.5 tabular-nums">
@@ -208,6 +219,8 @@ function SellRow({ portId, item, onSell }: {
       data-good-id={item.goodId}
     >
       <div className="min-w-0">
+        <span className="flex items-center gap-1.5 min-w-0">
+          <GoodMark goodId={item.goodId} size={28} className="hidden min-[380px]:block text-gold-500" />
         <span className="text-gold-100 text-[14px] font-serif leading-none">
           {good.nameCn}
           {/*
@@ -228,6 +241,7 @@ function SellRow({ portId, item, onSell }: {
               <span className="hidden text-gold-500 t-caption max-[379px]:block max-[379px]:mt-0.5">不收</span>
             </>
           )}
+        </span>
         </span>
         <span className="sm:hidden block text-gold-500 t-caption font-serif mt-0.5 tabular-nums">
           持有 {item.quantity}
