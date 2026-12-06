@@ -221,7 +221,14 @@ function SellRow({ portId, item, onSell }: {
       <div className="min-w-0">
         <span className="flex items-center gap-1.5 min-w-0">
           <GoodMark goodId={item.goodId} size={28} className="hidden min-[380px]:block text-gold-500" />
-        <span className="text-gold-100 text-[14px] font-serif leading-none">
+        {/*
+          * `data-testid="sell-name"`：e2e「货物名不被拆成单字」要量**名字那段文本**
+          * 占了几行。原来取 `row.querySelector('span')`，拿到的是外层的
+          * `flex items-center` 包装（第 20 轮给首列加了 `GoodMark` 图标之后，
+          * 它的直接子节点就没有文本节点了）—— 量到 null，判据一直红着却没人注意，
+          * 因为它红在"没量到"，不是"量到了坏值"。标记挪到名字自己的 span 上。
+          */}
+        <span data-testid="sell-name" className="text-gold-100 text-[14px] font-serif leading-none">
           {good.nameCn}
           {/*
             * 【320 上这行被拆成竖排】首列只有 64px，而「· 本港不收，折价」要 96px ——

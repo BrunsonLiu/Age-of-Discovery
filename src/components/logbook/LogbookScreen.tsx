@@ -17,9 +17,10 @@ import { useBackLabel } from '@/components/ui/useBackLabel'
 import PanelCloseButton from '@/components/ui/PanelCloseButton'
 import { useFxStore as useFx } from '@/store/useFxStore'
 import { rivalPortrait } from '@/data/portraits'
-import type { Rival, Achievement } from '@/types'
+import type { Rival, Achievement, Task } from '@/types'
 import type { LucideIcon } from 'lucide-react'
 import { groupJournal, heaviestEntry } from '@/utils/captainLog'
+import { splitLockedTasks } from '@/utils/taskOrdering'
 import { standings } from '@/utils/rivalRank'
 import { TITLES, currentTitle, dominantAxis } from '@/data/titles'
 import { sceneImage } from '@/data/sceneImages'
@@ -288,6 +289,56 @@ const TYPE_LABEL: Record<string, string> = {
   main: '主线', trade: '送货', escort: '护送', treasure: '寻宝',
 }
 
+/**
+ * 「还没到火候」里的一行 —— 两段共用。
+ *
+ * 320：这一行只有 256px，类型签 38 + 「第 30 天 · 在塞维利亚接」132
+ * 把标题压到 76px —— 实测「新大陆的烟叶」「东印度的账本」
+ * 「送一船生丝去满剌加」都被截成半句。类型签是三者里最轻的信息
+ * （标题与奖励已经说明是什么单），窄屏让它让位给标题；360 以上照常显示。
+ *
+ * `bucket` 是给判据用的（`sail` = 只差一趟航程 / `wait` = 还差天数），
+ * 它同时决定了右端那行字：`sail` 只有「在X接」，`wait` 一定带「第 N 天」。
+ */
+function LockedList({ list, day, currentPortId, bucket }: {
+  list: Task[]; day: number; currentPortId: number; bucket: 'sail' | 'wait'
+}) {
+  return (
+    /*
+     * 【两列用 grid 不用 multicol】原来这里是 `columns-2`，理由是"清单按天数从上往下查，
+     * 所以要列优先"。但那是**旧顺序根本没有顺序**时的说法：multicol 会把前一半塞进
+     * 左列、后一半塞进右列，横着看第一眼是「第 3 天 | 第 20 天」，第二眼「第 5 天 | 第 25 天」——
+     * 玩家横向扫一眼只能读到一串乱数。
+     *
+     * 现在清单有了真顺序（只差航程的在前、再按还差几天升序），要做到"怎么读都对"，
+     * 必须用**行优先**的 grid：格 (r,c) 的序号是 r*2+c，所以横着读是 1,2 竖着读是 1,3，
+     * 两条路都是升序。grid 还有个附带好处：行高一致，不会出现两列错位，
+     * 也不必再写 `break-inside-avoid`（grid 的格子本来不会被劈开）。
+     */
+    <div className="grid grid-cols-1 gap-2 lg:grid-cols-2 lg:gap-x-4 lg:gap-y-2">
+      {list.map(t => (
+        <div
+          key={t.id}
+          data-testid={`task-locked-${t.id}`}
+          data-bucket={bucket}
+          className="flex items-center gap-2.5 rounded-sm border border-gold-700/15 bg-black/10 px-3 py-2"
+        >
+          <span className="hidden shrink-0 rounded-sm border border-gold-700/30 px-1.5 py-px t-caption font-serif text-gold-600 min-[360px]:inline-block">
+            {TYPE_LABEL[t.type] ?? t.type}
+          </span>
+          <h3 className="min-w-0 truncate font-serif t-body text-gold-500">{t.title}</h3>
+          <span className="ml-auto shrink-0 t-caption font-serif text-gold-600 tabular-nums">
+            {t.minDay !== undefined && day < t.minDay ? `第 ${t.minDay} 天` : ''}
+            {t.portId != null && currentPortId !== t.portId
+              ? `${t.minDay !== undefined && day < t.minDay ? ' · ' : ''}在${ports.find(p => p.id === t.portId)?.nameCn ?? '别处'}接`
+              : ''}
+          </span>
+        </div>
+      ))}
+    </div>
+  )
+}
+
 function TaskPage() {
   const fleet = useGameStore(s => s.fleet)
   const activeTasks = useGameStore(s => s.activeTasks)
@@ -316,6 +367,8 @@ function TaskPage() {
     if (completedTasks.includes(t.id)) return false
     return !available.includes(t)
   })
+  // 分段与排序只有一处：utils/taskOrdering（组件只管画）
+  const { sailNow, waiting } = splitLockedTasks(locked, fleet.day)
 
   /*
    * 「交付领赏」的判定必须和 TaskPanel 当年一模一样：到了目标港、且该带的货带够。
@@ -444,56 +497,53 @@ function TaskPage() {
         </Section>
 
         {locked.length > 0 && (
-          <Section title="还没到火候" count={locked.length} hint="天数或港口不满足">
+          <>
             {/*
               【不能接的单，不要给它和能接的一样大的卡】
               原来这一组用与「眼下能接」完全相同的 Row（15px 标题 + 说明占两行、
               上下各 12px 内距），22 条排下来是 1400px 的一堵暗墙 ——
               玩家滚三屏都滚不到底，而这三屏里没有一件是他现在能做的事。
               密度就是层级：**能动手的用大卡、还不能动的用一行**。
-              现在标题与"几时/在哪能接"同排、右对齐，每条 40px，22 条 = 880px。
+              现在标题与"几时/在哪能接"同排、右对齐，每条 40px。
 
-              【仍然太长：1440 实测 21 条 1000px，占整页 1535 的三分之二】
-              这一页要滚 750px，其中 1000px 是这张"现在动不了"的清单。
-              ≥1024 改成两列（`columns-2`）：列优先、按高度自动平衡，
-              21 条变 11 行，1440 实测整页 1535 → 1055，溢出 750 → 270。
-              用 multicol 而不是 grid：清单是"按天数从上往下查"的，
-              grid 的行优先会把顺序读成 1→2、3→4 横着走。
-              每条 `break-inside-avoid`，卡片不会被劈成两半。
+              【还嫌长 → 两列】1440 实测 21 条 1000px，占整页三分之二。
+              ≥1024 排两列，21 条变 11 行。这一版当时用的是 `columns-2`（multicol，
+              列优先、按高度自动平衡），附带 `break-inside-avoid` 防卡片被劈开。
+              选 multicol 的理由是"清单按天数从上往下查，所以要列优先"——
+              理由本身是编的（见下一段），列的机制也跟着错了。
 
               【断点是 lg 不是 md：768 两列会把标题切掉】先按 md(768) 做过一版，
               768 下单栏正文 688 → 每列 336，减去类型签与「第 30 天 · 在开普敦接」
               之后标题只剩 38px —— 实测「香料合约」「丝路余晖」「要塞的火炮」
               全被省略号吃掉半截。1024 起主内容 944 → 每列 464，实测四种宽度
               1440/1280/1024 全部无截断；768 宁可再生 480px 滚动，也不截字。
+
+              【2026-12-06：一条清单拆成两段，两列也从 multicol 换成 grid】
+              原来只有一段「还没到火候 / 天数或港口不满足」，里面是 22 条
+              **按任务表声明顺序**排的行 —— 全表最早能接的「第 3 天」在最后一行，
+              最晚的「第 40 天」在中间。玩家从上往下读到的是"任务表的录入顺序"。
+              拆成「一趟航程就能接」与「还要等些天」两段之后，两段各自回答一个
+              具体问题（能不能动手 / 还要等几天），段头把答案直接说了出来。
+
+              顺序成立之后 multicol 反而害了它：列优先会把前一半塞进左列，
+              横着看第一眼就是「第 3 天 | 第 20 天」。改用**行优先的 grid**，
+              格 (r,c) 的序号是 r*2+c —— 横读 1,2、竖读 1,3，两条路都升序。
+              grid 顺带解决另一件事：行高一致，两列不会错位，也就不必再写
+              `break-inside-avoid`（grid 的格子本来不会被劈开）。
+
+              分段与排序在 `utils/taskOrdering.splitLockedTasks`（单一来源，单测直接调）。
             */}
-            <div className="lg:columns-2 lg:gap-x-4">
-            {locked.map(t => (
-              <div
-                key={t.id}
-                data-testid={`task-locked-${t.id}`}
-                className="mb-2 flex break-inside-avoid items-center gap-2.5 rounded-sm border border-gold-700/15 bg-black/10 px-3 py-2"
-              >
-                {/*
-                  320：这一行只有 256px，类型签 38 + 「第 30 天 · 在塞维利亚接」132
-                  把标题压到 76px —— 实测「新大陆的烟叶」「东印度的账本」
-                  「送一船生丝去满剌加」都被截成半句。类型签是三者里最轻的信息
-                  （标题与奖励已经说明是什么单），窄屏让它让位给标题；360 以上照常显示。
-                */}
-                <span className="hidden shrink-0 rounded-sm border border-gold-700/30 px-1.5 py-px t-caption font-serif text-gold-600 min-[360px]:inline-block">
-                  {TYPE_LABEL[t.type] ?? t.type}
-                </span>
-                <h3 className="min-w-0 truncate font-serif t-body text-gold-500">{t.title}</h3>
-                <span className="ml-auto shrink-0 t-caption font-serif text-gold-600 tabular-nums">
-                  {t.minDay !== undefined && fleet.day < t.minDay ? `第 ${t.minDay} 天` : ''}
-                  {t.portId != null && fleet.currentPortId !== t.portId
-                    ? `${t.minDay !== undefined && fleet.day < t.minDay ? ' · ' : ''}在${ports.find(p => p.id === t.portId)?.nameCn ?? '别处'}接`
-                    : ''}
-                </span>
-              </div>
-            ))}
-            </div>
-          </Section>
+            {sailNow.length > 0 && (
+              <Section title="一趟航程就能接" count={sailNow.length} hint="天数够了，只差没在那个港">
+                <LockedList list={sailNow} day={fleet.day} currentPortId={fleet.currentPortId} bucket="sail" />
+              </Section>
+            )}
+            {waiting.length > 0 && (
+              <Section title="还要等些天" count={waiting.length} hint="天数没到，在哪儿都接不了">
+                <LockedList list={waiting} day={fleet.day} currentPortId={fleet.currentPortId} bucket="wait" />
+              </Section>
+            )}
+          </>
         )}
 
         {completedTasks.length > 0 && (

@@ -184,6 +184,59 @@ check(after.active === 0, '任务从「手上这单」移走')
 check(after.stillOpen, '交付后册子还开着（不是交完就被弹走）')
 check(await page.evaluate(() => document.body.innerText.includes('已经交差')), '落到「已经交差」一节')
 
+/* ─────────── 「还没到火候」拆成两段：怎么读都是升序 ─────────── */
+/*
+ * 【这一节的判据为什么落在 data-bucket 与「第 N 天」】
+ * 原来这张单子只有一段，顺序 = 任务表声明顺序 = id 顺序。2026-12-06 实测开局 22 条：
+ * 第一行是「东方的诱惑」第 10 天，**最后一行是「送一船生丝去满剌加」第 3 天**——
+ * 全表最早能接的一单排在最末尾，最晚的「第 40 天」夹在中间。
+ * 拆成「一趟航程就能接」/「还要等些天」之后，判据必须能抓住三件事：
+ *   ① 两段不许交错（DOM 顺序 = 阅读顺序，grid 行优先）；
+ *   ② 第二段的「第 N 天」必须单调不减 —— id 序一回来立刻红；
+ *   ③ 第一段不写「第 N 天」（天数已经够了，写了等于叫玩家再去数）。
+ * 不判"像素 left"：两列时 left 只有两个值，看不出顺序。
+ */
+console.log('=== 锁定清单的两段与顺序 ===')
+await page.evaluate(() => {
+  const s = window.__gameStore.getState()
+  window.__gameStore.setState({
+    activeTasks: [], completedTasks: [],
+    fleet: { ...s.fleet, day: 1, currentPortId: 6, isSailing: false },
+  })
+  window.__mapStore.getState().openLogbook('task')
+})
+await sleep(500)
+{
+  const seg = await page.evaluate(() => {
+    const rows = [...document.querySelectorAll('[data-testid^="task-locked-"]')]
+    const dayOf = el => {
+      const m = /第\s*(\d+)\s*天/.exec(el.textContent || '')
+      return m ? +m[1] : null
+    }
+    return {
+      n: rows.length,
+      buckets: rows.map(r => r.dataset.bucket),
+      days: rows.map(dayOf),
+      head: document.querySelector('[data-testid="logbook-page-task"]')?.innerText || '',
+    }
+  })
+  const firstWait = seg.buckets.indexOf('wait')
+  const lastSail = seg.buckets.lastIndexOf('sail')
+  check(seg.n > 10, `锁定清单够多（${seg.n} 条）`)
+  check(seg.buckets.every(b => b === 'sail' || b === 'wait'), '每行都标了所属段（sail / wait）')
+  check(seg.head.includes('一趟航程就能接') && seg.head.includes('还要等些天'),
+    '两段的段头都在（不是一段「还没到火候」）')
+  check(firstWait === -1 || lastSail < firstWait,
+    `「只差航程」全排在「还要等些天」之前（sail 末位 ${lastSail} < wait 首位 ${firstWait}）`)
+  const waitDays = seg.days.filter((d, i) => seg.buckets[i] === 'wait' && d !== null)
+  check(waitDays.length >= 10, `第二段量到 ≥10 个天数门槛（实际 ${waitDays.length}）`)
+  check(waitDays.every((d, i) => i === 0 || waitDays[i - 1] <= d),
+    `第二段按第 N 天升序（${waitDays.join(',')}）`)
+  check(waitDays[0] === 3, `最早能接的是第 3 天，且排在第一行（实际 ${waitDays[0]}）`)
+  check(seg.days.every((d, i) => seg.buckets[i] !== 'sail' || d === null),
+    '第一段不写「第 N 天」（天数已经够了）')
+}
+
 /* 不在目标港时不许交付 —— 按钮不该出现 */
 await page.evaluate(() => {
   const s = window.__gameStore.getState()

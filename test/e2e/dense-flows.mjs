@@ -234,9 +234,12 @@ for (const vp of VIEWPORTS) {
         return tops.length
       }
       /* 名字与标签在同一个 span 里：只量**名字那个文本节点**占几行
-         （整段 2 行是正常的：第一行名字、第二行「不收」；名字自己折成两行才是错）。 */
+         （整段 2 行是正常的：第一行名字、第二行「不收」；名字自己折成两行才是错）。
+         靠 `data-testid="sell-name"` 认名字所在的那层 span —— 不能再取
+         `row.querySelector('span')`：第 20 轮给首列加了 GoodMark 图标之后，
+         外层那个 flex 包装的直接子节点里没有文本节点，量到 null 就恒红（红在"没量到"）。 */
       const nameLines = (row) => {
-        const span = row.querySelector('span')
+        const span = row.querySelector('[data-testid="sell-name"]')
         const tn = span ? [...span.childNodes].find(n => n.nodeType === 3 && (n.textContent || '').trim()) : null
         if (!tn) return null
         const r = document.createRange()
@@ -341,8 +344,8 @@ for (const vp of VIEWPORTS) {
      * 写死 15；后来标题改成 `text-[15px] md:text-base`（桌面 16，与 `.t-body` 的 14
      * 保持 2px 级差），844 一档立刻 0 张 —— 判据红在"没有卡"，而不是"卡有问题"。
      * 改成认结构：卡片标题的祖先 `div.flex.items-baseline` 的**紧邻下一个兄弟**
-     * 是那张卡的正文 `p.t-body`。「还没到火候」的锁定行（`h3.t-body.truncate`，
-     * 下一个兄弟是另一条锁定行）与分区标题（下一个兄弟不是 p）都不会被算进来。
+     * 是那张卡的正文 `p.t-body`。锁定清单里两段的行（`h3.t-body.truncate`，
+     * 下一个兄弟是别的锁定行）与分区标题（下一个兄弟不是 p）都不会被算进来。
      */
     if (pg === 'task') {
       const titles = await page.evaluate(() => {

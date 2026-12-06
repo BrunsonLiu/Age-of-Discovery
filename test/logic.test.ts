@@ -259,6 +259,7 @@ import { hasSnow, SNOW_LAT, rankMaxForZoom, PEAK_MIN_ELEV } from '../src/utils/t
 import { chooseLabelSides } from '../src/utils/portLabels'
 import { ports } from '../src/data/ports'
 import { tasks } from '../src/data/tasks'
+import { splitLockedTasks, dayGateOpen } from '../src/utils/taskOrdering'
 import {
   HARBOR_CALM_NM, HARBOR_MAX_NM, HARBOR_STYLES, harborCalm, harborPlan, harborRadius,
   harborStyleFor, harborVisible, lampReflectionLen,
@@ -522,6 +523,60 @@ assert(/\.slice\(-RECENT_EVENT_WINDOW\)/.test(storeSrc), '记录时按窗口截�
 const saveSrc = readFileSync(join(process.cwd(), 'src', 'utils', 'saveFile.ts'), 'utf8')
 assert(/'recentEvents'/.test(saveSrc), 'recentEvents 进了存档白名单')
 assert(/if \(version < 21\)/.test(storeSrc), '老存档有 v20→v21 迁移（补空数组）')
+
+/*
+ * 任务页「还没到火候」的分段与排序。
+ *
+ * 【真问题】原来这张单子的顺序 = 任务表声明顺序 = id 顺序。实测开局那 22 条：
+ * 第一行「东方的诱惑」第 10 天，最后一列「送一船生丝去满剌加」第 3 天 ——
+ * 全表最早能接的一单排在最后。而 multicol 那段注释还写着"清单按天数从上往下查"，
+ * 立论是错的：它从来没按天数排过。
+ *
+ * 守四件：
+ *   ① 分段不丢不重（拼错条件会让任务静默消失，和成就分组是同一个坑）；
+ *   ② 两段各自单调（只差航程按港口聚，还差天数按 minDay 升序）；
+ *   ③ 真数据下"最早能接的那单"必须排在第一段第一行；
+ *   ④ 排序只有一处实现（组件里不许再出现 `locked.map`）。
+ */
+{
+  const base = useGameStore.getState()
+  useGameStore.setState({ ...base, fleet: { ...base.fleet, day: 1, currentPortId: 6 }, activeTasks: [], completedTasks: [] })
+
+  // 与组件同一套口径：能接 = 天数到了 且 就在这个港（Task.portId 是 number，不可能是 null）
+  const DAY = 1, HOME = 6
+  const nowOpen = tasks.filter(t =>
+    t.status === 'available' && dayGateOpen(t, DAY) && t.portId === HOME)
+  const locked = tasks.filter(t =>
+    t.status === 'available' && !nowOpen.includes(t))
+  const { sailNow, waiting } = splitLockedTasks(locked, DAY)
+  assert(locked.length > 10, `开局锁定任务够多（${locked.length} 条）`)
+  assert(sailNow.length + waiting.length === locked.length,
+    `分段不丢不重（${sailNow.length}+${waiting.length} vs ${locked.length}）`)
+  const seen = new Set([...sailNow, ...waiting].map(t => t.id))
+  assert(seen.size === locked.length, '每条只出现一次（没有重复渲染）')
+  assert(sailNow.every(t => dayGateOpen(t, DAY)), '第一段全是天数已够、只差航程的')
+  assert(waiting.every(t => !dayGateOpen(t, DAY)), '第二段全是天数没到的')
+  assert(sailNow.every((t, i) => i === 0 || sailNow[i - 1].portId <= t.portId),
+    `第一段按港口聚（同港相邻，实际 ${sailNow.map(t => t.portId).join(',')}）`)
+  assert(waiting.every((t, i) => i === 0 || (waiting[i - 1].minDay ?? 0) <= (t.minDay ?? 0)),
+    `第二段按还差天数升序（实际 ${waiting.map(t => t.minDay).join(',')}）`)
+  // ③ 最早能接的那一单：真数据里是「送一船生丝去满剌加」第 3 天
+  const earliest = Math.min(...locked.filter(t => t.minDay !== undefined).map(t => t.minDay!))
+  assert(earliest === 3, `全表最早的天数门槛是第 3 天（实际 ${earliest}）`)
+  assert(waiting[0].minDay === earliest, '最早能接的那单排在第二段第一行（原来是最后一行）')
+  assert(waiting[waiting.length - 1].minDay === 40, '最晚的排最后（第 40 天）')
+
+  // ④ 组件不许自己再排/再滤
+  const lb = readFileSync(join(process.cwd(), 'src', 'components', 'logbook', 'LogbookScreen.tsx'), 'utf8')
+  assert(/splitLockedTasks\(locked, fleet\.day\)/.test(lb), '分段与排序调 utils/taskOrdering（单一来源）')
+  assert(!/locked\.map\(/.test(lb), '组件不直接渲染未排序的 locked（否则顺序退回 id 序）')
+  assert(/title="一趟航程就能接"/.test(lb) && /title="还要等些天"/.test(lb),
+    '两段各有自己的段头（不是一段「还没到火候 / 天数或港口不满足」）')
+  assert(/data-bucket=\{bucket\}/.test(lb), '每行标了所属段（e2e 靠它判"没有跨段乱序"）')
+
+  // 探针改过 store（day/port/清单），后面的块按原状态跑
+  useGameStore.setState(base)
+}
 
 console.log('== 8. 航段方针档案 ==')
 // 方针是游戏里**唯一**的速度/风险旋钮（原「航速档位」已并入）。
