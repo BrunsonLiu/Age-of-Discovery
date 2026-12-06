@@ -82,7 +82,7 @@ const portIds = await page.evaluate(async (base) => {
   const m = await import(base + 'src/data/ports.ts')
   return m.ports.map(p => p.id)
 }, BASE)
-console.log(`\n【1】逐港：背景图存在 / 解码 / 不被放大糊`)
+console.log(`\n【1】逐港：背景图存在 / 解码 / 不被放大糊 / 取景位置`)
 const rows = []
 for (const id of portIds) {
   if (!await enterHarbor(id)) { rows.push({ id, ok: false, why: '进不去' }); continue }
@@ -91,11 +91,33 @@ for (const id of portIds) {
     const host = document.querySelector('[data-testid="harbor-view"]')
     const b = host.getBoundingClientRect()
     const cover = Math.max(b.width / img.naturalWidth, b.height / img.naturalHeight)
+    /*
+     * 顺手量一下画面是不是**空白/纯色**：
+     * 文件名写错、图被替换成占位图、或者解码成一块黑，`naturalWidth` 全都正常，
+     * 只有像素标准差会掉下去（整张同色 → std≈0）。缩到 48×27 采样够用。
+     */
+    let std = null
+    try {
+      const c = document.createElement('canvas')
+      c.width = 48; c.height = 27
+      const g = c.getContext('2d', { willReadFrequently: true })
+      g.drawImage(img, 0, 0, 48, 27)
+      const d = g.getImageData(0, 0, 48, 27).data
+      let s1 = 0, s2 = 0, n = 0
+      for (let i = 0; i < d.length; i += 4) {
+        const lum = (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255
+        s1 += lum; s2 += lum * lum; n++
+      }
+      const m = s1 / n
+      std = +Math.sqrt(Math.max(0, s2 / n - m * m)).toFixed(4)
+    } catch { std = null }
     return {
       src: img.getAttribute('src').split('/').pop(),
       nw: img.naturalWidth, nh: img.naturalHeight,
       cover: +cover.toFixed(2),
       shown: getComputedStyle(img).display !== 'none',
+      pos: getComputedStyle(img).objectPosition.replace('center', '50%').split(' ').join(' '),
+      std,
     }
   })
   rows.push({ id, ...r, ok: true })
@@ -104,19 +126,51 @@ for (const id of portIds) {
 const noImg = rows.filter(r => !r.ok || !r.nw)
 check(noImg.length === 0, `21 港全部有整屏背景图（缺 ${noImg.map(r => r.id).join(',') || '无'}）`)
 
+/*
+ * 全景覆盖率：2026-12-06 起 18 张按港图到位，20/21 港走 `harbor_*`，
+ * 唯一回落的是伦敦（交付单写明"历次生成均未得到对应画面，不以其他港口替代"）。
+ * 判据写成"回落的港必须正好是伦敦"，而不是钉某个文件名 —— 以后补上伦敦的全景，
+ * 这条会直接红，提醒把这个例外删掉，而不是悄悄继续放过。
+ */
+const fallback = rows.filter(r => r.nw && !/^harbor_/.test(r.src)).map(r => r.id)
+check(fallback.length === 1 && fallback[0] === 8,
+  `只有伦敦(8)回落（实际回落的港：${fallback.join(',') || '无'}）`)
+
 // 同一张图被多少港共用 —— 不是错误，但要求"不是 18 个港全撞一张"
 const bySrc = new Map()
 for (const r of rows.filter(r => r.nw)) bySrc.set(r.src, (bySrc.get(r.src) ?? []).concat(r.id))
 const worst = [...bySrc.entries()].sort((a, b) => b[1].length - a[1].length)[0]
 console.log(`    用到的图 ${bySrc.size} 张；最挤的一张 ${worst[0]} 服务 ${worst[1].length} 港`)
-check(bySrc.size >= 12, `21 港至少 12 张不同的画（现 ${bySrc.size} 张）`)
-check(worst[1].length <= 7, `单张图最多服务 7 港（现 ${worst[0]} ← ${worst[1].length} 港）`)
+check(bySrc.size === 19, `21 港用 19 张不同的画（现 ${bySrc.size} 张；两对共用）`)
+check(worst[1].length <= 2, `单张图最多服务 2 港（现 ${worst[0]} ← ${worst[1].length} 港）`)
+/* 两处共用是交付单点名的：加的斯→塞维利亚（同一条河口）、桑给巴尔→蒙巴萨（同一段海岸） */
+for (const [a, b] of [[6, 20], [16, 17]]) {
+  const sa = rows.find(r => r.id === a)?.src, sb = rows.find(r => r.id === b)?.src
+  check(!!sa && sa === sb, `港${a} 与港${b} 共用同一张（${sa} / ${sb}）`)
+}
 
 const tooBig = rows.filter(r => r.nw && r.cover > 1.5)
 check(tooBig.length === 0,
   `没有港拿小图糊墙（>1.5× 的：${tooBig.map(r => `${r.src}@${r.cover}×`).join(' ') || '无'}）`)
 const tinySrc = rows.filter(r => r.nw && r.nw < 1400)
 check(tinySrc.length === 0, `原图都 ≥1400px 宽（最窄 ${Math.min(...rows.filter(r => r.nw).map(r => r.nw))}px）`)
+
+/*
+ * 空白图：std < 0.02 说明这块"画"其实是一整片同色（占位图、解码失败、
+ * 或者干脆把纯色当图塞进来）。文件名、尺寸、解码状态全都正常，只有像素会说话。
+ */
+const blank = rows.filter(r => r.nw && (r.std ?? 0) < 0.02)
+check(blank.length === 0, `没有空白/纯色图（${blank.map(r => `${r.src}=${r.std}`).join(' ') || '无'}）`)
+
+/*
+ * 取景位置：手机竖屏只露出源图中间约 26% 宽，主体偏右的港要单独偏过去。
+ * 这里守"该偏的偏了、其余没乱偏"——否则以后改一个港的取景，
+ * 别的港跟着移位没人发现。
+ */
+const FOCUS = { 13: '58% 38%', 1: '78% 38%' }
+const badPos = rows.filter(r => r.nw && r.pos !== (FOCUS[r.id] ?? '50% 38%'))
+check(badPos.length === 0,
+  `取景位置逐港正确（不对的：${badPos.map(r => `港${r.id}=${r.pos}`).join(' ') || '无'}）`)
 
 /* ── 2. 净背景：藏掉 UI，只量"画本身在屏幕上还剩多少" ──────────────── */
 console.log(`\n【2】净背景亮度/彩度保留率（藏掉面板、码头、顶底栏）`)

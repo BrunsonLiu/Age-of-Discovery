@@ -98,8 +98,14 @@ const bk = await page.evaluate(() => {
   }
 })
 check(bk?.srcChanged, '远景图真的加载成功（不是空 src 或 404）')
-check(bk?.url === 'harbor_europe.webp', `远景读的是全景图（${bk?.url}）`)
-check(bk?.naturalW >= 1600, `全景图原生宽 ≥1600（实测 ${bk?.naturalW}×${bk?.naturalH}）`)
+/*
+ * 【为什么不钉文件名】2026-12-06 之前这里写死 `harbor_europe.webp` —— 那时
+ * 伊比利亚三港共用一张。现在按港一图（18 张），钉文件名等于每换一张就误红。
+ * 要守的性质只有两条：读的是 **harbor_* 全景**（不是面板里那张 96px 缩略图），
+ * 且原生宽够（不靠放大）。
+ */
+check(!!bk && /^harbor_[a-z_]+\.webp$/.test(bk.url), `远景读的是全景图（${bk?.url}）`)
+check(bk?.naturalW >= 1670, `全景图原生宽 ≥1670（实测 ${bk?.naturalW}×${bk?.naturalH}）`)
 check(bk?.density >= 0.8, `1440 屏下基本不放大（有效密度 ${bk?.density}，<1 即放大）`)
 
 /*

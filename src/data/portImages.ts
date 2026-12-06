@@ -125,18 +125,46 @@ export function portThumb(port: number | Pick<Port, 'id' | 'region'>): string | 
  * 1500~2500px 宽，观感就是一团涂抹——玩家连"这地方长什么样"都看不出来，
  * 岸上这一屏就白做了。
  *
- * 现在只有欧洲这张是真·原生全景（1672×941，无上采样，q0.72 有损 391KB）。
- * 素材方的 README 标注"未达 2560×1440，不可当 production approved"——
- * 对浏览器背景来说 1440 屏下是 0.86 倍、不放大，只有 2K/4K 屏才会放大 1.2~1.5 倍；
- * 所以可用于游戏，但**不能对外声称达到 2560 原生**，等原生大图到位再同名替换。
+ * 【2026-12-06：18 张全景到位，只剩伦敦】
+ * 素材方交付 `harbor_all_assets`（60 张生成原图 + 18 张按本单文件名转出的 WebP）。
+ * 全部是 **1670~1672 × 941 原生**、q72、263~387KB，没有插值放大、没有裁切。
+ * 此前只有伊比利亚三港共用一张 `harbor_europe`，其余 17 港回落到面板缩略图
+ * （放大 1.5 倍以上，糊）。现在按港口一图，两处共用照交付单：
+ *   加的斯 → harbor_seville、桑给巴尔 → harbor_mombasa（不再各有一张重复图）。
+ * `harbor_europe` 因此没有引用了，随本次改动一起删除（400KB 不再进部署包）。
  *
- * 其余港口暂回落到缩略图（现有行为不变），补到哪张就加哪张。
+ * ⚠️ **这批是"候选稿"，不是验收过的成品**。素材方在 `港口验收清单.csv` 里逐港
+ * 标注了问题（年代错位、欧式教堂混入、前景人物过大、底部安全区被压），
+ * 所以这里只把它当"比放大缩略图强的过渡图"用，不对外声称史料准确。
+ * 六条硬规格里未达的两条也记在这里：
+ *   ① 尺寸：要求 ≥1792×1024，实为 1672×941 —— 1440 屏是 0.86 倍（不放大），
+ *      2K 屏才会被放大 1.4 倍；
+ *   ② 底部 15% 安全区：多数图下沿仍有主体（船、货堆、人物），靠 HarborView
+ *      那条接缝暗带与石砌码头压住，不是靠图本身留白。
  */
 const HARBOR_BACKDROP_BY_ID: Record<number, string> = {
-  6: 'harbor_europe',  // 塞维利亚
-  7: 'harbor_europe',  // 里斯本
-  20: 'harbor_europe', // 加的斯
-
+  1: 'harbor_havana',
+  2: 'harbor_port_royal',
+  3: 'harbor_nassau',
+  4: 'harbor_tortuga',
+  5: 'harbor_san_juan',
+  6: 'harbor_seville',
+  7: 'harbor_lisbon',
+  // 8 伦敦：交付单缺图，历次生成都没有对应的伦敦港画面，**不用别的港口替代**。
+  // 仍然回落到 portImage（北欧那张，面板里那张小图放大），是已知的短板。
+  9: 'harbor_elmina',
+  10: 'harbor_cape_town',
+  11: 'harbor_goa',
+  12: 'harbor_malacca',
+  13: 'harbor_cartagena',
+  14: 'harbor_veracruz',
+  15: 'harbor_amsterdam',
+  16: 'harbor_mombasa',
+  17: 'harbor_mombasa',  // 桑给巴尔：同上斯瓦希里海岸，按交付单共用
+  18: 'harbor_macau',
+  19: 'harbor_batavia',
+  20: 'harbor_seville',  // 加的斯：同一条瓜达尔基维尔河口，按交付单共用
+  21: 'harbor_guangzhou',
 }
 
 export function harborBackdrop(port: number | Pick<Port, 'id' | 'region'>): string | undefined {
@@ -144,4 +172,26 @@ export function harborBackdrop(port: number | Pick<Port, 'id' | 'region'>): stri
   const backdrop = HARBOR_BACKDROP_BY_ID[id]
   if (backdrop) return `${BASE}assets/ports/${backdrop}.webp`
   return portImage(port)
+}
+
+/**
+ * 整屏背景的取景位置（`object-position`）。默认 `center 38%`：竖向抬高一点，
+ * 让城墙/塔落在顶栏下方的可见带里，水面留在码头后面。
+ *
+ * 【为什么要有"按港口覆盖"这一档】手机竖屏 390×844 上 `object-cover` 只露出
+ * 源图**中间 435px（26% 宽）**。交付的 18 张里有几张主体不在正中：
+ * 卡塔赫纳（13）居中裁出来几乎只剩海与远岸，城与山顶堡垒在偏右 29% 处；
+ * 哈瓦那（1）居中是一片空沙滩，吊脚屋与棕榈在偏右 45% 处。
+ * 这两个数字是量出来的（`.workbuddy` 里的裁切对比图 + 列边缘能量），
+ * 只对"居中窗口里没有建筑"的港生效；其余港居中就有主体，不覆盖
+ * （埃米纳、蒙巴萨等按能量最大窗口反而更差：会切到摊贩和前景人物）。
+ */
+const HARBOR_FOCUS: Record<number, string> = {
+  13: '58% 38%',  // 卡塔赫纳：城与堡垒在右
+  1: '78% 38%',   // 哈瓦那：吊脚屋/棕榈在右侧（居中只剩沙滩与海）
+}
+
+export function harborBackdropFocus(port: number | Pick<Port, 'id' | 'region'>): string {
+  const id = typeof port === 'number' ? port : port.id
+  return HARBOR_FOCUS[id] ?? 'center 38%'
 }

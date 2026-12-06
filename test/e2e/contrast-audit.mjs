@@ -36,8 +36,14 @@ const PANEL = argOf('panel')
  */
 const BOOK = argOf('book')
 /** 可选：切到岸上视角再审计（--harbor）。岸上是整屏深褐 + 半透明板，
- *  不能用主界面的结论代替，必须单独跑一遍像素直方图。 */
+ *  不能用主界面的结论代替，必须单独跑一遍像素直方图。
+ *
+ *  【2026-12-06 起要按港口跑】岸上背景从"伊比利亚三港共用一张"变成"按港一图"
+ *  （18 张，263~387KB，明暗差别很大：哈瓦那/开普敦是亮沙滩与雪山，蒙巴萨/澳门
+ *  是白石墙）。港名卡与「在城里」板都是半透明的，同一段奶油字压在亮图上会掉档。
+ *  所以加 `--port=<id>`：只在岸上模式生效，不改港口就仍是默认港。 */
 const HARBOR = process.argv.includes('--harbor')
+const HARBOR_PORT = Number(argOf('port') ?? 6)
 /**
  * 可选：切到船上视角再审计（--deck）。
  * HUD 直接压在 3D 的天空与海面上（左上一块"船上 · 贴着海面"、
@@ -107,8 +113,10 @@ if (MODE === 'visitor') {
 }
 
 if (HARBOR) {
-  await page.evaluate(() => {
+  await page.evaluate((PORT_ID) => {
+    const s0 = window.__gameStore.getState()
     window.__gameStore.setState({
+      fleet: { ...s0.fleet, currentPortId: PORT_ID, isSailing: false },
       activePanel: null,
       logbook: [{
         id: 'contrast-probe', kind: 'arrival', day: 3, portId: 6,
@@ -119,7 +127,7 @@ if (HARBOR) {
       }],
     })
     window.__mapStore.getState().setViewMode('harbor')
-  })
+  }, HARBOR_PORT)
   await sleep(900)
 } else if (MAP3D) {
   await page.evaluate(() => {

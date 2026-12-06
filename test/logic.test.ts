@@ -3152,47 +3152,58 @@ console.log('== 29. 环境资产：海面/港口/天气层/结局背景 ==')
    *
    * 这条守卫防的是"图能显示就算过"的假绿：port_seville.webp 在面板里当 96px
    * 缩略图完全够用，可铺满 1440~1920 的整屏就是一团涂抹，玩家认不出这是哪。
-   * 判据四条：
-   *   ① 伊比利亚三港的 backdrop 指向 harbor_europe，且与缩略图**不是同一张**；
-   *   ② 文件真实存在，WebP 头解出来的原生宽 ≥1600（不许降级替换）；
-   *   ③ 体积 ≤600KB（原始无损是 2.7MB，首屏背景不能这个量级）；
-   *   ④ 没配全景的港口回落到 portImage，不能变空图。
+   *
+   * 2026-12-06：18 张全景到位，20 个港口里只剩伦敦还是回落（交付单明确缺图、
+   * 且不许拿别的港口替代）。所以判据从"伊比利亚三港指向 harbor_europe"
+   * 改成**逐港**验，并逐个文件解 WebP 头量原生尺寸与体积：
+   *   ① 除伦敦外每港的 backdrop 都是 harbor_* 全景，且与面板缩略图不是同一张；
+   *   ② 文件真实存在，原生宽 ≥1670、高 ≥940（交付的都是 1670~1672×941，
+   *      没有插值放大——这条挡的是"拿小图放大后替换"）；
+   *   ③ 单张 ≤600KB（岸上整屏是进图才下的资源，2.7MB 无损原图不能塞回来）；
+   *   ④ 该共用的两处仍然共用（加的斯→塞维利亚、桑给巴尔→蒙巴萨）。
    */
   {
-    const HB = ['harbor_europe.webp']
-    for (const id of [6, 7, 20]) {
+    const HB_IDS = [1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]
+    for (const id of HB_IDS) {
       const u = harborBackdrop(id)
-      assert(!!u && u.endsWith(HB[0]), `港口 ${id} 的岸上背景用全景图（${u}）`)
-      assert(u !== portImage(id), `港口 ${id} 的全景图与面板缩略图是两张（不是同一文件）`)
+      const name = ports.find(p => p.id === id)?.nameCn ?? String(id)
+      assert(!!u && /\/harbor_[a-z_]+\.webp$/.test(u), `${name}(${id}) 的岸上背景是全景图（${u}）`)
+      assert(u !== portImage(id), `${name}(${id}) 的全景图与面板缩略图是两张（不是同一文件）`)
     }
-    // 没配全景的港口必须回落，不能 undefined
-    for (const port of ports) {
-      assert(!!harborBackdrop(port.id), `港口 ${port.nameCn} 的岸上背景有值（回落或全景）`)
-    }
-    assert(harborBackdrop(8) === portImage(8), '未配全景的港口（伦敦）回落到缩略图，行为不变')
+    /*
+     * 伦敦：交付单里就是"历次生成均未得到对应画面，不以其他港口替代"。
+     * 回落行为保持不变，并把这条钉住——防止为了"每港都有图"随手拿阿姆斯特丹顶上。
+     */
+    assert(harborBackdrop(8) === portImage(8), '伦敦缺全景，仍回落到缩略图（不拿别的港替代）')
+    assert(harborBackdrop(20) === harborBackdrop(6), '加的斯与塞维利亚共用同一张（同一条河口）')
+    assert(harborBackdrop(17) === harborBackdrop(16), '桑给巴尔与蒙巴萨共用同一张（同一段海岸）')
 
-    const p = join(pubDir, 'public', 'assets', 'ports', HB[0])
-    assert(existsSync(p), '全景图 harbor_europe.webp 存在')
-    const buf = readFileSync(p)
-    assert(buf.subarray(0, 4).toString('ascii') === 'RIFF', '全景图是 WebP 容器')
-    // VP8X（扩展）/ VP8 （有损）/ VP8L（无损）三种头的尺寸位置不同，逐个分支解
-    let w = 0, h = 0
-    const tag = buf.subarray(12, 16).toString('ascii')
-    if (tag === 'VP8X') {
-      w = buf.readUIntLE(24, 3) + 1
-      h = buf.readUIntLE(27, 3) + 1
-    } else if (tag === 'VP8 ') {
-      w = buf.readUInt16LE(26) & 0x3fff
-      h = buf.readUInt16LE(28) & 0x3fff
-    } else if (tag === 'VP8L') {
-      const bits = buf.readUInt32LE(21)
-      w = (bits & 0x3fff) + 1
-      h = ((bits >> 14) & 0x3fff) + 1
+    const files = [...new Set(HB_IDS.map(id => harborBackdrop(id)!.split('/').pop()!))]
+    assert(files.length === 18, `20 个港口用 18 张全景（两处共用；实际 ${files.length} 张）`)
+    for (const file of files) {
+      const p = join(pubDir, 'public', 'assets', 'ports', file)
+      assert(existsSync(p), `全景图 ${file} 存在`)
+      const buf = readFileSync(p)
+      assert(buf.subarray(0, 4).toString('ascii') === 'RIFF', `全景图 ${file} 是 WebP 容器`)
+      // VP8X（扩展）/ VP8 （有损）/ VP8L（无损）三种头的尺寸位置不同，逐个分支解
+      let w = 0, h = 0
+      const tag = buf.subarray(12, 16).toString('ascii')
+      if (tag === 'VP8X') {
+        w = buf.readUIntLE(24, 3) + 1
+        h = buf.readUIntLE(27, 3) + 1
+      } else if (tag === 'VP8 ') {
+        w = buf.readUInt16LE(26) & 0x3fff
+        h = buf.readUInt16LE(28) & 0x3fff
+      } else if (tag === 'VP8L') {
+        const bits = buf.readUInt32LE(21)
+        w = (bits & 0x3fff) + 1
+        h = ((bits >> 14) & 0x3fff) + 1
+      }
+      assert(w >= 1670, `${file} 原生宽 ≥1670（实际 ${w}×${h}；放大过的图不要）`)
+      assert(h >= 940, `${file} 原生高 ≥940（实际 ${w}×${h}）`)
+      const kb = Math.round(buf.length / 1024)
+      assert(kb <= 600, `${file} ≤600KB（实际 ${kb}KB；原始无损是 2.7MB，别直接塞回去）`)
     }
-    assert(w >= 1600, `全景图原生宽 ≥1600（实际 ${w}×${h}）`)
-    assert(h >= 900, `全景图原生高 ≥900（实际 ${w}×${h}）`)
-    const kb = Math.round(buf.length / 1024)
-    assert(kb <= 600, `全景图体积 ≤600KB（实际 ${kb}KB；原始无损是 2.7MB，别直接塞回去）`)
   }
   /*
    * 【图鉴的港口小画】册子图鉴页给每座**靠过的岸**配一张 400×225 的画。

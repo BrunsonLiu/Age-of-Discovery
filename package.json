@@ -76,7 +76,7 @@
     "test:e2e:harbormood": "node test/e2e/harbor-mood.mjs",
     "test:e2e:harborlife": "node test/e2e/harbor-life.mjs",
     "test:e2e:harborbackdrop": "node test/e2e/harbor-backdrop.mjs",
-    "test:e2e:contrast:harbor": "node test/e2e/contrast-audit.mjs --harbor",
+    "test:e2e:contrast:harbor": "node test/e2e/contrast-audit.mjs --harbor --port=6 && node test/e2e/contrast-audit.mjs --harbor --port=21 && node test/e2e/contrast-audit.mjs --harbor --port=13 && node test/e2e/contrast-audit.mjs --harbor --port=6 --vw=390 --vh=844 && node test/e2e/contrast-audit.mjs --harbor --port=21 --vw=390 --vh=844",
     "test:e2e:contrast:deck": "node test/e2e/contrast-audit.mjs --deck && node test/e2e/contrast-audit.mjs --deck-walk",
     "test:e2e:contrast:map3d": "node test/e2e/contrast-audit.mjs --map3d",
     "test:e2e:contrast:book": "node test/e2e/contrast-audit.mjs --book=task && node test/e2e/contrast-audit.mjs --book=journal && node test/e2e/contrast-audit.mjs --book=atlas && node test/e2e/contrast-audit.mjs --book=achievement && node test/e2e/contrast-audit.mjs --book=rival",

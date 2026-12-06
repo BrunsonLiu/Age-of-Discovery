@@ -4,7 +4,7 @@ import { useGameStore } from '@/store/useGameStore'
 import { useMapStore } from '@/store/useMapStore'
 import { ports, portGoods } from '@/data/ports'
 import { goods } from '@/data/goods'
-import { harborBackdrop } from '@/data/portImages'
+import { harborBackdrop, harborBackdropFocus } from '@/data/portImages'
 import { REGION_CN, echoForPort } from '@/data/logbook'
 import { UI_ASSETS } from '@/data/uiAssets'
 import { arrivalCountAt, clueCenter, hasAnyService, latestArrivalAt, previousArrivalAt } from '@/utils/harbor'
@@ -508,7 +508,9 @@ export default function HarborView() {
           data-testid="harbor-backdrop"
           className="absolute inset-0 w-full h-full object-cover"
           style={{
-            objectPosition: 'center 38%',
+            /* 取景位置按港口给（默认 center 38%）：手机竖屏只露出源图中间 26% 宽，
+               主体偏右的港（卡塔赫纳/哈瓦那）居中裁出来只剩海。见 data/portImages.ts */
+            objectPosition: port ? harborBackdropFocus(port) : 'center 38%',
             transform: 'scale(1.03)',
             // 压暗要留住"这是什么地方"。原来 brightness .82 + saturate .72 再把
             // 边缘暗角叠到 0.73，实测右下水面亮度只剩 0.08（素材本身 0.49），
@@ -774,8 +776,18 @@ export default function HarborView() {
               320 上还折成「岸上·第 1 / 天 / 已靠岸」三截。
               改成与右侧按钮同一块黑玻璃底、单行不折；320 省掉「/ 已靠岸」
               （站在岸上这件事本身就是「已靠岸」），把宽度让给主按钮。
+
+              【2026-12-06：底从 /45 加到 /75】
+              原来 45% 只够压住暗天空。岸上背景改成按港一图之后，
+              `contrast-audit --harbor --port=N` 逐港量出来：21 港里 13 港在这一行
+              不达标，最差 2.32:1（「/」）/ 3.34:1（「已靠岸」）——
+              底下那块像素实测 rgb(117,108,91)，反推天空亮度约 213。
+              注意这不是新图带来的：旧的单张 harbor_europe 在同样一条带上
+              平均亮度 154，本来就偏亮，只是没人按港量过。
+              75% 之后最亮的一港（塞维利亚，天空 191、峰值 213）也有 5.2:1。
+              再亮就要动配色了，不动图。
             */}
-            <div className="flex min-w-0 items-center gap-2 rounded bg-black/45 px-2 py-1 text-gold-200 font-serif text-[13px]">
+            <div className="flex min-w-0 items-center gap-2 rounded bg-black/75 px-2 py-1 text-gold-200 font-serif text-[13px]">
               <Anchor size={15} className="shrink-0 text-gold-400" aria-hidden="true" />
               <span className="whitespace-nowrap">岸上 · 第 {fleet.day} 天</span>
               <span className="hidden text-gold-500 min-[380px]:inline">/</span>
