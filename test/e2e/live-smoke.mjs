@@ -87,39 +87,74 @@ async function visit(viewport, label) {
    * （曾经只看 200，结果 preview 的 SPA 兜底把 index.html 当字体返回，
    *  界面静默回退系统字体，测试仍然全绿。）
    *
-   * 【为什么是两片】中文字体按 unicode-range 拆成了 boot（首屏片，约 108KB）
-   * 与 rest（其余片，约 273KB）：浏览器只下载当前要渲染的那一片。
-   * 这里两片都要验 —— 只验一片的话，另一片 404 也照样绿，而后果一样是
-   * "某一段文字静默回退系统字体"，只是发现问题时已经上线了。
+   * 【为什么是三片，而且必须按 CSS 清单验、不能按「屏幕上正好请求了谁」验】
+   * 字体按 unicode-range 拆成 boot（首屏 111KB）/ map（海图 56KB）/ rest（其余 224KB），
+   * 浏览器**只下载当前要渲染的那一片**：首屏实测只来 boot + map，rest 要等打开
+   * 面板、屏幕上真的出现生僻字才下载。
+   * 这里原来写的是「boot + rest 两片都必须被请求」，产物改成三片之后一次红 10 条
+   * （5 条 × 2 档视口）—— 而 rest 没请求**是设计，不是故障**。判据绑在
+   * 「屏幕上出现了哪些字」上，注定跟不上按需分片：加一句文案就可能翻绿翻红。
+   * 现在反过来：从**真正上线的 CSS** 里读出 @font-face 清单（少一片、多一片都红），
+   * 逐片 fetch 量状态/MIME/字节；再用「首屏请求到了哪几片」验证分片真的按需生效。
    */
   const fonts = await page.evaluate(async () => {
-    const out = []
-    for (const key of ['boot', 'rest']) {
-      const re = new RegExp(`noto-serif-sc-${key}`)
-      const e = performance.getEntriesByType('resource').find((x) => re.test(x.name))
-      if (!e) { out.push({ key, found: false }); continue }
-      try {
-        const r = await fetch(e.name, { cache: 'no-store' })
-        const buf = await r.arrayBuffer()
-        out.push({ key, found: true, status: r.status, ct: r.headers.get('content-type') || '', bytes: buf.byteLength })
-      } catch (err) {
-        out.push({ key, found: true, error: String(err).slice(0, 80) })
+    const faces = []
+    for (const ss of document.styleSheets) {
+      let rules
+      try { rules = ss.cssRules } catch { continue }   // 跨域样式表读不到，跳过
+      for (const r of rules) {
+        if (!(r instanceof CSSFontFaceRule)) continue
+        const fam = r.style.getPropertyValue('font-family').replace(/['"]/g, '')
+        if (!/Noto Serif SC/.test(fam)) continue
+        const src = r.style.getPropertyValue('src')
+        const key = src.match(/noto-serif-sc-(\w+)-\w+\.woff2/)
+        const url = src.match(/url\(["']?([^"')]+)["']?\)/)
+        faces.push({
+          key: key ? key[1] : src.slice(0, 40),
+          url: url ? new URL(url[1], location.href).href : null,
+        })
       }
     }
-    return out
+    /* initiatorType 排除 fetch：下面自己抓的那几次不能算「浏览器按需下载了」 */
+    const asked = performance.getEntriesByType('resource')
+      .filter(e => /noto-serif-sc-/.test(e.name) && e.initiatorType !== 'fetch')
+      .map(e => (e.name.match(/noto-serif-sc-(\w+)-\w+\.woff2/) || [])[1])
+      .filter(Boolean)
+    const out = []
+    for (const f of faces) {
+      if (!f.url) { out.push({ key: f.key, error: 'src 里没有 url' }); continue }
+      try {
+        const r = await fetch(f.url, { cache: 'no-store' })
+        const buf = await r.arrayBuffer()
+        out.push({ key: f.key, asked: asked.includes(f.key), status: r.status, ct: r.headers.get('content-type') || '', bytes: buf.byteLength })
+      } catch (err) {
+        out.push({ key: f.key, asked: asked.includes(f.key), error: String(err).slice(0, 80) })
+      }
+    }
+    return { out, asked }
   })
-  for (const f of fonts) {
-    const label = f.key === 'boot' ? '首屏片' : '其余片'
-    check(f.found, `中文字体${label}被请求了（noto-serif-sc-${f.key}）`)
-    check(!!f.found && f.status === 200, `中文字体${label}返回 200（实际 ${f.status ?? f.error ?? '未请求'}）`)
-    check(!!f.found && /font|woff/i.test(f.ct || ''), `中文字体${label} MIME 是字体（实际 ${f.ct || '空'}）`)
-    /* 下限按各自的量级定：boot ≈ 108KB、rest ≈ 273KB。取一半留余量，只抓"返回了 HTML"这类 */
-    const minKB = f.key === 'boot' ? 60 : 150
-    check(!!f.found && (f.bytes ?? 0) > minKB * 1024,
-      `中文字体${label}体积对得上（${f.bytes ? Math.round(f.bytes / 1024) + 'KB' : '取不到'}，应 >${minKB}KB）`)
+  /* 三片的量级（本地 dist 实测）：boot 111.1KB / map 56.4KB / rest 223.7KB。
+     下限按各自一半取整，只抓「返回了 HTML」「被截断」这类，不卡哈希。 */
+  const SLICES = [
+    { key: 'boot', label: '首屏片', minKB: 60 },
+    { key: 'map', label: '海图片', minKB: 30 },
+    { key: 'rest', label: '其余片', minKB: 150 },
+  ]
+  const got = new Map(fonts.out.map(f => [f.key, f]))
+  check(got.size === SLICES.length && SLICES.every(s => got.has(s.key)),
+    `上线 CSS 里就是这三片字体（实际 ${[...got.keys()].join(' / ') || '一条 @font-face 都没读到'}）`)
+  for (const s of SLICES) {
+    const f = got.get(s.key)
+    check(!!f && f.status === 200, `中文字体${s.label}返回 200（${s.key}：${f?.status ?? f?.error ?? '未读到'}）`)
+    check(!!f && /font|woff/i.test(f.ct || ''), `中文字体${s.label} MIME 是字体（实际 ${f?.ct || '空'}）`)
+    check(!!f && (f.bytes ?? 0) > s.minKB * 1024,
+      `中文字体${s.label}体积对得上（${f?.bytes ? Math.round(f.bytes / 1024) + 'KB' : '取不到'}，应 >${s.minKB}KB）`)
   }
-  const totalKB = Math.round(fonts.reduce((s, f) => s + (f.bytes ?? 0), 0) / 1024)
-  check(totalKB > 200000 / 1024, `两片字体合计 ${totalKB}KB（拆前是 369KB 的单文件）`)
+  const totalKB = Math.round(fonts.out.reduce((s, f) => s + (f.bytes ?? 0), 0) / 1024)
+  check(totalKB > 300, `三片字体合计 ${totalKB}KB（拆前是 369KB 单文件，本地 dist 391KB）`)
+  /* 首屏这段字必须真的走自制字体：boot 没被请求 = 首屏中文在静默回退系统字体 */
+  check(fonts.asked.includes('boot'),
+    `首屏真的用了自带中文字体（首屏请求 ${fonts.asked.join('+') || '一片都没有'}）`)
 
   return { page, fcp, loadMs, bad, fake, pageErrors }
 }
@@ -266,6 +301,16 @@ check(!!panel && panel.visible, '贸易面板真的打开了（有 trade-panel �
 check(!!panel && panel.buyRows > 0, `面板里有可买的货（${panel?.buyRows ?? 0} 行）`)
 check(!!panel && panel.recommend, '掮客推荐条在（首局 11 秒闭环的入口）')
 
+/*
+ * 按需分片要真的生效：字体拆反省的是"首屏别下用不到的字"。
+ * 首屏只来 boot + map，打开面板后屏幕上出现面板专属的字，rest 片这时才该到场。
+ * 若这条一直是 0，说明 unicode-range 拆错（某片覆盖了全量、或某片永远匹配不到），
+ * 那"三片"就只是三个文件、下载量一点没省。
+ */
+const lazyRest = await page.evaluate(() => performance.getEntriesByType('resource')
+  .filter(e => /noto-serif-sc-rest/.test(e.name) && e.initiatorType !== 'fetch').length)
+check(lazyRest > 0, `打开面板后 rest 片按需到场（${lazyRest} 次；首屏只下 boot + map）`)
+
 // 立绘：线上必须是 WebP 且真的解码成功（路径错会静默 404、只剩空框）
 const portrait = await page.evaluate(async () => {
   const imgs = [...document.querySelectorAll('img')].filter(i => /assets\/portraits\//.test(i.currentSrc || i.src))
@@ -304,17 +349,37 @@ for (let i = 0; i < 20; i++) {
 const mCleared = await clearMasks(mp, '手机')
 check(mCleared.left.masks === 0, `手机上的遮罩也清干净了（剩余 ${mCleared.left.masks}）`)
 const mState = await mp.evaluate(() => {
-  const hint = document.querySelector('[data-testid="next-port-hint"]')
-  const r = hint?.getBoundingClientRect()
+  const band = document.querySelector('[data-testid="mobile-context-band"]')
+  const r = band?.getBoundingClientRect()
+  const bar = document.querySelector('[data-testid="mobile-bottom-bar"]')?.getBoundingClientRect()
   return {
-    hintVisible: !!hint && r.width > 40 && r.height > 20 && r.top < innerHeight,
-    placement: hint?.className.includes('stack') ? 'stack' : 'desktop',
+    bandVisible: !!band && r.width > 200 && r.height > 20 && r.top < innerHeight,
+    kinds: band ? {
+      broker: !!band.querySelector('[data-broker-compact]'),
+      hint: !!band.querySelector('[data-testid="next-port-hint"]'),
+      voyage: !!band.querySelector('[data-testid="voyage-controls"]'),
+    } : null,
+    bandBottom: Math.round(r?.bottom ?? 0),
+    barTop: Math.round(bar?.top ?? 0),
     scrollW: document.documentElement.scrollWidth,
     clientW: document.documentElement.clientWidth,
     bottomBar: !!document.querySelector('.wood-beam'),
   }
 })
-check(mState.hintVisible, '手机上常驻条也在（并进底栏文档流）')
+/*
+ * 手机底部只有**一条**情境带：航行时是方针/掌舵/加餐，停泊且掮客有话时是掮客卡，
+ * 两样都没有才退回「下一站」——这是 MainMap 里写明的互斥关系。
+ * 这里原来判「next-port-hint 必须可见」，而首站掮客正好有推荐时它压根不渲染，
+ * 于是这条从上线起就一直红（34 通过 / 11 失败里的第 11 条）。
+ * 改成与 mobile-layout.mjs 同一套判据：带里恰好一类，且整条在底栏上方。
+ */
+const kinds = mState.kinds ?? { broker: false, hint: false, voyage: false }
+const nKinds = Object.values(kinds).filter(Boolean).length
+const kindName = kinds.broker ? '掮客卡' : kinds.hint ? '下一站' : kinds.voyage ? '航行操作' : '空'
+check(mState.bandVisible && nKinds === 1,
+  `手机情境带只有一条且可见（${kindName}；掮客=${kinds.broker} 下一站=${kinds.hint} 航行=${kinds.voyage}）`)
+check(mState.bandVisible && mState.bandBottom <= mState.barTop,
+  `情境带并进底栏文档流、不叠在底栏上（带底 ${mState.bandBottom} / 底栏顶 ${mState.barTop}）`)
 check(mState.scrollW === mState.clientW, `手机无横向溢出（${mState.scrollW} / ${mState.clientW}）`)
 check(mState.bottomBar, '手机底栏渲染出来了')
 
