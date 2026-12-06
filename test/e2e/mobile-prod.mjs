@@ -6,7 +6,7 @@
 // 为什么要有这个脚本：dev 验证证明不了「生产 bundle 里移动端也对」。
 // 生产包会 tree-shake 掉 dev 钩子（`__gameStore` 0 命中），
 // 所以这个脚本**全程不依赖 store**，只用眼睛能看到的 DOM 事实：
-//   标签栏在不在、九个入口齐不齐、抽屉开不开得了、地图点得了点不了、
+//   标签栏在不在、十个入口齐不齐、面板开不开得了、地图点得了点不了、
 //   操舵退路在不在、横向溢没溢出、控制台报没报错。
 //
 // 与 mobile-layout.mjs 的分工：
@@ -160,7 +160,13 @@ console.log('\n=== 移动端 · 生产产物冒烟 ===')
   check(!!tabBar, '生产包里有底部标签栏')
   if (tabBar) {
     const labels = await page.$$eval('[data-testid="mobile-tab-bar"] button', els => els.map(e => e.getAttribute('aria-label')))
-    const want = ['上岸', '舰队', '任务', '日志', '成就', '见闻', '港口', '贸易', '造船', '帮助']
+    /*
+     * 【2026-12-06 修】第六项原来是「见闻」——那是航海志里的一栏内容，
+     * 主航道上没有这个入口；`panelButtons` 里对应位置早就换成了 `rival` →「船长」
+     * （见 src/pages/MainMap.tsx）。判据留在这里，于是这条从「六块整屏」重构
+     * 之后就一直是红的，红得没人看 —— 那比没有这条判据更糟。
+     */
+    const want = ['上岸', '舰队', '任务', '日志', '成就', '船长', '港口', '贸易', '造船', '帮助']
     const missing = want.filter(w => !labels.includes(w))
     check(missing.length === 0, `十个入口一个不少（缺：${missing.join('、') || '无'}）`)
   }
@@ -190,27 +196,45 @@ console.log('\n=== 移动端 · 生产产物冒烟 ===')
   await page.screenshot({ path: `${SHOTS}/prod-mobile-main.png` })
 }
 
-// --- ⑤ 底部抽屉开合 ---
+// --- ⑤ 整屏面板开合 ---
+//
+// 【这条判据换过对象，意图没换】原来测的是「底部抽屉」：点标签 → 一块半屏从底部升起
+// → 点遮罩关掉。ce64085「六块整屏面板」之后抽屉整个删了（`grep -r mobile-drawer src/`
+// 零命中），面板改成**整屏**（Z.PANEL_FULL=66，手机也是整屏），关闭路径从「点遮罩」
+// 变成「面板自己的关闭按钮」——遮罩已经被面板自己填满了，没有可点的地方。
+// 于是这条从那天起一直红着没人看：比没有这条判据更糟，因为它把真回归也一起染红。
+// 现在验的仍是同一个问题：移动端点标签，能不能真打开一块能用、能关掉的面板。
 {
   const tradeTab = await page.$('[data-testid="mobile-tab-bar"] button[aria-label="贸易"]')
   if (tradeTab) {
     await tradeTab.click()
     // 面板是 lazy chunk，生产包里首次点击要现取，写死 800ms 会读到「还没渲染」
-    let drawer = null
-    for (let i = 0; i < 40 && !drawer; i++) {
-      drawer = await page.$('[data-testid="mobile-drawer"]')
-      if (!drawer) await sleep(150)
+    let panel = null
+    for (let i = 0; i < 40 && !panel; i++) {
+      panel = await page.$('[data-testid="trade-panel"]')
+      if (!panel) await sleep(150)
     }
-    check(!!drawer, '生产包里点标签 → 底部抽屉升起')
-    if (drawer) {
-      const box = await drawer.boundingBox()
-      check(!!box && box.width <= VW + 1, `抽屉宽度 ${box ? Math.round(box.width) : '?'} ≤ ${VW}`)
+    check(!!panel, '生产包里点标签 → 贸易面板升起')
+    if (panel) {
+      // 整屏就该铺满：宽不溢出、高要接近满屏（不是从底边露一条缝）
+      const box = await panel.boundingBox()
+      check(!!box && box.width <= VW + 1, `面板宽度 ${box ? Math.round(box.width) : '?'} ≤ ${VW}`)
+      check(!!box && box.height >= VH * 0.95, `面板是整屏（高 ${box ? Math.round(box.height) : '?'} / 视口 ${VH}）`)
       const ov = await overflowElements()
-      check(ov.length === 0, `抽屉打开时仍无横向溢出（${ov.length} 个）`)
+      check(ov.length === 0, `面板打开时仍无横向溢出（${ov.length} 个）`)
+      // 关掉只能按面板自己的关闭按钮：整屏面板一开侧栏就卸载了，外面那排按钮不存在。
+      const closeBtn = await page.$('[data-testid="trade-panel-close"]')
+      check(!!closeBtn, '整屏面板带自己的关闭按钮')
+      if (closeBtn) {
+        await closeBtn.click()
+        let gone = false
+        for (let i = 0; i < 30 && !gone; i++) {
+          gone = !(await page.$('[data-testid="trade-panel"]'))
+          if (!gone) await sleep(150)
+        }
+        check(gone, '按面板关闭按钮 → 回到海图')
+      }
     }
-    await page.mouse.click(12, 12)
-    await sleep(700)
-    check(!(await page.$('[data-testid="mobile-drawer"]')), '点遮罩 → 抽屉关闭')
   } else {
     check(false, '底部标签栏有「贸易」入口')
   }
