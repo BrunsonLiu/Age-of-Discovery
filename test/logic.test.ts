@@ -9131,6 +9131,22 @@ console.log('\n== 天数口径守卫 ==')
     assert(tp.includes('data-testid="trade-row-cap"'), '上限提示有稳定锚点，e2e 才量得到这个数')
     /* 负判据先 stripComments：上面那段说明里也写着「10 件：金币不足」 */
     assert(!/firstDisabled/.test(tp), '删掉了「N 件：原因」那行逐行模板（六行同一句话）')
+    /*
+     * 「金币不足」与「货舱已满」同一套待遇：**全局的原因只在表头说一次**。
+     * 判据分两层：① 横幅存在、且价格取自 selectBuyPrice（不许面板自己乘系数，
+     * 那会重犯 2026-11 那次"面板价比结算价少 67 金"）；
+     * ② 行内的原因在"全港都买不起"时被撤掉（`goldBannered`），
+     * 否则金币 0 时又是六行红字 —— 这条判据只用字符串匹配，
+     * 真正的行为判定在 test/e2e/trade-quote.mjs（金币 0 时量 DOM）。
+     */
+    assert(tp.includes('data-testid="trade-gold-short"'),
+      '「全港都买不起」有表头横幅（金币 0 时不该六行各写一遍"金币不足"）')
+    assert(/const p = selectBuyPrice\(useGameStore\.getState\(\), portId, pg\.goodId\)/.test(tp),
+      '横幅里那个"最便宜的一件"走 selectBuyPrice，与结算同一个函数')
+    assert(/\{tab === 'buy' && goldShortAll && usedCapacity < totalCapacity && cheapest && \(/.test(tp),
+      '横幅只在"金币连最便宜一件都买不起"时出现（买得起就别吓人）')
+    assert(/blocked === '金币不足' && goldBannered/.test(tp),
+      '横幅挂出后行内那句同步撤掉（不然又是逐行重复）')
   }
   const brokerSrc = readFileSync(join(process.cwd(), 'src', 'components', 'map', 'BrokerTip.tsx'), 'utf8')
   assert(/selectBestDeal\(st\)/.test(brokerSrc), '掮客卡也用同一个 selectBestDeal（两边不会各说一套）')

@@ -20,7 +20,7 @@ import { useFxStore as useFx } from '@/store/useFxStore'
  * 现在价格一律取自 store 的 selectBuyPrice（与 buyGood 结算走同一个函数），
  * 面板显示 = 实际发生。
  */
-function BuyRow({ portId, pg, fleet, usedCapacity, totalCapacity, onBuy, recommended, holdBannered }: {
+function BuyRow({ portId, pg, fleet, usedCapacity, totalCapacity, onBuy, recommended, holdBannered, goldBannered }: {
   portId: number
   pg: (typeof portGoods)[number]
   fleet: { gold: number }
@@ -30,6 +30,8 @@ function BuyRow({ portId, pg, fleet, usedCapacity, totalCapacity, onBuy, recomme
   recommended?: boolean
   /** 表头已经挂出"货舱已满"那条横幅时，行尾不再逐行重复同一句 */
   holdBannered?: boolean
+  /** 表头已经挂出"金币不足"那条横幅（这一港任何一件都买不起）时，行尾不再重复 */
+  goldBannered?: boolean
 }) {
   const shortViewport = useShortViewport()
   const buyPrice = useGameStore(s => selectBuyPrice(s, portId, pg.goodId))
@@ -207,7 +209,7 @@ function BuyRow({ portId, pg, fleet, usedCapacity, totalCapacity, onBuy, recomme
           >
             最多能买 {maxQty} 件
           </span>
-        ) : blocked === '货舱已满' && holdBannered ? null : (
+        ) : (blocked === '货舱已满' && holdBannered) || (blocked === '金币不足' && goldBannered) ? null : (
           <span data-testid="trade-row-cap" className="font-serif t-caption leading-tight text-danger-200">
             {blocked}
           </span>
@@ -391,6 +393,24 @@ export default function TradePanel() {
     .sort((a, b) => Number(b.goodId === deal?.goodId) - Number(a.goodId === deal?.goodId))
   const totalCapacity = fleet.ships.reduce((s, sh) => s + sh.capacity, 0)
   const usedCapacity = fleet.cargo.reduce((s, c) => s + c.quantity, 0)
+
+  /*
+   * 【整屏最低价：金币连最便宜的一件都买不起时，这条要单独说一句】
+   *
+   * 三种"买不了"里，货舱已满是**全局**的（表头一条横幅，行内不再重复）；
+   * 金币不足上一版还是逐行的 —— 金币 0 时六行各写一遍「金币不足」，
+   * 和满舱那次一模一样（同一条审计 P2 #8 的另一半）。
+   * 判据：不是"我这一行买不起"，而是"这一港**任何一件**都买不起" ——
+   * 后者才该提到表头上，前者仍留在行内（它区分得出"换哪件能买"）。
+   *
+   * 价格必须走 selectBuyPrice（与结算同一个函数），不许在这里自己乘系数。
+   */
+  const cheapest = currentPortGoods.reduce<{ id: number; price: number } | null>((acc, pg) => {
+    const p = selectBuyPrice(useGameStore.getState(), portId, pg.goodId)
+    if (p == null) return acc
+    return !acc || p < acc.price ? { id: pg.goodId, price: p } : acc
+  }, null)
+  const goldShortAll = cheapest != null && fleet.gold < cheapest.price
 
   const nameOf = (id: number) => goods.find(g => g.id === id)?.nameCn ?? ''
   const specialties = localSpecialties(portId).map(nameOf).filter(Boolean)
@@ -689,6 +709,26 @@ export default function TradePanel() {
             <span className="text-right">{tab === 'buy' ? '买入' : '卖出'}</span>
           </div>
 
+          {tab === 'buy' && goldShortAll && usedCapacity < totalCapacity && cheapest && (
+            /*
+             * 【和"货舱已满"同一条规矩：全局的原因只在表头说一次】
+             * 三个按钮的 disabled 判据里，"金币不足"是最容易被逐行重复的一种：
+             * 金币 0 时六件货各写一遍「金币不足」，整屏红字读作"到处都是错误"。
+             * 但行内那一句是有用的 —— 只要**别的行买得起**，它就在回答
+             * "换哪件能买"。所以横幅只在"这一港任何一件都买不起"时挂出来，
+             * 行内那句同时撤掉（`goldBannered`）。
+             * 数字写全：手上有多少、最便宜的那件多少钱 —— 差多少玩家一眼算得出。
+             */
+            <div
+              data-testid="trade-gold-short"
+              className="flex items-center gap-1.5 px-3 py-2 t-caption font-serif text-gold-300
+                bg-gold-700/10 border-b border-gold-700/25"
+            >
+              <HandCoins size={11} aria-hidden="true" className="shrink-0" />
+              金币不足（{fleet.gold} 金）—— 这一港最便宜的{nameOf(cheapest.id)}要 {cheapest.price} 金：
+              切到「出售」把手上的货出手，或换个港
+            </div>
+          )}
           {tab === 'buy' && usedCapacity >= totalCapacity && (
             /*
              * 【满舱时三个按钮全是灰的，界面却不说为什么】
@@ -726,6 +766,7 @@ export default function TradePanel() {
                   onBuy={handleBuy}
                   recommended={deal?.goodId === pg.goodId}
                   holdBannered={usedCapacity >= totalCapacity}
+                  goldBannered={goldShortAll}
                 />
               ))}
             </div>

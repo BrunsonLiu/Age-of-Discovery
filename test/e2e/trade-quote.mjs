@@ -335,6 +335,9 @@ check(capped.every(c => (c.claimed >= 5 ? c.plus5On && !c.plus10On : c.plus1On &
   '声称的件数与按钮亮/灰一致（+N 亮着、再上一档是灰的）')
 check(new Set(capped.map(c => c.text)).size > 1,
   `六行报的不是同一个数（否则又是"逐行重复同一句"）：${capped.map(c => c.claimed).join(',')}`)
+const noBanner = await page.evaluate(() => document.querySelector('[data-testid="trade-gold-short"]')?.textContent ?? null)
+check(noBanner === null,
+  `买得起最便宜那一件时不该挂"金币不足"横幅（横幅只在"全港都买不起"时出现；实际 ${noBanner}）`)
 
 const noTemplate = await page.evaluate(() => {
   const t = document.querySelector('[data-testid="trade-panel"]')?.textContent ?? ''
@@ -347,17 +350,26 @@ await page.evaluate(() => {
   window.__gameStore.setState({ fleet: { ...s.fleet, gold: 0, cargo: [] } })
 })
 await sleep(500)
+/*
+ * ---- 金币连最便宜的一件都买不起：提到表头说一次，行内不再逐行重复 ----
+ *
+ * 这是「货舱已满」那条规矩的另一半：三个 disabled 判据里，货舱满与"全港都买不起"
+ * 都是**全局**的，只有"这一行买不起、别行买得起"才是行内信息。
+ * 上一版金币 0 时六行各写一遍「金币不足」——和满舱那次一模一样的错。
+ */
 const noDeal = await page.evaluate(() => ({
   label: document.querySelector('[data-testid="trade-third-label"]')?.textContent?.trim() ?? null,
   hint: !!document.querySelector('[data-testid="trade-hold-full"]'),
-  // 一件都买不起时，行尾才退回"原因"（此刻上限是 0，报不出数字）
+  goldHint: document.querySelector('[data-testid="trade-gold-short"]')?.textContent?.replace(/\s+/g, ' ').trim() ?? null,
   rowHints: [...document.querySelectorAll('[data-testid="trade-buy-row"] [data-testid="trade-row-cap"]')]
     .map(el => (el.textContent || '').trim()).filter(Boolean),
 }))
 check(noDeal.label === '船舱件数', `没有掮客单时第三格改叫「船舱件数」（实际 ${noDeal.label}）`)
 check(noDeal.hint === false, '不满舱时不显示"货舱已满"')
-check(noDeal.rowHints.length > 0 && noDeal.rowHints.every(h => h === '金币不足'),
-  `一件都买不起时行尾写原因（${noDeal.rowHints.slice(0, 3).join(' / ') || '一条都没有'}）`)
+check(!!noDeal.goldHint && /金币不足/.test(noDeal.goldHint) && /0 金/.test(noDeal.goldHint),
+  `一件都买不起时表头挂一条横幅（${noDeal.goldHint ?? '没有'}）`)
+check(noDeal.rowHints.length === 0,
+  `此时行尾不再逐行重复"金币不足"（重复 ${noDeal.rowHints.length} 行：${noDeal.rowHints.slice(0, 3).join(' / ')}）`)
 
 await page.screenshot({ path: `${SHOTS}/trade-quote-final.png` })
 
