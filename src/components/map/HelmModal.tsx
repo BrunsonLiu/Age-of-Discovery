@@ -19,6 +19,8 @@ import {
 } from '@/utils/helm'
 import { shipSprite } from '@/data/shipSprites'
 import { STANCES } from '@/utils/segment'
+import { effectiveDelta } from '@/utils/effects'
+import { GAME_BALANCE } from '@/data/gameConfig'
 import TouchKeyPad from '@/components/ui/TouchKeyPad'
 import { useIsTouchPrimary } from '@/hooks/useIsMobile'
 
@@ -66,6 +68,7 @@ export default function HelmModal() {
   const segmentCount = useGameStore((s) => s.segmentCount)
   const stance = useGameStore((s) => s.stance)
   const isSailing = useGameStore((s) => s.fleet.isSailing)
+  const fleetMorale = useGameStore((s) => s.fleet.morale)
   const shipPosition = useGameStore((s) => s.shipPosition)
   const currentRoute = useGameStore((s) => s.currentRoute)
   const finishHelmRun = useGameStore((s) => s.finishHelmRun)
@@ -311,6 +314,15 @@ export default function HelmModal() {
   const reward = result ? helmReward(result) : null
   // 本次操舵能省下的本段里程（与 store.finishHelmRun 同一口径）
   const advanceNm = reward ? Math.round(reward.progressBonus * segmentNm * 10) / 10 : 0
+  /*
+   * 【士气那一行报**实际**涨多少】`helmReward` 给的是名义值，而 store 结算时
+   * 卡在 0~100 之间。士气 100 时「士气 +10」实际一点不涨 —— 这一屏每段航程
+   * 都要看一遍，是全项目最容易撞上上限的地方（靠港休整到 100 再出航的玩家
+   * 第一段就中招）。折算与 store 同一个函数：utils/effects.effectiveDelta。
+   */
+  const moraleShow = reward
+    ? effectiveDelta(fleetMorale, reward.morale, { min: 0, max: GAME_BALANCE.MORALE_MAX })
+    : 0
 
   return (
     <div
@@ -611,7 +623,7 @@ export default function HelmModal() {
               </div>
               <div className="flex justify-between">
                 <span className="text-gold-500">士气</span>
-                <span className={reward.morale >= 0 ? 'ink-good' : 'ink-bad'}>{reward.morale >= 0 ? `+${reward.morale}` : reward.morale}</span>
+                <span className={moraleShow >= 0 ? 'ink-good' : 'ink-bad'}>{moraleShow >= 0 ? `+${moraleShow}` : moraleShow}</span>
               </div>
               {reward.wear !== 0 && (
                 <div className="flex justify-between">

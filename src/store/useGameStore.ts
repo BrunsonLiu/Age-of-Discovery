@@ -2861,6 +2861,12 @@ export const useGameStore = create<GameStore>()(
         if (!state.fleet.isSailing || !route || !state.pendingHelm) return state
 
         const reward = helmReward(result)
+        /*
+         * 士气走 effectiveDelta：与结算屏那一行同一个函数（HelmModal 显示
+         * 「士气 +N」用的就是它）。原来两边各写一遍 `Math.min(MORALE_MAX, …)`，
+         * 士气满时屏幕报 +10、实际 +0 —— 这一段每趟航程都要看一遍。
+         */
+        const dMorale = effectiveDelta(state.fleet.morale, reward.morale, { min: 0, max: GAME_BALANCE.MORALE_MAX })
         // 奖励按**本段距离**折算，而不是全程剩余距离：
         // 段段可比——不会出现「第 1 段省 15% 全程、第 4 段只省 3%」
         // 这种越到后面操舵越不值钱的隐性惩罚。
@@ -2871,7 +2877,7 @@ export const useGameStore = create<GameStore>()(
 
         const newFleet = {
           ...state.fleet,
-          morale: Math.max(0, Math.min(GAME_BALANCE.MORALE_MAX, state.fleet.morale + reward.morale)),
+          morale: state.fleet.morale + dMorale,
           fame: Math.max(0, state.fleet.fame + reward.fame),
           ships: reward.wear < 0
             ? state.fleet.ships.map(s => s.id === state.fleet.flagshipId

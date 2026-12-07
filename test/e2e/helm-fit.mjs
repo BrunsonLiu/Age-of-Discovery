@@ -174,6 +174,124 @@ for (const vp of VIEWPORTS) {
 }
 
 check(errors.length === 0, `全程运行时错误 0 条${errors.length ? ' → ' + errors.slice(0, 3).join(' | ') : ''}`)
+
+/*
+ * ==========================================================================
+ * 结算屏那一行「士气」报的必须是**实际**涨多少
+ *
+ * 2026-12-07 实测：`helmReward` 给名义值（传奇 +4 / 稳稳 +2 / 偏航 −2），
+ * 而 store 结算卡在 0~100 之间。靠港休整到 100 再出航的玩家，第一段操舵的
+ * 结算屏就印着「士气 +4」而实际一点不涨 —— 这一屏每段航程都要看一遍，
+ * 是全项目最容易撞上限的地方。
+ *
+ * 判据只能落在"结算前后的 store 差值"上：只判屏上写了 +0 是假绿
+ * （写 +0 但实际扣了同样能过）。
+ * ==========================================================================
+ */
+console.log('\n===== 结算屏：士气那一行是实际值 =====')
+{
+  const playToSettle = async (morale) => {
+    await openHelm({ width: 390, height: 844, name: '390x844', mobile: true })
+    await page.evaluate((m) => {
+      const s = window.__gameStore.getState()
+      window.__gameStore.setState({ fleet: { ...s.fleet, morale: m, fame: 0 } })
+    }, morale)
+    await sleep(300)
+    await page.evaluate(() => {
+      const b = [...document.querySelectorAll('[aria-label="操舵挑战"] button')]
+        .find(x => /掌舵启程/.test(x.innerText || ''))
+      b?.click()
+    })
+    await sleep(3400)
+    await page.evaluate(() => {
+      document.querySelector('[data-testid="touch-helm-finish"]')
+        ?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    })
+    await page.waitForFunction(() => /本段操舵完毕/.test(document.body.innerText), { timeout: 8000 }).catch(() => {})
+    await sleep(400)
+    // 读「士气」那一行的数值（同一张表里还有 本段少走 / 旗舰耐久 / 声望）
+    const shown = await page.evaluate(() => {
+      const dlg = document.querySelector('[aria-label="操舵挑战"]')
+      const row = [...dlg.querySelectorAll('div')]
+        .find(d => d.children.length === 2 && /^士气$/.test((d.children[0].textContent || '').trim()))
+      return row ? (row.children[1].textContent || '').trim() : null
+    })
+    const before = await page.evaluate(() => window.__gameStore.getState().fleet.morale)
+    await page.evaluate(() => {
+      const b = [...document.querySelectorAll('[aria-label="操舵挑战"] button')]
+        .find(x => /收起舵轮/.test(x.innerText || ''))
+      b?.click()
+    })
+    await sleep(500)
+    const after = await page.evaluate(() => window.__gameStore.getState().fleet.morale)
+    return { shown, delta: after - before, before, after }
+  }
+
+  /*
+   * 判据是「屏上的数 == 结算前后 store 的差」。它不依赖这一次跑出什么评级
+   * （盲操作大概是偏航 −2），所以两种评级下都成立：这正是"屏幕数字 = 实际变化"
+   * 该有的写法。撞上限那一路（士气 98/100 遇到 +4）由单测
+   * `test/logic.test.ts == 操舵奖励：结算屏的士气数 ==` 逐个档位钉死 ——
+   * 那里能直接构造 `rPerfect`，这里不能。
+   */
+  const fmt = d => (d >= 0 ? `+${d}` : String(d))
+
+  // ① 士气满：正的名义奖励一点也拿不到，屏上不许出现正数
+  const full = await playToSettle(100)
+  check(full.shown === fmt(full.delta) && !/^\+[1-9]/.test(full.shown ?? ''),
+    `士气 100：屏上「${full.shown}」= 实际 ${full.before}→${full.after}（差 ${full.delta}）`)
+
+  // ② 士气 98：名义 +4 会被上限吃掉一部分 —— 屏上写的数必须等于实际差
+  const near = await playToSettle(98)
+  check(near.shown === fmt(near.delta),
+    `士气 98：屏上「${near.shown}」= 实际 ${near.before}→${near.after}（差 ${near.delta}）`)
+
+  /*
+   * ③ 【这条才有牙】盲操作必然是偏航 −2，所以上两条在"照印奖励表"的旧实现下
+   * 也可能侥幸绿。这里换个思路：**同一份结果不动，只改当前士气**。
+   * 士气 0 时 −2 被地板吃掉 → 屏上必须变成 +0。
+   * 若这一行是奖励表里的常数（旧实现），改士气它纹丝不动 —— 必红。
+   */
+  {
+    await openHelm({ width: 390, height: 844, name: '390x844', mobile: true })
+    await page.evaluate(() => {
+      const s = window.__gameStore.getState()
+      window.__gameStore.setState({ fleet: { ...s.fleet, morale: 100, fame: 0 } })
+    })
+    await sleep(300)
+    await page.evaluate(() => {
+      const b = [...document.querySelectorAll('[aria-label="操舵挑战"] button')]
+        .find(x => /掌舵启程/.test(x.innerText || ''))
+      b?.click()
+    })
+    await sleep(3400)
+    await page.evaluate(() => {
+      document.querySelector('[data-testid="touch-helm-finish"]')
+        ?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    })
+    await page.waitForFunction(() => /本段操舵完毕/.test(document.body.innerText), { timeout: 8000 }).catch(() => {})
+    await sleep(400)
+    const readShown = () => page.evaluate(() => {
+      const dlg = document.querySelector('[aria-label="操舵挑战"]')
+      const row = [...dlg.querySelectorAll('div')]
+        .find(d => d.children.length === 2 && /^士气$/.test((d.children[0].textContent || '').trim()))
+      return row ? (row.children[1].textContent || '').trim() : null
+    })
+    const atTop = await readShown()
+    await page.evaluate(() => {
+      const s = window.__gameStore.getState()
+      window.__gameStore.setState({ fleet: { ...s.fleet, morale: 0 } })
+    })
+    await sleep(400)
+    const atZero = await readShown()
+    check(atTop === '-2' && atZero === '+0',
+      `同一份结果、只改当前士气：100 时「${atTop}」→ 0 时「${atZero}」（跟着士气走，不是奖励表里的常数）`)
+    // 收尾：把这一屏关掉，别让它污染后面的收尾统计
+    await page.evaluate(() => window.__gameStore.setState({ gamePhase: 'playing', pendingHelm: null }))
+    await sleep(200)
+  }
+}
+
 console.log(`\n结果：${pass} 通过 / ${fail} 失败`)
 await browser.close()
 if (fail) process.exit(1)

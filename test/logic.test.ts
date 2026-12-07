@@ -8596,6 +8596,56 @@ console.log('\n== 招募：最后一批不满 5 人 ==')
 }
 
 /*
+ * 操舵奖励那一行：**屏幕上的士气数 = 真正的士气变化**。
+ *
+ * 2026-12-07 实测：`helmReward` 给的是名义值（传奇 +4 / 稳稳 +2 / 偏航 −2），
+ * 而 store 结算时 `Math.min(MORALE_MAX, …)` / `Math.max(0, …)` 会吃掉一部分，
+ * 结算屏却照印名义值。士气 100 时印「士气 +4」实际 +0。
+ *
+ * 这一屏**每段航程都要看一遍**，而且是靠港休整到 100 再出航的玩家第一段就撞上的
+ * —— 比港口的盛宴/休整更常出现。现在两边都走 effectiveDelta。
+ */
+console.log('\n== 操舵奖励：结算屏的士气数 ==')
+{
+  const M = GAME_BALANCE.MORALE_MAX
+  const helmRoute = {
+    id: 1, fromPortId: 1, toPortId: 6, distance: 1200,
+    dangerLevel: 2, windFavor: 1, phenomenonFactor: 1,
+  }
+  const runHelm = (morale: number, result: Parameters<typeof helmReward>[0]) => {
+    const s = useGameStore.getState()
+    useGameStore.setState({
+      fleet: { ...s.fleet, isSailing: true, currentPortId: null, morale, fame: 0 },
+      currentRoute: helmRoute as typeof s.currentRoute,
+      segmentCount: 4,
+      pendingHelm: { segmentIndex: 0 } as typeof s.pendingHelm,
+      gamePhase: 'helm',
+    })
+    const before = useGameStore.getState().fleet
+    useGameStore.getState().finishHelmRun(result)
+    const after = useGameStore.getState().fleet
+    return {
+      dMorale: after.morale - before.morale,
+      dFame: after.fame - before.fame,
+      shown: effectiveDelta(morale, helmReward(result).morale, { min: 0, max: M }),
+    }
+  }
+
+  // 传奇（+4）：98 → 实得 2；100 → 实得 0；50 → 实得 4
+  for (const [morale, want] of [[50, 4], [98, 2], [100, 0]] as const) {
+    const r = runHelm(morale, rPerfect)
+    assert(r.dMorale === want && r.shown === want,
+      `士气 ${morale} 时传奇舵手实得 ${want}（屏上同一函数算出 ${r.shown}，实得 ${r.dMorale}）`)
+    assert(r.dFame === 1, '声望照给 +1（封顶只影响士气）')
+  }
+
+  // 偏航（−2）：士气 1 → 实得 −1（不许穿到 0 以下）
+  const worst = runHelm(1, rWorst)
+  assert(worst.dMorale === -1 && worst.shown === -1,
+    `士气 1 时偏航实得 −1（不穿到负：屏上 ${worst.shown}，实得 ${worst.dMorale}）`)
+}
+
+/*
  * 天数口径守卫：面板上的"约 N 天"必须与真正推进用的公式同源。
  *
  * 背景：舰队面板原来用 `calculateSailingDays(route, fleet)`，函数内部只传了
