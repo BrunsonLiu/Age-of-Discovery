@@ -2,6 +2,7 @@ import { useGameStore } from '@/store/useGameStore'
 import { STANCES } from '@/utils/segment'
 import { Anchor, Gauge, Soup } from 'lucide-react'
 import { GAME_BALANCE } from '@/data/gameConfig'
+import { effectiveDelta } from '@/utils/effects'
 
 /**
  * 航行中的两个「随时可做的动作」：改方针、亲手掌舵。
@@ -35,13 +36,21 @@ export default function VoyageControls({ placement = 'float' }: { placement?: 'f
   const fleetFood = useGameStore(s => s.fleet.food)
   const fleetWater = useGameStore(s => s.fleet.water)
   const fleetDay = useGameStore(s => s.fleet.day)
+  const fleetMorale = useGameStore(s => s.fleet.morale)
 
   if (!isSailing || gamePhase !== 'playing' || pendingSegment || pendingHelm) return null
 
   const profile = STANCES[stance]
   /** 今天已经加过餐了（按"天"判，不是按"这段航程"） */
   const messUsed = (messDay ?? -1) === fleetDay
-  const canMess = fleetFood >= GAME_BALANCE.MESS_FOOD && fleetWater >= GAME_BALANCE.MESS_WATER
+  /*
+   * 【title 上的「士气 +10」必须是实得数】士气封顶时这一按只是白亏 2 粮 1 水，
+   * 而按钮上还写着 +10。折算用 utils/effects.effectiveDelta（与 store 结算同一个函数）。
+   */
+  const messMoraleGain = effectiveDelta(fleetMorale, GAME_BALANCE.MESS_MORALE, { max: GAME_BALANCE.MORALE_MAX })
+  const messHaveSupplies = fleetFood >= GAME_BALANCE.MESS_FOOD && fleetWater >= GAME_BALANCE.MESS_WATER
+  const messMoraleFull = messHaveSupplies && messMoraleGain <= 0
+  const canMess = messHaveSupplies && messMoraleGain > 0
 
   return (
     <div
@@ -90,9 +99,11 @@ export default function VoyageControls({ placement = 'float' }: { placement?: 'f
           disabled={messUsed || !canMess}
           title={messUsed
             ? '今天已经开过小灶了——明天再说'
-            : canMess
-              ? `加餐：粮 ${GAME_BALANCE.MESS_FOOD} + 水 ${GAME_BALANCE.MESS_WATER} → 士气 +${GAME_BALANCE.MESS_MORALE}（每天一次）`
-              : `粮或水不够了（需要粮 ${GAME_BALANCE.MESS_FOOD}、水 ${GAME_BALANCE.MESS_WATER}）`}
+            : messMoraleFull
+              ? `士气已经满了——这 ${GAME_BALANCE.MESS_FOOD} 粮 ${GAME_BALANCE.MESS_WATER} 水换不到士气`
+              : canMess
+                ? `加餐：粮 ${GAME_BALANCE.MESS_FOOD} + 水 ${GAME_BALANCE.MESS_WATER} → 士气 +${messMoraleGain}（每天一次）`
+                : `粮或水不够了（需要粮 ${GAME_BALANCE.MESS_FOOD}、水 ${GAME_BALANCE.MESS_WATER}）`}
           className={`press flex min-h-[32px] items-center gap-1 rounded px-1.5 py-1 font-serif text-xs ${
             messUsed || !canMess
               ? 'text-gold-500/60 cursor-not-allowed'
@@ -105,7 +116,10 @@ export default function VoyageControls({ placement = 'float' }: { placement?: 'f
       </div>
       {!messUsed && !canMess && (
         <p className="mt-1 text-center font-serif text-[12px] leading-tight text-danger-200">
-          粮水不足：加餐需粮 {GAME_BALANCE.MESS_FOOD}、水 {GAME_BALANCE.MESS_WATER}
+          {/* 灰按钮要当场说明理由：两种灰法不是同一件事 */}
+          {messMoraleFull
+            ? '士气已满：这 2 粮 1 水换不到士气'
+            : `粮水不足：加餐需粮 ${GAME_BALANCE.MESS_FOOD}、水 ${GAME_BALANCE.MESS_WATER}`}
         </p>
       )}
     </div>

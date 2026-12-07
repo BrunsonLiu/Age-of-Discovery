@@ -42,6 +42,7 @@ import { traitEffect } from '../src/utils/outcomeAdjust'
 import { RELICS, RELIC_COUNT, RELIC_PICKUP_NM, relicDistanceNm, relicInReach, relicInSeason, findRelic } from '../src/data/relics'
 import { groupJournal, journalHeadline } from '../src/utils/captainLog'
 import { rollSeaOmen, OMEN_CHANCE, OMEN_COOLDOWN_DAYS } from '../src/utils/seaOmen'
+import { effectiveDelta } from '../src/utils/effects'
 import { voyageMilestones, nextMilestone, newlyReached, suggestPortFor } from '../src/data/voyageMilestones'
 import { advanceDebris, spawnDebris } from '../src/utils/seaDebris'
 import { debrisGain, DEBRIS_MAX, DEBRIS_TTL_DAYS, DEBRIS_SPAWN_CHANCE, type DebrisSpot } from '../src/data/debris'
@@ -8469,6 +8470,73 @@ console.log('\n== 航行中加餐 ==')
   useGameStore.getState().holdMess()
   assert(useGameStore.getState().fleet.morale === GAME_BALANCE.MORALE_MAX,
     `士气封顶在 ${GAME_BALANCE.MORALE_MAX}（实得 ${useGameStore.getState().fleet.morale}）`)
+}
+
+/*
+ * 名义增减 vs 实际增减：**屏幕上的数字必须等于实际变化**。
+ *
+ * 2026-12-07 实测（港口面板）：开局士气 70，休整一次到 80，这时「甲板盛宴」卡上
+ * 写着 **士气 +30**，实际只涨 20（80+30 撞上限 100）—— 150 金 + 10 粮 + 5 水
+ * 换 20 点，界面报 30 点。同理休整在士气 95 时报 +10 实得 +5；满 100 时一点不给，
+ * 却照收粮水与一整天。
+ *
+ * 修法不是改文案，而是让**界面与结算共用一份折算**（utils/effects.effectiveDelta）。
+ * 这一节把两边钉在一起：界面拿到的数 == 结算真正发生的数，逐个士气档都验。
+ */
+console.log('\n== 名义增减 vs 实际增减 ==')
+{
+  const M = GAME_BALANCE.MORALE_MAX
+  // 折算是纯函数：先验它本身
+  assert(effectiveDelta(70, 30, { max: M }) === 30, '士气 70 时 +30 实得 30（没撞上限）')
+  assert(effectiveDelta(80, 30, { max: M }) === 20, '士气 80 时 +30 实得 20（撞上限）')
+  assert(effectiveDelta(95, 10, { max: M }) === 5, '士气 95 时 +10 实得 5')
+  assert(effectiveDelta(100, 10, { max: M }) === 0, '士气满时 +10 实得 0')
+  assert(effectiveDelta(3, -5, { min: 0 }) === -3, '粮只有 3 时「耗 5」实耗 3（不掷负）')
+
+  // 再把 store 拉进来：同一份折算，结算真的按它走
+  const seed = (morale: number, extra: Record<string, unknown> = {}) => {
+    const s = useGameStore.getState()
+    useGameStore.setState({
+      fleet: {
+        ...s.fleet, currentPortId: 1, isSailing: false, day: 20,
+        food: 40, water: 40, gold: 5000, morale, fame: 0, ...extra,
+      },
+      messDay: -1,
+    })
+  }
+
+  for (const [morale, wantRest, wantFeast] of [[70, 10, 30], [80, 10, 20], [95, 5, 5], [100, 0, 0]] as const) {
+    seed(morale)
+    const f0 = useGameStore.getState().fleet
+    useGameStore.getState().restAtPort()
+    const f1 = useGameStore.getState().fleet
+    assert(f1.morale - f0.morale === wantRest,
+      `士气 ${morale} 时休整实得 ${wantRest}（界面同一函数算出 ${effectiveDelta(morale, GAME_BALANCE.REST_MORALE, { max: M })}，实得 ${f1.morale - f0.morale}）`)
+    if (wantRest === 0) {
+      assert(f1.food === f0.food && f1.water === f0.water && f1.day === f0.day,
+        '士气满时休整什么都不发生（不白扣粮水、不白过一天）')
+    }
+
+    seed(morale)
+    const g0 = useGameStore.getState().fleet
+    useGameStore.getState().holdFeast()
+    const g1 = useGameStore.getState().fleet
+    assert(g1.morale - g0.morale === wantFeast,
+      `士气 ${morale} 时盛宴实得 ${wantFeast}（界面 ${effectiveDelta(morale, GAME_BALANCE.FEAST_MORALE, { max: M })}，实得 ${g1.morale - g0.morale}）`)
+    assert(g1.fame === g0.fame + GAME_BALANCE.FEAST_FAME,
+      `但声望照给 +${GAME_BALANCE.FEAST_FAME}（封顶只影响士气，不吞别的收益）`)
+  }
+
+  // 加餐：士气满时不许点（否则 2 粮 1 水换 0 士气）
+  const s2 = useGameStore.getState()
+  useGameStore.setState({
+    fleet: { ...s2.fleet, isSailing: true, currentPortId: null, day: 30, food: 30, water: 30, morale: M },
+    messDay: -1,
+  })
+  useGameStore.getState().holdMess()
+  const f2 = useGameStore.getState().fleet
+  assert(f2.food === 30 && f2.water === 30 && f2.morale === M,
+    `士气满时加餐无效（粮水没白扣：${f2.food}/${f2.water}）`)
 }
 
 /*
@@ -17546,8 +17614,18 @@ console.log('== 帧率撑不住时，画质预设是最后一道闸 ==')
   const countIn = (t: string) => (t.match(/<EffectChip /g) ?? []).length
   assert(countIn(supplyBlock) === 2, `③ 补给区是"食物/淡水"两枚芯片（实测 ${countIn(supplyBlock)}）`)
   assert(countIn(restBlock) === 7, `③ 休整区是 3+4 枚芯片（实测 ${countIn(restBlock)}）`)
-  assert(chips.every(c => /GAME_BALANCE|supplyGot/.test(c.expr)),
-    '③ 芯片里的数一律来自 GAME_BALANCE / supplyGot，不许写死字面量')
+  assert(chips.every(c => /GAME_BALANCE|supplyGot|restGain|feastGain/.test(c.expr)),
+    '③ 芯片里的数一律来自 GAME_BALANCE / supplyGot / 折算后的 gain，不许写死字面量')
+  /*
+   * 【2026-12-07：芯片改成"实际增减"之后，守卫要跟着走】
+   * restGain / feastGain 不是新的数值来源，而是 GAME_BALANCE 经
+   * utils/effects.effectiveDelta 折成"这一按真的会发生多少"。
+   * 所以再钉一条：两个 gain 对象必须由 GAME_BALANCE + effectiveDelta 推导 ——
+   * 哪天有人把它们换成 `{ morale: 8 }`，这条会红。
+   */
+  assert(/morale: effectiveDelta\(fleet\.morale, GAME_BALANCE\.REST_MORALE/.test(pd)
+    && /morale: effectiveDelta\(fleet\.morale, GAME_BALANCE\.FEAST_MORALE/.test(pd),
+    '③ restGain / feastGain 由 GAME_BALANCE + effectiveDelta 推导（不是新的数值来源）')
   const labels = new Set(chips.map(c => c.label))
   assert(labels.size >= 3 && labels.has('士气') && labels.has('食物') && labels.has('淡水'),
     `③ 至少覆盖士气/食物/淡水（实际 ${[...labels].join('/')}）`)

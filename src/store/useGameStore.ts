@@ -62,6 +62,7 @@ import { repairCost, taskGold, supplyCost, supplyAmounts, intelCost, portService
 import { donatableRelics, donateFame } from '@/utils/donation'
 import { rollSeaOmen } from '@/utils/seaOmen'
 import { canAfford, hasCargoSpace } from '@/utils/trade'
+import { effectiveDelta } from '@/utils/effects'
 import { historicalTimeline } from '@/data/historicalTimeline'
 import { GAME_BALANCE } from '@/data/gameConfig'
 import { shipTemplates, shipResaleValue } from '@/data/ships'
@@ -2648,16 +2649,26 @@ export const useGameStore = create<GameStore>()(
 
       restAtPort: () => set((state) => {
         if (!state.fleet.currentPortId || state.fleet.isSailing) return state
+        /*
+         * 【结算的是**实际**增减，不是名义增减】士气满 100 时这一按一点士气都不给，
+         * 却照收 5 粮 5 水与一整天 —— 那是白亏，而卡片上还写着「士气 +10」。
+         * 折算交给 utils/effects.effectiveDelta（界面显示用的是同一个函数），
+         * gain ≤ 0 直接不放行：界面那边同一个判据把按钮变灰并写「士气已满」。
+         */
+        const dMorale = effectiveDelta(state.fleet.morale, GAME_BALANCE.REST_MORALE, { max: GAME_BALANCE.MORALE_MAX })
+        if (dMorale <= 0) return state
+        const dFood = effectiveDelta(state.fleet.food, -GAME_BALANCE.REST_FOOD, { min: 0 })
+        const dWater = effectiveDelta(state.fleet.water, -GAME_BALANCE.REST_WATER, { min: 0 })
         const newDay = state.fleet.day + 1
         const newFleet = {
           ...state.fleet,
           day: newDay,
-          food: Math.max(0, state.fleet.food - GAME_BALANCE.REST_FOOD),
-          water: Math.max(0, state.fleet.water - GAME_BALANCE.REST_WATER),
-          morale: Math.min(GAME_BALANCE.MORALE_MAX, state.fleet.morale + GAME_BALANCE.REST_MORALE),
+          food: state.fleet.food + dFood,
+          water: state.fleet.water + dWater,
+          morale: state.fleet.morale + dMorale,
         }
         useFxStore.getState().fx(
-          { kind: 'float', tone: 'safe', text: `士气 +${GAME_BALANCE.REST_MORALE}`, sub: '港口休整一日' },
+          { kind: 'float', tone: 'safe', text: `士气 +${dMorale}`, sub: '港口休整一日' },
           'port',
         )
         return withAchievements(state, {
@@ -2686,7 +2697,10 @@ export const useGameStore = create<GameStore>()(
         if (state.fleet.food < GAME_BALANCE.MESS_FOOD) return state
         if (state.fleet.water < GAME_BALANCE.MESS_WATER) return state
         const before = state.fleet.morale
-        const morale = Math.min(GAME_BALANCE.MORALE_MAX, before + GAME_BALANCE.MESS_MORALE)
+        // 同上：士气满了这一按只是白亏 2 粮 1 水（按钮那边同一个判据变灰）
+        const dMorale = effectiveDelta(before, GAME_BALANCE.MESS_MORALE, { max: GAME_BALANCE.MORALE_MAX })
+        if (dMorale <= 0) return state
+        const morale = before + dMorale
         useFxStore.getState().fx(
           { kind: 'float', tone: 'safe', text: `士气 +${morale - before}`, sub: '今晚有热的' },
           'port',
@@ -2715,16 +2729,21 @@ export const useGameStore = create<GameStore>()(
         if (!state.fleet.currentPortId || state.fleet.isSailing) return state
         if (state.fleet.gold < GAME_BALANCE.FEAST_COST) return state
         if (state.fleet.food < GAME_BALANCE.FEAST_FOOD || state.fleet.water < GAME_BALANCE.FEAST_WATER) return state
+        /*
+         * 士气封顶时盛宴仍值得办（声望与两方态度照给），但**横幅上那个数必须是实得的**：
+         * 士气 80 时报「士气 +30」实际只给 20，玩家等于被多收了 10 点。
+         */
+        const dMorale = effectiveDelta(state.fleet.morale, GAME_BALANCE.FEAST_MORALE, { max: GAME_BALANCE.MORALE_MAX })
         const newFleet = {
           ...state.fleet,
           gold: state.fleet.gold - GAME_BALANCE.FEAST_COST,
           food: state.fleet.food - GAME_BALANCE.FEAST_FOOD,
           water: state.fleet.water - GAME_BALANCE.FEAST_WATER,
-          morale: Math.min(GAME_BALANCE.MORALE_MAX, state.fleet.morale + GAME_BALANCE.FEAST_MORALE),
+          morale: state.fleet.morale + dMorale,
           fame: state.fleet.fame + GAME_BALANCE.FEAST_FAME,
         }
         useFxStore.getState().fx(
-          { kind: 'banner', tone: 'gold', text: '🍖 甲板盛宴！', sub: `士气 +${GAME_BALANCE.FEAST_MORALE} · 声望 +${GAME_BALANCE.FEAST_FAME}` },
+          { kind: 'banner', tone: 'gold', text: '🍖 甲板盛宴！', sub: `士气 +${dMorale} · 声望 +${GAME_BALANCE.FEAST_FAME}` },
           'sell',
         )
         // 第二条线：宴请行商与官吏——商会与王室都记住了这场宴席

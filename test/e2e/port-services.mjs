@@ -411,6 +411,99 @@ if (head.services > 0) {
     `1440：点开后内容真的多出来（正文 ${h0} → ${h1}px）`)
 }
 
+/*
+ * ==========================================================================
+ * 名义数 vs 实际数：卡上写多少，就真的给多少
+ *
+ * 2026-12-07 实测（这一点很要紧，因为它发生在玩家每次靠港都会看到的两张卡上）：
+ * 开局士气 70，休整一次到 80，这时「甲板盛宴」写 **士气 +30**，实际只涨 **20**
+ * （80+30 撞上限 100）—— 150 金 + 10 粮 + 5 水换 20 点，界面报 30 点。
+ * 休整在 95 时报 +10 实得 +5；满 100 时一点不给，却照收粮水与一整天。
+ *
+ * 现在芯片上的数是 `utils/effects.effectiveDelta` 折出来的**实际值**
+ * （与 store 结算同一个函数），所以这条判据只能是"屏幕 == 实际"：
+ * 读芯片 data-value → 按下去 → 读 store 真变多少 → 两个数必须相等。
+ * 只判"芯片有数"是假绿：标着 +10 而实际 +5 同样能过。
+ * ==========================================================================
+ */
+console.log('\n=== 名义 vs 实际：休整/盛宴的得失数 ===')
+{
+  /** 从卡片里取芯片：按卡片标题定位（同一页有两枚「士气」芯片） */
+  const readCards = () => page.evaluate(() => {
+    const which = (el) => {
+      let n = el.parentElement
+      while (n) {
+        const t = n.textContent || ''
+        const rest = t.includes('休整一日')
+        const feast = t.includes('甲板盛宴')
+        if (rest !== feast) return rest ? 'rest' : 'feast'
+        n = n.parentElement
+      }
+      return ''
+    }
+    const out = { rest: {}, feast: {} }
+    for (const el of document.querySelectorAll('[data-effect-chip]')) {
+      const k = which(el)
+      if (k) out[k][el.getAttribute('data-effect-chip')] = Number(el.getAttribute('data-value'))
+    }
+    const restBtn = [...document.querySelectorAll('[data-testid="port-panel"] button')]
+      .find(b => (b.textContent || '').trim() === '休整')
+    return {
+      ...out,
+      restDisabled: restBtn ? restBtn.disabled : null,
+      restReason: restBtn?.parentElement?.textContent?.replace(/\s+/g, ' ').trim() ?? '',
+    }
+  })
+  const setMorale = async (morale) => {
+    await page.evaluate((m) => {
+      const s = window.__gameStore.getState()
+      window.__gameStore.setState({
+        fleet: { ...s.fleet, currentPortId: 6, isSailing: false, day: 18, food: 40, water: 40, gold: 6000, morale: m },
+      })
+    }, morale)
+    await sleep(350)
+  }
+
+  // ① 士气 80：休整实得 10，盛宴实得 20（不是 30）
+  await setMorale(80)
+  const c80 = await readCards()
+  check(c80.rest['士气'] === 10 && c80.feast['士气'] === 20,
+    `士气 80：休整写 +${c80.rest['士气']}、盛宴写 +${c80.feast['士气']}（不是名义的 10/30）`)
+
+  // ② 按下去：实际涨的必须等于卡上写的
+  await page.evaluate(() => {
+    /*
+     * 必须按**卡片**定位那枚按钮：这一页还有修理(`{cost} 金`)与补给(`{supplyCostNow} 金`)，
+     * 按"文字是 N 金"找会先撞上修理 —— 实测第一版就点错了，士气纹丝不动（+0 假红）。
+     */
+    const inCard = (b, title) => {
+      let n = b.parentElement
+      while (n) {
+        const t = n.textContent || ''
+        if (t.includes('休整一日')) return title === '休整一日'
+        if (t.includes('甲板盛宴')) return title === '甲板盛宴'
+        n = n.parentElement
+      }
+      return false
+    }
+    const btn = [...document.querySelectorAll('[data-testid="port-panel"] button')]
+      .find(b => inCard(b, '甲板盛宴') && /金$/.test((b.textContent || '').trim()))
+    btn?.click()
+  })
+  await sleep(500)
+  const afterFeast = await page.evaluate(() => window.__gameStore.getState().fleet.morale)
+  check(afterFeast - 80 === c80.feast['士气'],
+    `盛宴按下去实际 +${afterFeast - 80}，与卡上的 +${c80.feast['士气']} 相等`)
+
+  // ③ 士气满：休整变灰并写明理由（否则就是白扣 5 粮 5 水 + 一天）
+  await setMorale(100)
+  const c100 = await readCards()
+  check(c100.rest['士气'] === 0 && c100.feast['士气'] === 0,
+    `士气满：两张卡都写 +0（休整 ${c100.rest['士气']} / 盛宴 ${c100.feast['士气']}）`)
+  check(c100.restDisabled === true && /士气已满/.test(c100.restReason),
+    `士气满时休整是灰的、并写「士气已满」（实测 disabled=${c100.restDisabled}，原文「${c100.restReason}」）`)
+}
+
 console.log(`\n结果：${pass} 通过 / ${fail} 失败`)
 await browser.close()
 process.exit(fail === 0 ? 0 : 1)

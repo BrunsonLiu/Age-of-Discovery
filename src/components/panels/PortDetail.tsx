@@ -15,6 +15,7 @@ import { officerPortrait, crewPortrait } from '@/data/portraits'
 import { portImage, harborBackdrop } from '@/data/portImages'
 import { portServiceMul, escortRewardMul } from '@/utils/crewPerks'
 import { repairCost, taskGold, supplyCost, supplyAmounts } from '@/utils/crewPerks'
+import { effectiveDelta } from '@/utils/effects'
 import { FACTIONS, portFaction, factionAttitude } from '@/data/factions'
 import { donatableRelics, donateFame, DONATE_DOUBLE_REP, DONATE_FAME } from '@/utils/donation'
 import Badge from '@/components/ui/Badge'
@@ -231,6 +232,22 @@ export default function PortDetail() {
   // 按钮上写的数字，就是点下去实际扣的数字
   const hasCarpenter = crewRoster.some(m => m.id === 'carpenter')
   const hasMerchant = crewRoster.some(m => m.id === 'merchant')
+  /*
+   * 【两张卡的得失芯片显示**实际**增减】与 store 结算同一个 `effectiveDelta`：
+   * 士气 80 时「盛宴 士气 +30」其实只给 +20，士气满 100 时给 +0 ——
+   * 那个 0 不是笔误，是这一按对士气真的没用（盛宴仍给声望，所以不拦）。
+   * 休整没有别的收益，gain 为 0 就变灰并写明「士气已满」。
+   */
+  const restGain = {
+    morale: effectiveDelta(fleet.morale, GAME_BALANCE.REST_MORALE, { max: GAME_BALANCE.MORALE_MAX }),
+    food: effectiveDelta(fleet.food, -GAME_BALANCE.REST_FOOD, { min: 0 }),
+    water: effectiveDelta(fleet.water, -GAME_BALANCE.REST_WATER, { min: 0 }),
+  }
+  const feastGain = {
+    morale: effectiveDelta(fleet.morale, GAME_BALANCE.FEAST_MORALE, { max: GAME_BALANCE.MORALE_MAX }),
+    food: effectiveDelta(fleet.food, -GAME_BALANCE.FEAST_FOOD, { min: 0 }),
+    water: effectiveDelta(fleet.water, -GAME_BALANCE.FEAST_WATER, { min: 0 }),
+  }
   /*
    * 王室特权（声望 ≥60 的王室港修理/补给九折；≥30 的护送委托 +25%）。
    * 倍率只从 utils/crewPerks 出，这里只把"当前港 + 声望"传进去 ——
@@ -815,12 +832,19 @@ export default function PortDetail() {
                     <span className="flex items-center gap-1.5 font-serif t-body text-gold-300">
                       <Moon size={12} aria-hidden="true" /> 休整一日
                     </span>
-                    <ActionButton onClick={handleRest} variant="secondary">休整</ActionButton>
+                    <ActionButton
+                      onClick={handleRest}
+                      disabled={restGain.morale <= 0}
+                      disabledReason="士气已满"
+                      variant="secondary"
+                    >
+                      休整
+                    </ActionButton>
                   </div>
                   <div className="mt-1 flex flex-wrap gap-1.5">
-                    <EffectChip icon={Heart} label="士气" value={GAME_BALANCE.REST_MORALE} />
-                    <EffectChip icon={Utensils} label="食物" value={-GAME_BALANCE.REST_FOOD} />
-                    <EffectChip icon={Droplets} label="淡水" value={-GAME_BALANCE.REST_WATER} />
+                    <EffectChip icon={Heart} label="士气" value={restGain.morale} />
+                    <EffectChip icon={Utensils} label="食物" value={restGain.food} />
+                    <EffectChip icon={Droplets} label="淡水" value={restGain.water} />
                   </div>
                 </div>
                 <div className="rounded-sm border border-gold-700/30 bg-black/20 px-2.5 py-1.5">
@@ -838,10 +862,10 @@ export default function PortDetail() {
                     </ActionButton>
                   </div>
                   <div className="mt-1 flex flex-wrap gap-1.5">
-                    <EffectChip icon={Heart} label="士气" value={GAME_BALANCE.FEAST_MORALE} />
+                    <EffectChip icon={Heart} label="士气" value={feastGain.morale} />
                     <EffectChip icon={Star} label="声望" value={GAME_BALANCE.FEAST_FAME} />
-                    <EffectChip icon={Utensils} label="食物" value={-GAME_BALANCE.FEAST_FOOD} />
-                    <EffectChip icon={Droplets} label="淡水" value={-GAME_BALANCE.FEAST_WATER} />
+                    <EffectChip icon={Utensils} label="食物" value={feastGain.food} />
+                    <EffectChip icon={Droplets} label="淡水" value={feastGain.water} />
                   </div>
                 </div>
                 <p className="text-gold-400 text-xs font-serif">士气低于 45 时，舰队可能爆发哗变——疲惫的船员比风暴更危险。</p>
