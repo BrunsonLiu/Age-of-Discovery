@@ -24,6 +24,8 @@ import FullScreenPanel from '@/components/ui/FullScreenPanel'
 import { DOCK_TABS } from '@/components/ui/dockTabs'
 import DockEmpty from '@/components/ui/DockEmpty'
 import ActionButton from '@/components/ui/ActionButton'
+import { LegLine, NeedsLine } from '@/components/ui/TaskLines'
+import type { Task } from '@/types'
 
 const regionNames: Record<string, string> = {
   europe: '欧洲', africa: '非洲', asia: '亚洲', caribbean: '加勒比',
@@ -717,26 +719,12 @@ export default function PortDetail() {
               */}
               <div className="min-[768px]:grid min-[768px]:grid-cols-3 min-[768px]:gap-2">
               {portTasks.slice(0, 3).map(task => (
-                <div key={task.id} className="inlay--flat rounded p-1.5 mb-1 min-[768px]:mb-0">
-                  <div className="flex items-center justify-between">
-                    <span className="text-gold-200 t-body font-serif">{task.title}</span>
-                    <button
-                      type="button"
-                      onClick={() => acceptTask(task.id)}
-                      className="inline-flex min-h-[32px] shrink-0 items-center rounded px-2 text-gold-400 hover:bg-gold-700/20 hover:text-gold-300 t-body font-serif transition-colors"
-                    >
-                      接受
-                    </button>
-                  </div>
-                  <div className="flex items-center justify-between text-gold-500 t-body mt-0.5">
-                    <span>奖励: {taskGold(task.reward.gold, hasMerchant, escortRewardMul(task.type, factionRep.crown ?? 0))} 金{task.reward.fame ? ` +${task.reward.fame}声望` : ''}</span>
-                    {task.targetPortId && (
-                      <span className="flex items-center gap-0.5">
-                        <Map size={9} /> {ports.find(p => p.id === task.targetPortId)?.nameCn}
-                      </span>
-                    )}
-                  </div>
-                </div>
+                <PortTaskCard
+                  key={task.id}
+                  task={task}
+                  onAccept={() => acceptTask(task.id)}
+                  gold={taskGold(task.reward.gold, hasMerchant, escortRewardMul(task.type, factionRep.crown ?? 0))}
+                />
               ))}
               </div>
             </div>
@@ -1065,5 +1053,60 @@ export default function PortDetail() {
 
         </div>
       </FullScreenPanel>
+  )
+}
+
+/**
+ * 港口面板里的一张「可接任务」卡。
+ *
+ * 【为什么从内联 JSX 抽出来】这张卡原来只有三样：标题、接受、奖励 + 目的地。
+ * 而船坞里真正的接单动作全在这儿 —— 玩家在港口面板看到「送一船生丝去满剌加 ·
+ * 奖励 900 金」，要去航海志才能看到"这一趟 1691 海里、约 11 天"和"要自带 6 箱生丝、
+ * 此港约 89 金/件"。同一个决定被拆在两页，玩家得自己在脑子里拼。
+ *
+ * 现在四行，从上到下就是做决定的顺序：
+ *   ① 去哪、走多久（LegLine）      —— 值不值得跑这一趟
+ *   ② 要自带什么货、多少钱（NeedsLine）—— 身上够不够、要不要现买
+ *   ③ 奖励多少                    —— 抵不抵得上
+ *   ④ 接受按钮在标题右侧             —— 眼睛不用横跨整张卡
+ *
+ * 数字一律来自 `hooks/useTaskLeg` 与 `selectBuyPrice`（与航海志、出航计划面板同一份口径），
+ * 三处对账的判据在 test/e2e/logbook-screen.mjs。
+ */
+function PortTaskCard({ task, onAccept, gold }: {
+  task: Task
+  onAccept: () => void
+  gold: number
+}) {
+  const cargo = useGameStore(s => s.fleet.cargo)
+  const cargoOf = (goodId: number) => cargo.find(c => c.goodId === goodId)?.quantity ?? 0
+
+  return (
+    <div
+      data-testid={`port-task-${task.id}`}
+      className="inlay--flat rounded p-1.5 mb-1 min-[768px]:mb-0 flex flex-col"
+    >
+      <div className="flex items-start justify-between gap-2">
+        <span className="text-gold-200 t-body font-serif min-w-0 [text-wrap:balance]">{task.title}</span>
+        <button
+          type="button"
+          onClick={onAccept}
+          className="inline-flex min-h-[32px] shrink-0 items-center rounded px-2 text-gold-400 hover:bg-gold-700/20 hover:text-gold-300 t-body font-serif transition-colors"
+        >
+          接受
+        </button>
+      </div>
+      <div className="mt-1 space-y-0.5">
+        <LegLine taskId={task.id} targetPortId={task.targetPortId ?? task.portId} />
+        {task.requiredGoods?.map(req => (
+          <NeedsLine key={req.goodId} req={req} have={cargoOf(req.goodId)} atPort />
+        ))}
+      </div>
+      {/* 奖励推到底：三张卡高度不一时，赏金仍然对齐在一条线上 */}
+      <div className="mt-auto pt-1 text-gold-500 t-body font-serif">
+        <span className="tabular-nums">奖励 {gold} 金</span>
+        {task.reward.fame ? <span className="tabular-nums"> · +{task.reward.fame} 声望</span> : null}
+      </div>
+    </div>
   )
 }

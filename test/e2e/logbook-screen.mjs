@@ -445,6 +445,52 @@ console.log('=== 可接的委托卡：目的地 + 航程 + 天数 ===')
   check(card.text.includes(`${card.nm} 海里`) && card.text.includes(`${card.days} 天`),
     '屏幕上那串数就是 data 里那两个（一个数不许有两个来源）')
 
+  /*
+   * 第三处：港口面板「可接任务」。
+   *
+   * 【为什么要第三处】册子是"翻资料"的地方，港口面板才是**真正接单**的地方。
+   * 那张卡原来只有「送一船生丝去满剌加 · 接受 · 奖励 900 金 +14声望 · 马六甲」——
+   * 里程、天数、要自带的货全在另一页。同一个决定被拆成两半，玩家得自己在脑子里拼。
+   * 现在两个面板都走 `hooks/useTaskLeg` 与 `selectBuyPrice`（同一份口径、同一个价函数）。
+   *
+   * 判据同样落"并排比"，不看有没有字：港口卡上的 data 必须与册子卡**逐字相等**。
+   * 各算一遍的后果第 33 轮已踩过（卡写 13 天、面板写 28 天）。
+   */
+  await page.evaluate(() => window.__mapStore.getState().closeRecords())
+  await sleep(400)
+  await page.evaluate(() => window.__gameStore.setState({ activePanel: 'port' }))
+  const portShown = await page.waitForFunction(
+    () => !!document.querySelector('[data-testid="port-task-23"]'),
+    { timeout: 12000, polling: 100 },
+  ).then(() => true).catch(() => false)
+  check(portShown, '港口面板的任务卡出现了（否则下面两条没有对照）')
+  const portCard = await page.evaluate(() => {
+    const cardEl = document.querySelector('[data-testid="port-task-23"]')
+    const leg = cardEl?.querySelector('[data-testid="task-leg-23"]')
+    const need = cardEl?.querySelector('[data-testid="task-need-10"]')
+    return {
+      nm: leg?.dataset.nm ?? '',
+      days: leg?.dataset.days ?? '',
+      need: need?.dataset.need ?? '',
+      quote: need?.dataset.quote ?? '',
+      /*
+       * 货价必须与贸易面板同一个函数：册子那份已经这样判过，港口面板这份**另判一次** ——
+       * 两处各自 import selectBuyPrice，哪天有人在这里换成「均价」或者忘乘件数，
+       * 只有这条会红。
+       */
+      price: window.__prices.buy(window.__gameStore.getState(), 21, 10),
+      card: (cardEl?.textContent ?? '').replace(/\s+/g, ' ').trim(),
+    }
+  })
+  check(portCard.nm === card.nm && portCard.days === card.days,
+    `港口面板与册子同一个里程/天数（港口 ${portCard.nm} 海里/${portCard.days} 天 · 册子 ${card.nm}/${card.days}）`)
+  check(portCard.need === '8' && Number(portCard.quote) === portCard.price * 8,
+    `港口面板的货价 = 单价 ${portCard.price} × 8 = ${portCard.price * 8}（卡上 ${portCard.quote}，原文「${portCard.card}」）`)
+  await page.evaluate(() => window.__gameStore.setState({ activePanel: null }))
+  await sleep(300)
+  await page.evaluate(() => window.__mapStore.getState().openLogbook('task'))
+  await sleep(400)
+
   // 关册子 → 真的打开出航计划到同一个港 → 读面板上的两个数
   await page.evaluate(() => window.__mapStore.getState().closeRecords())
   await sleep(400)
