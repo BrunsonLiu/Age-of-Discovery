@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useShortViewport } from '@/hooks/useIsMobile'
 import { getStatusColor } from '@/utils/resourceColor'
-import { Anchor, Wrench, Package, Users, Coins, Shield, Heart, Ship, Map, Compass, ScrollText, Moon, PartyPopper, Utensils, Droplets, Star, ChevronDown } from 'lucide-react'
+import { Anchor, Wrench, Package, Users, Coins, Shield, Heart, Ship, Map, Compass, ScrollText, Moon, PartyPopper, Utensils, Droplets, Star, ChevronDown, CheckCircle2 } from 'lucide-react'
 import { useGameStore } from '@/store/useGameStore'
 import { useMapStore } from '@/store/useMapStore'
 import { ports } from '@/data/ports'
@@ -86,6 +86,20 @@ export default function PortDetail() {
    */
   const [openOfficers, setOpenOfficers] = useState(false)
   const [openCrew, setOpenCrew] = useState(false)
+  /*
+   * 【刚接下的那一单：卡消失之后总得留个回执】
+   * 21 个港里 **20 个只有一条可接委托**（`data/tasks.ts` 实测：只有 6 号港 3 条）。
+   * 于是「接受」按下去，最常见的形态不是"少一张卡"，而是**整个「可接任务」小节消失** ——
+   * 标题、卡、目的地、奖励一起没了，面板当场缩短 150px。玩家看到的是一次删除，
+   * 不是一次成功：接下的那单叫什么、要去哪、还差多少、到哪交付，一个字都没有。
+   * 而这时候他手里唯一的凭据在航海志（要另开一页）。
+   *
+   * 所以接单之后把那一张卡换成一枚**回执**：同样的目的地/里程/天数（同一个 LegLine），
+   * 加一句"到港再交付"。卡片变成回执，比卡片凭空消失更像"我按对了"。
+   * 只在本次打开面板期间有效（状态随组件卸载清空），换港时也清 —— 免得
+   * 玩家在另一个港看见上一个港的回执。
+   */
+  const [acceptedId, setAcceptedId] = useState<number | null>(null)
   /**
    * 手机横屏（高 < 520）：港头压成一条横带，让五个港口服务按钮回到首屏。
    *
@@ -156,6 +170,12 @@ export default function PortDetail() {
   }, [port])
 
   /*
+   * 换港就清掉「刚接下的回执」：否则在下一个港看见的是上一个港的委托，
+   * 而那一单的目的地/里程是按**新的起点**算的 —— 一个玩家已经用不上的数。
+   */
+  useEffect(() => { setAcceptedId(null) }, [port?.id])
+
+  /*
    * 既不在港、也没点选过任何港口 —— 这一页没有对象可讲。
    * 原来 `return null`，点「港口」毫无反应；现在明确说"船在海上"。
    */
@@ -188,6 +208,8 @@ export default function PortDetail() {
     if (t.minDay !== undefined && fleet.day < t.minDay) return false
     return true
   })
+  /** 刚在这个港接下的那一单（渲染成一枚回执，见 acceptedId 的注释） */
+  const acceptedTask = acceptedId != null ? tasks.find(t => t.id === acceptedId) : undefined
 
   /*
    * 两张招募表的"一句话摘要"（收起时显示）：几人可招、最便宜多少。
@@ -706,11 +728,35 @@ export default function PortDetail() {
             </div>
           )}
 
-          {isAtPort && portTasks.length > 0 && (
+          {isAtPort && (portTasks.length > 0 || acceptedTask) && (
             <div className="border-t border-gold-700/60 pt-3 min-[768px]:col-span-2">
               <h4 className="text-gold-400 font-serif t-body tracking-[0.16em] mb-2 flex items-center gap-1">
                 <ScrollText size={12} /> 可接任务
               </h4>
+              {/*
+                【接单之后：卡变回执，不是凭空消失】
+                21 个港里 20 个只有一条可接委托 —— 「接受」最常见的形态是**整个小节消失**。
+                玩家看到的是一次删除，不是一次成功。回执里给同样的目的地/里程/天数
+                （同一个 LegLine、同一个 useTaskLeg），加一句"到港再交付"：
+                接下的那单现在在哪、还差多远、要交给谁，一句话答完。
+              */}
+              {acceptedTask && (
+                <div
+                  data-testid="port-task-accepted"
+                  className="mb-2 rounded-sm border border-safe-700/45 bg-safe-900/25 px-2 py-1.5"
+                >
+                  <p className="t-caption font-serif text-safe-300 flex items-center gap-1 flex-wrap">
+                    <CheckCircle2 size={11} aria-hidden="true" />
+                    已接下「{acceptedTask.title}」· 到港再交付
+                  </p>
+                  <div className="mt-0.5">
+                    <LegLine
+                      taskId={acceptedTask.id}
+                      targetPortId={acceptedTask.targetPortId ?? acceptedTask.portId}
+                    />
+                  </div>
+                </div>
+              )}
               {/*
                 【任务排三列，别铺满一整行】这一块现在跨两栏 —— 一条「标题…接受」铺在
                 1072px 上，中间空 700px，正是"名称在左、按钮在右、中间什么都没有"那种排法。
@@ -722,7 +768,7 @@ export default function PortDetail() {
                 <PortTaskCard
                   key={task.id}
                   task={task}
-                  onAccept={() => acceptTask(task.id)}
+                  onAccept={() => { acceptTask(task.id); setAcceptedId(task.id) }}
                   gold={taskGold(task.reward.gold, hasMerchant, escortRewardMul(task.type, factionRep.crown ?? 0))}
                 />
               ))}

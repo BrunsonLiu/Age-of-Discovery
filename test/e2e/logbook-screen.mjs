@@ -486,6 +486,45 @@ console.log('=== 可接的委托卡：目的地 + 航程 + 天数 ===')
     `港口面板与册子同一个里程/天数（港口 ${portCard.nm} 海里/${portCard.days} 天 · 册子 ${card.nm}/${card.days}）`)
   check(portCard.need === '8' && Number(portCard.quote) === portCard.price * 8,
     `港口面板的货价 = 单价 ${portCard.price} × 8 = ${portCard.price * 8}（卡上 ${portCard.quote}，原文「${portCard.card}」）`)
+
+  /*
+   * 接单本身也要有回执。
+   *
+   * 21 个港里 **20 个只有一条可接委托**（只有 6 号港有 3 条）。于是「接受」最常见的形态
+   * 不是"少一张卡"，而是**整个「可接任务」小节消失**：标题、目的地、奖励一起没了，
+   * 面板当场缩 150px。玩家看到的是一次删除，不是一次成功 —— 接下来他手里只有
+   * 航海志那一页能证明自己接过单。
+   *
+   * 判据三条：① 真的进了 activeTasks；② 小节还在（换成一枚回执）而不是整块消失；
+   * ③ 回执里的里程/天数与刚才那张卡**逐字相等**（同一个 useTaskLeg，不是另算一遍）。
+   */
+  const accepted = await page.evaluate(() => {
+    const b = document.querySelector('[data-testid="port-task-23"] button')
+    if (!b) return false
+    b.click()
+    return true
+  })
+  await sleep(700)
+  const receipt = await page.evaluate(() => {
+    const el = document.querySelector('[data-testid="port-task-accepted"]')
+    const leg = el?.querySelector('[data-testid="task-leg-23"]')
+    return {
+      exists: !!el,
+      text: (el?.textContent ?? '').replace(/\s+/g, ' ').trim(),
+      nm: leg?.dataset.nm ?? '',
+      days: leg?.dataset.days ?? '',
+      heading: [...document.querySelectorAll('[data-testid="port-panel"] h4')]
+        .some(h => /可接任务/.test(h.textContent || '')),
+      active: window.__gameStore.getState().activeTasks.map(t => t.id),
+    }
+  })
+  check(accepted && receipt.active.includes(23),
+    `点「接受」真的接下了（activeTasks = ${receipt.active.join(',') || '空'}）`)
+  check(receipt.exists && receipt.heading,
+    `接单后「可接任务」变成回执，不是整节消失（原文「${receipt.text}」）`)
+  check(receipt.nm === card.nm && receipt.days === card.days,
+    `回执里还是同一组数（回执 ${receipt.nm} 海里/${receipt.days} 天 · 卡 ${card.nm}/${card.days}）`)
+
   await page.evaluate(() => window.__gameStore.setState({ activePanel: null }))
   await sleep(300)
   await page.evaluate(() => window.__mapStore.getState().openLogbook('task'))
