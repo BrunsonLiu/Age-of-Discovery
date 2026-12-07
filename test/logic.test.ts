@@ -7739,20 +7739,31 @@ console.log('\n== 委托覆盖：每个港口都要有单可接 ==')
   const tooBig = tasks.filter(t => (t.requiredGoods ?? []).some(r => r.quantity > 10))
   assert(tooBig.length === 0, `单条委托需货量 ≤10，初始货舱装得下${tooBig.length ? '：' + tooBig.map(t => t.title).join('、') : ''}`)
   /*
-   * 【送货合约不许是陷阱】赏金 + 到岸卖价，必须盖得住进货成本。
+   * 【送货合约不许是陷阱】—— 2026-12-07 更正口径（原来那条是**假判据**）
    *
-   * 这一条是 2026-11-26 补的，当天靠手工审计抓到三条，全是"让你在最贵的地方进货"
-   * 或"目的地根本不收这种货"：
-   *   #11 要塞的火炮：托尔图加的火炮是需求价（1.6，买 232/门），卡塔赫纳又不收火炮
-   *       → 成本 928、卖 172、赏金 400，**净亏 356**，跑 5 天倒贴钱；
-   *   #13（原）香料的对手：在里斯本（最贵的香料市场 1.45）买香料 → 净赚 40；
-   *   #22 增援加勒比：哈瓦那不收火枪 → 6 支卖回 282，比进货 360 还低，44 天 9 金/天。
-   * 判据用**真实的买价/卖价/航程函数**算，不写死期望值 —— 数据一变它跟着变。
+   * 旧判据算的是 `赏金 + 到岸卖价 − 进货`，可这批货在结算时是**被收走**的：
+   * `completeTask` 会扣掉 requiredGoods，所以到岸卖价一分钱都拿不到。
+   * 把"自己卖掉"和"交出去"加在一起，等于让同一批货卖两次，于是一条
+   * 「玩家接了立刻净亏 1128 金」的委托在旧判据下是**绿的**：
+   *   #18 王室的采办：阿姆斯特丹买香料 4 箱 = 1428，到岸值 1480，赏金 300
+   *   旧判据 300 + 1480 − 1428 = +352 ✓（绿）
+   *   玩家实感：接单 300 − 1428 = **−1128**；不接单反而 +52。
+   * 判据在玩家亏钱时还亮绿灯，它量的就不是玩家的账。所以口径按**两条真实的路**重写
+   * （航程两条完全一样，只比钱）：
+   *   A. 接单：−进货 +赏金       （货交给委托人，船空了）
+   *   B. 不接：−进货 +到岸卖价   （货自己卖给市场）
+   * ① `赏金 > 进货`     —— 接了这一单不可能比不接更穷；
+   * ② `赏金 >= 到岸卖价` —— 委托人至少出得起市场价。否则卡上那个"赏金"是"少赚"：
+   *    玩家照着卡做，比什么都不做还亏，而卡片一个字都不会提。
+   * 两条缺一不可：只有 `赏金 ≥ 到岸卖价` 时，①才被自动满足（到岸卖价 ≥ 进货的常规情形）；
+   * 而 #15「给养换班」这类**目的地根本不收这种货**的单（卖 70 < 进货 80）反过来，靠的是 ①。
+   * 判据用**真实的买价/卖价函数**算，不写死期望值 —— 价格表一变它跟着变。
    */
   const econBase = useGameStore.getState()
   useGameStore.setState({ ...econBase, marketStock: {}, weather: { ...econBase.weather, kind: 'clear' },
     fleet: { ...econBase.fleet, currentPortId: null, isSailing: false, cargo: [], fame: 0, trait: null } })
   const traps: string[] = []
+  let checked = 0
   for (const t of tasks) {
     if (!t.requiredGoods?.length || !t.targetPortId) continue
     const st = useGameStore.getState()
@@ -7767,19 +7778,15 @@ console.log('\n== 委托覆盖：每个港口都要有单可接 ==')
       back += (sell ?? 0) * need.quantity
     }
     if (!ok) continue   // 买不到由上面那条守着
-    const net = t.reward.gold + back - cost
-    /*
-     * 两条线，缺一不可：
-     *   ① 净额必须为正（不然就是让你倒贴钱跑腿）；
-     *   ② 赏金是"跑这一趟"的钱，**不该拿去补贴买贵了** —— 到岸卖价盖不住进货成本的一半，
-     *      就说明这单的方向是反的（在最贵的地方进货，或者目的地根本不收这种货）。
-     * 只写①会漏：把托尔图加的火炮改回需求价 1.6、卡塔赫纳仍收炮时，
-     * 净额还有 +64（5 天 12.8 金/天）—— ①过了，可这一单纯粹是"用 400 赏金补贴 336 的差价"。
-     */
-    if (net <= 0) traps.push(`#${t.id}「${t.title}」成本 ${cost} / 卖 ${back} / 赏金 ${t.reward.gold} → 净 ${net}`)
-    else if (net < t.reward.gold * 0.5) traps.push(`#${t.id}「${t.title}」净 ${net} 不到赏金 ${t.reward.gold} 的一半（货在倒贴）`)
+    checked++
+    const take = t.reward.gold - cost   // A：接单
+    const skip = back - cost            // B：不接，自己卖
+    if (take <= 0) traps.push(`#${t.id}「${t.title}」赏金 ${t.reward.gold} < 进货 ${cost} → 接单 ${take}`)
+    else if (t.reward.gold < back) traps.push(`#${t.id}「${t.title}」赏金 ${t.reward.gold} < 到岸卖价 ${back} → 接单 ${take}，不接 ${skip}`)
   }
-  assert(traps.length === 0, `送货合约不亏钱、也不靠赏金补差价${traps.length ? '：' + traps.join('；') : ''}`)
+  // 量尺自检：门槛必须落在「有东西可量」上，否则循环空转也全绿
+  assert(checked >= 18, `带需货的委托都算过账（实测 ${checked} 条）`)
+  assert(traps.length === 0, `送货合约：接单不亏、也不比就地卖货差${traps.length ? '：' + traps.join('；') : ''}`)
   useGameStore.setState(econBase)
 }
 

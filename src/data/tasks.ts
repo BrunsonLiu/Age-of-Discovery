@@ -51,7 +51,7 @@ export const tasks: Task[] = [
     description: '哈瓦那的蔗糖庄园主委托你把一批优质蔗糖运回塞维利亚。当地糖价便宜，交货还有赏金。',
     type: 'trade',
     status: 'available',
-    reward: { gold: 300, fame: 12 },
+    reward: { gold: 960, fame: 12 },
     portId: 1,
     targetPortId: 6,
     requiredGoods: [{ goodId: 5, quantity: 6 }],
@@ -85,7 +85,7 @@ export const tasks: Task[] = [
     description: '里斯本的王室采购官急需一批东方香料。果阿是香料之都，运回欧洲转手就是数倍利润。',
     type: 'trade',
     status: 'available',
-    reward: { gold: 600, fame: 22 },
+    reward: { gold: 2100, fame: 22 },
     portId: 11,
     targetPortId: 7,
     requiredGoods: [{ goodId: 9, quantity: 5 }],
@@ -97,7 +97,7 @@ export const tasks: Task[] = [
     description: '阿姆斯特丹的东印度公司想要中国的上等丝绸。澳门的丝价冠绝全球，一趟远航可抵数年积蓄。',
     type: 'trade',
     status: 'available',
-    reward: { gold: 800, fame: 28 },
+    reward: { gold: 1000, fame: 28 },
     portId: 18,
     targetPortId: 15,
     requiredGoods: [{ goodId: 10, quantity: 5 }],
@@ -150,6 +150,20 @@ export const tasks: Task[] = [
    *   ② 赏金按航程梯度给，不低于同级已有委托；不做"远港给短途钱"的亏本单；
    *   ③ minDay 让远程委托随天数的推进浮现，开局不会铺满整张列表。
    * 数量一律 ≤10，不超过初始货舱容量，保证第一次到港就能接下。
+   *
+   * 【2026-12-07 补第 ④ 条：赏金要对得上玩家的两条路】
+   * 同一批货送去交差，玩家**只有一条路能拿到钱**：货被收走，只结算赏金。
+   * 所以只有两条可比的账（航程一样的，只比钱）：
+   *   A. 接单：−进货 +赏金
+   *   B. 不接：−进货 +到岸卖价
+   * 于是 ④ 赏金 > 进货成本，且 赏金 ≥ 到岸卖价（判据在 test/logic.test.ts，写死守着）。
+   * 当日实测 18 条贸易委托里 12 条不满足：接了比不接还穷，最惨的 #18 净亏 1128。
+   * 那次修法是**把赏金抬到"这批货自己运到目的港能卖的钱"**，不是凭空加钱：
+   * 同一批货、同一条航线，玩家自己卖掉本来就拿得到这个数，赏金只是换了个买主
+   * （#21 香料×8 在阿姆斯特丹值 3272，所以赏金 1600 → 3400）。
+   * 换句话说：这轮改动对全局金币供给是中性的，改掉的是"照着卡片做反而少赚"。
+   * 只有 #18 换了货（香料 → 火枪），因为那条航线的香料溢价只有 4%，
+   * 赏金抬到 1480 也还是"把本钱还给你"，跑一趟只赚 92 —— 那是假的热闹。
    */
   {
     id: 11,
@@ -157,7 +171,7 @@ export const tasks: Task[] = [
     description: '托尔图加的私掠船长手里有一批缴获的火炮，想脱手给卡塔赫纳的守军——不问来路的生意，两边都乐意。',
     type: 'trade',
     status: 'available',
-    reward: { gold: 400, fame: 16 },
+    reward: { gold: 620, fame: 16 },
     portId: 4,
     targetPortId: 13,
     requiredGoods: [{ goodId: 4, quantity: 4 }],
@@ -169,7 +183,7 @@ export const tasks: Task[] = [
     description: '圣胡安的糖厂想把新榨的蔗糖运回塞维利亚。西班牙本土对加勒比蔗糖的需求永远填不满。',
     type: 'trade',
     status: 'available',
-    reward: { gold: 320, fame: 12 },
+    reward: { gold: 1250, fame: 12 },
     portId: 5,
     targetPortId: 6,
     requiredGoods: [{ goodId: 5, quantity: 8 }],
@@ -189,7 +203,7 @@ export const tasks: Task[] = [
     description: '里斯本的军械商要把四门青铜炮送去埃尔米纳的商站——黄金海岸的堡垒，靠它们才守得住葡萄牙人的金矿贸易。',
     type: 'trade',
     status: 'available',
-    reward: { gold: 260, fame: 10 },
+    reward: { gold: 620, fame: 10 },
     portId: 7,
     targetPortId: 9,
     requiredGoods: [{ goodId: 4, quantity: 4 }],
@@ -225,7 +239,7 @@ export const tasks: Task[] = [
     description: '马六甲的商馆想把一批香料送到澳门。海峡是咽喉，谁控制了这里，谁就控制了东西方的货流。',
     type: 'trade',
     status: 'available',
-    reward: { gold: 340, fame: 14 },
+    reward: { gold: 1280, fame: 14 },
     portId: 12,
     targetPortId: 18,
     requiredGoods: [{ goodId: 9, quantity: 5 }],
@@ -237,7 +251,7 @@ export const tasks: Task[] = [
     description: '韦拉克鲁斯港的庄园主说，伦敦的绅士们已经离不开新大陆的烟草了。一船烟叶，换一船金币。',
     type: 'trade',
     status: 'available',
-    reward: { gold: 620, fame: 22 },
+    reward: { gold: 740, fame: 22 },
     portId: 14,
     targetPortId: 8,
     requiredGoods: [{ goodId: 3, quantity: 8 }],
@@ -246,13 +260,21 @@ export const tasks: Task[] = [
   {
     id: 18,
     title: '王室的采办',
-    description: '阿姆斯特丹的东印度公司董事接到西班牙王室的订单，要一批香料送去加的斯——生意归生意。',
+    /*
+     * 【这一单原来是「香料 ×4」：阿姆斯特丹是全图第二贵的香料市场（买 357/箱），
+     * 加的斯只高一点点（卖 370/箱）。赏金 300 → 玩家接单净亏 1128，不接反而 +52。
+     * 根因和 #13 是同一类：**让人在最贵的地方进货，而目的地给的溢价薄得可以忽略**。
+     * 换成阿姆斯特丹真正的外销货：**火枪**（它卖 50，加的斯收 60）。16 世纪荷兰的
+     * 军械行商把枪卖给正在跟自己打仗的西班牙 —— 这是史实，也是这一单的笑点。
+     * 赏金 420 对得上「这批货自己拉到加的斯能卖 360」，多出来的 60 才是跑腿的钱。
+     */
+    description: '阿姆斯特丹的军械行商接了西班牙王室的订单：一批火枪送去加的斯。尼德兰正跟西班牙打仗，枪却是从他们手里买的——生意归生意。',
     type: 'trade',
     status: 'available',
-    reward: { gold: 300, fame: 12 },
+    reward: { gold: 420, fame: 12 },
     portId: 15,
     targetPortId: 20,
-    requiredGoods: [{ goodId: 9, quantity: 4 }],
+    requiredGoods: [{ goodId: 7, quantity: 6 }],
     minDay: 20,
   },
   {
@@ -285,7 +307,7 @@ export const tasks: Task[] = [
     description: '巴达维亚的总督要把这一季的香料送回阿姆斯特丹。跨过整个印度洋和大西洋，这是东印度公司最要紧的一趟。',
     type: 'trade',
     status: 'available',
-    reward: { gold: 1600, fame: 45 },
+    reward: { gold: 3400, fame: 45 },
     portId: 19,
     targetPortId: 15,
     requiredGoods: [{ goodId: 9, quantity: 8 }],
@@ -297,7 +319,7 @@ export const tasks: Task[] = [
     description: '加的斯的军械官要往哈瓦那送一批火枪。珍宝舰队每年都走这条路，护航的活儿总得有人干。',
     type: 'trade',
     status: 'available',
-    reward: { gold: 480, fame: 16 },
+    reward: { gold: 950, fame: 16 },
     portId: 20,
     targetPortId: 1,
     requiredGoods: [{ goodId: 7, quantity: 6 }],
@@ -315,7 +337,7 @@ export const tasks: Task[] = [
     description: '市舶司的批文明年才下来，先把货送到满剌加的官厂。到了那边，自然有人接。',
     type: 'trade',
     status: 'available',
-    reward: { gold: 420, fame: 14 },
+    reward: { gold: 900, fame: 14 },
     portId: 21,
     targetPortId: 12,
     requiredGoods: [{ goodId: 10, quantity: 8 }],
