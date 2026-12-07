@@ -10553,6 +10553,38 @@ console.log('\n== 天数口径守卫 ==')
   assert(/sm:grid-cols-4 gap-x-3/.test(sy), '四项数据是四列网格（差值列才等距）')
 
   /*
+   * ---- 差值的「起点」必须自己也在屏幕上 (2026-12-08) ----
+   *
+   * 三张卡写着 +4 / −20 / −20 / −8，而「8 节 / 60 / 40 / 20」——
+   * 每个差值的起点——原来全屏一处都没有。差值是个关系，关系的一端不在屏幕上，
+   * 那个数就落不了地（玩家看到 −20 只能猜"从多少减到 40"）。
+   * e2e（shipyard-compare「一·五」）量的是"屏上印出来的四项 === 旗舰真值"，
+   * 这里守的是源码这一侧：基准行存在、且取自 `flag` 而不是写死的数。
+   */
+  assert(/data-testid="shipyard-flagship"/.test(sy), '造船厂先摆「你现在开的」基准行（差值有起点）')
+  assert(/data-speed=\{flag\.speed\}[\s\S]{0,120}data-crew=\{flag\.maxCrew\}/.test(sy),
+    '基准行的四项取自旗舰（不是写死的数字）')
+  /*
+   * 宽度档：港口 / 贸易 / 舰队都是 lg(1152)，造船曾经是 md(768) ——
+   * 同一排页签切过去内容窄三分之一，1440 实测整屏只占 31% 面积。
+   */
+  assert(/width="lg"/.test(sy), '造船厂与港口/贸易/舰队同用 lg 宽档')
+  {
+    /*
+     * 每张船卡的一句话（`SHIP_BLURB`）：四条数 + 一个价，玩家读不出"我为什么要它"。
+     * 这条同时守两头 —— 三个船型都要有（缺一条那张卡就退回纯数字），
+     * 而且**必须真的被印出来**（配置里没人读的常量比没有更危险）。
+     */
+    const blurbStart = sy.indexOf('const SHIP_BLURB')
+    assert(blurbStart > 0, '有 SHIP_BLURB（每张船卡的一句话）')
+    const blurbBlock = sy.slice(blurbStart, sy.indexOf('}', blurbStart))
+    for (const k of ['sloop', 'frigate', 'galleon']) {
+      assert(blurbBlock.includes(`${k}:`), `船卡的「性格」覆盖 ${k}`)
+    }
+    assert(/SHIP_BLURB\[key\]/.test(sy), '船卡把那一句印出来（不是定义了没人读）')
+  }
+
+  /*
    * ---- 钱只有一种写法：`N 金` ----
    *
    * 2026-11-18 在同一块港口面板里同时出现四种：

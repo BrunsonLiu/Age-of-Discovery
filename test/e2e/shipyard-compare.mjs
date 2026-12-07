@@ -73,6 +73,96 @@ check(geo.panelW >= 400, `面板宽 ≥400px（实际 ${geo.panelW}）`)
 check(geo.offers === 3, `三个可买船型都在（${geo.keys.join('/')}）`)
 check(geo.hasSpeed, '顶部有舰队均速')
 
+/*
+ * ── 一·五、差值的「基准」必须自己也在屏幕上 ──
+ *
+ * 【为什么这条判据值得单独写】
+ * 三张卡上写的是 +4 / −20 / −20 / −8，而每个差值的起点（旗舰的 8 节 / 60 / 40 / 20）
+ * 原来**全屏一处都没有**：玩家看到 −20 只能猜"从多少减到 40"。
+ * 「差值」是个关系，关系的一端不在屏幕上，那个数就落不了地。
+ *
+ * 判据不能只查"有几个字"——那样把基准写错也照样绿。这里做三件事：
+ *   ① 基准行存在，且 data-* 四项等于 store 里旗舰的真值；
+ *   ② 屏幕上**印出来**的四项与 data-* 一致（防止只挂属性不画字）；
+ *   ③ 拿基准行的数当起点，重算每张卡的 delta（第二段那套对账用的就是这个起点）。
+ */
+const base = await page.evaluate(() => {
+  const el = document.querySelector('[data-testid="shipyard-flagship"]')
+  if (!el) return null
+  const fleet = window.__gameStore.getState().fleet
+  const flag = fleet.ships.find(s => s.id === fleet.flagshipId) || fleet.ships[0]
+  const t = (el.textContent || '').replace(/\s+/g, '')
+  return {
+    attr: {
+      speed: Number(el.getAttribute('data-speed')),
+      dur: Number(el.getAttribute('data-dur')),
+      cap: Number(el.getAttribute('data-cap')),
+      crew: Number(el.getAttribute('data-crew')),
+    },
+    real: { speed: flag.speed, dur: flag.maxDurability, cap: flag.capacity, crew: flag.maxCrew, crewNow: flag.crew },
+    shown: t,
+    // 基准行的右端把四项都印出来：速度 8 节 / 耐久 60 / 舱位 40 / 船员 15/20
+    printed: {
+      speed: (t.match(/速度([\d.]+)节/) || [])[1],
+      dur: (t.match(/耐久(\d+)/) || [])[1],
+      cap: (t.match(/舱位(\d+)/) || [])[1],
+      // 船员印的是「现有 15 / 上限 20」：上限才是与船卡差值同一量纲的那个数，
+      // 现有那个数也不能省（否则玩家不知道还得招几个人才满编）
+      crew: (t.match(/船员(\d+)\/(\d+)/) || [])[1],
+      crewMax: (t.match(/船员(\d+)\/(\d+)/) || [])[2],
+    },
+  }
+})
+check(base != null, '有一条「你现在开的」基准行（差值的起点就在屏幕上）')
+if (base) {
+  check(
+    base.attr.speed === base.real.speed && base.attr.dur === base.real.dur
+    && base.attr.cap === base.real.cap && base.attr.crew === base.real.crew,
+    `基准行四项 = 旗舰真值（${base.attr.speed}节/${base.attr.dur}/${base.attr.cap}/${base.attr.crew}）`,
+  )
+  check(
+    Number(base.printed.speed) === base.real.speed && Number(base.printed.dur) === base.real.dur
+    && Number(base.printed.cap) === base.real.cap && Number(base.printed.crewMax) === base.real.crew
+    && Number(base.printed.crew) === base.real.crewNow,
+    `基准行印出来的四项与真值一致（屏上：速度${base.printed.speed} 耐久${base.printed.dur} 舱位${base.printed.cap} 船员${base.printed.crew}/${base.printed.crewMax}）`,
+  )
+}
+
+/*
+ * ── 一·六、≥1280 三张卡必须真的并排 ──
+ *
+ * 【为什么量 y 而不是量 grid-template-columns】类名写着三列，浏览器可以因为
+ * 子项 min-content 太宽而把第三张挤到下一行（实测过）。只有几何位置能证明
+ * "并排"这件事成立：三张卡左边缘递增、**顶边相同**。
+ * 并排不是为了好看：换哪条船是三选一，并排之后「速度」这一项横着扫一眼
+ * 就是 12 / 7 / 5；摞起来时玩家每读一项都要往下跳 100px 重新定位。
+ */
+const row = await page.evaluate(() => {
+  const cards = [...document.querySelectorAll('[data-testid^="shipyard-offer-"]')]
+    .map(c => { const r = c.getBoundingClientRect(); return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width) } })
+  return { cards, vw: innerWidth }
+})
+check(row.cards.length === 3 && new Set(row.cards.map(c => c.y)).size === 1,
+  `1440 下三张卡顶边相同（实际 y = ${row.cards.map(c => c.y).join(' / ')}）`)
+check(new Set(row.cards.map(c => c.w)).size === 1,
+  `1440 下三张卡等宽（${row.cards.map(c => c.w).join(' / ')}）`)
+check(row.cards.every((c, i) => i === 0 || c.x > row.cards[i - 1].x),
+  '1440 下三张卡从左到右排（不是折行堆叠）')
+
+/*
+ * ── 一·七、每张卡都要有一句"它是条什么船" ──
+ * 四个数 + 一个价，玩家读不出"我为什么要它"。那句话必须三条各不相同——
+ * 三条一样就是模板味（等于没写）。
+ */
+const blurbs = await page.evaluate(() => [...document.querySelectorAll('[data-testid^="shipyard-offer-"]')]
+  .map(c => {
+    const p = [...c.querySelectorAll('p')].find(x => !/还差|才有售/.test(x.textContent || ''))
+    return (p?.textContent || '').trim()
+  }))
+check(blurbs.every(b => (b.match(/[\u4e00-\u9fa5]/g) || []).length >= 8),
+  `三张卡各有一句船的性格（${blurbs.map(b => b.slice(0, 8)).join(' | ')}）`)
+check(new Set(blurbs).size === 3, '三句各不相同（不是同一句模板）')
+
 /* ── 二、差值 = 模板值 − 旗舰值 ── */
 console.log('=== 差值对账 ===')
 const rows = await page.evaluate(() => {

@@ -13,6 +13,28 @@ import { useFxStore as useFx } from '@/store/useFxStore'
 
 const buyableKeys = ['sloop', 'frigate', 'galleon'] as const
 
+/**
+ * 每条船的一句「性格」。
+ *
+ * 【为什么卡片上要有一句话】
+ * 这一屏玩家只做一个决定：换哪条。而卡片原来只有四个数和一个价 ——
+ * 「速度 12 节 +4 / 耐久 40 −20 / 舱位 20 −20 / 船员 12 −8」，玩家读到的是
+ * **一串加减**，读不出"我为什么要它"。差值的意义要靠玩家自己翻译成用途，
+ * 而本作一贯的规矩是别让玩家做这层翻译（同 掮客条要给利润÷天数）。
+ *
+ * 【这句话必须能从上面那四个数读出来】
+ * 不写"远洋神器""打海盗首选"这种没有机制支撑的承诺（`titles.ts` 的教训）：
+ * · 快 → 天数少（航程 = 里程 ÷ 航速，抢行再 ×1.7，快的船省得更多）；
+ * · 耐久薄 → 磨损容错低；
+ * · 舱位 / 船员 → 装多少、招多少。
+ * 三句都只是把这四个数的**后果**说出来，没有一句是四个数里没有的。
+ */
+const SHIP_BLURB: Record<string, string> = {
+  sloop: '航速最快，同样一段路省下的天数最多；耐久最薄',
+  frigate: '四样都居中，没有短板',
+  galleon: '舱位最大、最抗损耗；航速最慢',
+}
+
 const shipTypeNames: Record<string, string> = {
   caravel: '卡拉维尔', galleon: '盖伦大帆船', sloop: '单桅快船', frigate: '护卫舰',
 }
@@ -139,6 +161,16 @@ export default function ShipyardPanel() {
       tabs={DOCK_TABS}
       activeTab="shipyard"
       onTab={setActivePanel}
+      /*
+       * 【宽度从 md(768) 提到 lg(1152)】这是六块整屏面板里唯一还落在 768 的一块
+       * （港口 / 贸易 / 舰队都是 1152），于是同一排页签切过去，内容宽度会缩
+       * 三分之一 —— 读起来像"这块没那么重要"。
+       *
+       * 1440 实测（改前）：正文栏 688px 居中，左右各空 376，正文高 520 / 视口 860，
+       * 下方再空 340。整屏**内容只占 38% 的面积**，是六块面板里最空的。
+       * 提宽之后三张船卡能并排（见下面 offers 那段），宽度才有东西填。
+       */
+      width="lg"
       footer="差值一栏是拿新船和你的旗舰比；旗舰不能卖"
       onClose={() => setActivePanel(null)}
       >
@@ -208,7 +240,46 @@ export default function ShipyardPanel() {
               <Anchor size={12} /> 购入新船
               <span className="ml-auto text-gold-500 t-caption">差值对比旗舰</span>
             </h4>
-            <div className="space-y-2">
+            {/*
+              【先把基准摆出来，再摆三个选项】
+              三张卡上写着「速度 12 节 +4 / 耐久 40 −20 / 舱位 20 −20 / 船员 12 −8」，
+              而「8 节 / 60 / 40 / 20」这一排——也就是每个差值的起点——
+              **屏幕上从来没有出现过**。玩家看到 −20 只能猜"从多少减到 40"，
+              而换不换船这件事，恰恰要拿"我现在这艘"去比。
+              旗舰原本只在「出售旧船」里有一行名字（圣玛利亚号（卡拉维尔）），
+              连四项数值都没有。
+              这一条横在选项上方：读法是「先看我现在什么水平，再看三张卡差多少」。
+            */}
+            <div
+              className="inlay rounded px-3 py-2 mb-2 flex flex-wrap items-center gap-x-3 gap-y-1.5"
+              data-testid="shipyard-flagship"
+              data-speed={flag.speed}
+              data-dur={flag.maxDurability}
+              data-cap={flag.capacity}
+              data-crew={flag.maxCrew}
+            >
+              <img
+                src={shipSprite(flag.type)}
+                alt=""
+                aria-hidden="true"
+                className="h-8 w-auto object-contain drop-shadow-md"
+                onError={(e) => { e.currentTarget.style.visibility = 'hidden' }}
+              />
+              <span className="flex items-baseline gap-2 min-w-0">
+                <span className="text-gold-200 font-serif t-body truncate">{flag.name}</span>
+                <span className="text-gold-500 t-caption font-serif whitespace-nowrap">
+                  {shipTypeNames[flag.type] ?? flag.type}
+                </span>
+              </span>
+              <span className="text-gold-400 t-caption font-serif">你现在开的</span>
+              <span className="ml-auto flex flex-wrap items-baseline gap-x-3 gap-y-1 t-caption font-serif text-gold-400 tabular-nums">
+                <span>速度 <span className="text-gold-200">{fmt(flag.speed)}</span> 节</span>
+                <span>耐久 <span className="text-gold-200">{flag.maxDurability}</span></span>
+                <span>舱位 <span className="text-gold-200">{flag.capacity}</span></span>
+                <span>船员 <span className="text-gold-200">{flag.crew}/{flag.maxCrew}</span></span>
+              </span>
+            </div>
+            <div className="space-y-2 xl:grid xl:grid-cols-3 xl:gap-3 xl:space-y-0">
               {buyableKeys.map(key => {
                 const template = shipTemplates[key]
                 const canBuyRegion = template.regions.includes(port.region)
@@ -221,22 +292,35 @@ export default function ShipyardPanel() {
                    * 数据贴着左边 —— 768 正文里右半边整整 500px 是空的，
                    * 三张卡读起来像三个测了一半的表格。
                    * 横向排之后每一行都填满，四列数值共用列线，可以竖着比船型。
+                   *
+                   * 【2026-12-08：≥1280 再改一档 —— 三张卡并排】
+                   * 横向三段解决了"卡里空"，没解决"卡与卡之间要跨 100px 竖着比"：
+                   * 「换哪条」是**三选一**，而三条船摞起来时，玩家要比「速度」得
+                   * 在第一张卡读一次、往下跳 100px 再读一次 —— 差值的列线虽然对齐，
+                   * 眼睛每次都要重新定位。并排之后同一项属性落在同一行，
+                   * 横着扫一眼就是 12 / 7 / 5。
+                   *
+                   * 只在 xl(1280) 起并排，不提前到 lg(1024)：
+                   * 1024 下正文 944，三列各 306px —— 单测/e2e 的底线是
+                   * 「1024 下卡片 ≥320px（两列属性排得开）」，306 会挤成两行字。
+                   * 宁可 1024 保留现在的单列大卡，也不把字挤坏。
                    */
                   <div
                     key={key}
                     className="inlay rounded px-3 py-2.5 grid gap-x-4 gap-y-2
-                      sm:grid-cols-[5rem_minmax(0,1fr)_auto] sm:items-center"
+                      sm:grid-cols-[5rem_minmax(0,1fr)_auto] sm:items-center
+                      xl:grid-cols-1 xl:grid-rows-[auto_1fr_auto] xl:items-stretch xl:gap-y-2.5 xl:px-4 xl:py-3.5"
                     data-testid={`shipyard-offer-${key}`}
                   >
                     <img
                       src={shipSprite(key)}
                       alt=""
                       aria-hidden="true"
-                      className="h-12 w-auto object-contain drop-shadow-md justify-self-center"
+                      className="h-12 w-auto object-contain drop-shadow-md justify-self-center xl:h-20 xl:mt-1"
                       onError={(e) => { e.currentTarget.style.visibility = 'hidden' }}
                     />
                     <div className="min-w-0">
-                      <div className="flex items-baseline gap-2 flex-wrap">
+                      <div className="flex items-baseline gap-2 flex-wrap xl:justify-center">
                         <span className="text-gold-100 text-[15px] font-serif">{template.name}</span>
                         {/*
                           类型名不再重复显示：`shipTemplates[key].name` 本身就是
@@ -248,12 +332,16 @@ export default function ShipyardPanel() {
                           <span className="text-gold-500 t-caption font-serif">{shipTypeNames[key]}</span>
                         )}
                       </div>
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-3 gap-y-1 mt-1.5">
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-3 gap-y-1 mt-1.5 xl:grid-cols-2 xl:gap-x-4">
                         <Stat icon={Gauge} label="速度" value={template.speed} delta={template.speed - flag.speed} unit="节" />
                         <Stat icon={ShipIcon} label="耐久" value={template.maxDurability} delta={template.maxDurability - flag.maxDurability} unit="" />
                         <Stat icon={Package} label="舱位" value={template.capacity} delta={template.capacity - flag.capacity} unit="" />
                         <Stat icon={Users} label="船员" value={template.maxCrew} delta={template.maxCrew - flag.maxCrew} unit="" />
                       </div>
+                      {/* 一句话把这四个数翻成"它是条什么船"（见文件顶部 SHIP_BLURB 的注释） */}
+                      <p className="mt-1.5 t-caption font-serif leading-snug text-gold-500">
+                        {SHIP_BLURB[key]}
+                      </p>
                       {!canBuyRegion && (
                         <p className="flex items-start gap-1 text-gold-400 t-caption mt-1.5 font-serif leading-snug">
                           <Anchor size={10} aria-hidden="true" className="mt-0.5 shrink-0" />
@@ -266,7 +354,7 @@ export default function ShipyardPanel() {
                         </p>
                       )}
                     </div>
-                    <div className="justify-self-end sm:justify-self-auto">
+                    <div className="justify-self-end sm:justify-self-auto xl:justify-self-stretch">
                       <ActionButton
                         onClick={() => {
                           const before = useGameStore.getState().fleet.ships.length
@@ -280,7 +368,7 @@ export default function ShipyardPanel() {
                         }}
                         disabled={disabled}
                         variant="secondary"
-                        className="w-24 justify-center"
+                        className="w-24 justify-center xl:w-full"
                       >
                         {template.price} 金
                       </ActionButton>
