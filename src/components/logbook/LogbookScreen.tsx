@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'react'
 import { BookOpen, Compass, Trophy, Newspaper, Calendar, ChevronDown } from 'lucide-react'
-import { useGameStore } from '@/store/useGameStore'
+import { useGameStore, selectBuyPrice } from '@/store/useGameStore'
 import { atlasBadge } from '@/utils/atlasProgress'
 import { useModalFocus } from '@/hooks/useModalFocus'
 import { useMapStore, type LogTab } from '@/store/useMapStore'
 import { useShortViewport, useIsTouchPrimary } from '@/hooks/useIsMobile'
-import { ports } from '@/data/ports'
+import { ports, portGoods } from '@/data/ports'
 import { achievements, ACHIEVEMENT_GROUPS } from '@/data/achievements'
 import { UI_ASSETS } from '@/data/uiAssets'
 import { tasks } from '@/data/tasks'
@@ -470,6 +470,14 @@ function TaskPage() {
                   <h3 className="min-w-0 font-serif text-[15px] md:text-base text-gold-200 leading-snug [text-wrap:balance]">{t.title}</h3>
                 </div>
                 <p className="t-body font-serif text-gold-500 mt-1 leading-relaxed">{t.description}</p>
+                {/* 要自带的货写在赏金上面：先看到"要花什么"，再看到"能拿多少" */}
+                {t.requiredGoods?.length ? (
+                  <div className="mt-1 space-y-0.5">
+                    {t.requiredGoods.map(req => (
+                      <NeedsLine key={req.goodId} req={req} have={cargoOf(req.goodId)} atPort />
+                    ))}
+                  </div>
+                ) : null}
                 <Reward gold={gold(t.reward.gold, t.type)} fame={t.reward.fame} />
               </div>
               <button
@@ -503,15 +511,14 @@ function TaskPage() {
                       玩家还得自己去贸易面板数一遍 */}
                   {t.requiredGoods?.length ? (
                     <div className="mt-1 space-y-0.5">
-                      {t.requiredGoods.map(req => {
-                        const have = cargoOf(req.goodId)
-                        const ok = have >= req.quantity
-                        return (
-                          <p key={req.goodId} className={`t-caption font-serif flex items-center gap-1 ${ok ? 'text-safe-400' : 'text-gold-600'}`}>
-                            <Package size={11} /> {goods.find(g => g.id === req.goodId)?.nameCn ?? ''} {req.quantity} 件（现有 {have}）
-                          </p>
-                        )
-                      })}
+                      {t.requiredGoods.map(req => (
+                        <NeedsLine
+                          key={req.goodId}
+                          req={req}
+                          have={cargoOf(req.goodId)}
+                          atPort={fleet.currentPortId === t.portId}
+                        />
+                      ))}
                     </div>
                   ) : null}
                   <Reward gold={gold(t.reward.gold, t.type)} fame={t.reward.fame} />
@@ -1490,6 +1497,66 @@ function Reward({ gold, fame }: { gold: number; fame?: number }) {
     </div>
   )
 }
+
+/**
+ * 「这单要自带什么货」—— 可接的卡与「手上这单」共用同一行。
+ *
+ * 【为什么可接的卡也得写】原来只有「手上这单」写需货。于是玩家站在巴达维亚看见
+ * 「东印度的账本 · 价值 3400 金 · 接下」，**接下之后才知道要自备 8 箱香料**。
+ * 而这一单的全部决策恰恰是"值不值得买这批货去跑"—— 少了货量与货价，
+ * 3400 就是一个悬空的数（2026-12-07 赏金按"这批货自己卖能拿多少"重定之后更是如此）。
+ *
+ * 【价码只在"人就在接单港"时报】「眼下能接」本来就只列本港的委托
+ * （筛选条件是 `t.portId === fleet.currentPortId`），所以那里的价就是玩家**此刻**
+ * 要付的价 —— 与贸易面板同一个 `selectBuyPrice`，同一个库存键，一分不差。
+ * 在别处（「手上这单」跑到半路）就不报价：报的是接单港的价，人却不在那儿，
+ * 那是拿一个玩家用不上的数占地方。
+ *
+ * 【库存 0 不报价】买不到的东西没有价。写「此港暂缺」，
+ * 而不是给一个玩家按它算完账、走过去却买不成的数。
+ */
+function NeedsLine({ req, have, atPort }: {
+  req: { goodId: number; quantity: number }
+  have: number
+  atPort: boolean
+}) {
+  // 订阅库存：库存变了报价要跟着变（贸易面板买入会把库存压低）
+  const marketStock = useGameStore(s => s.marketStock)
+  const portId = useGameStore(s => s.fleet.currentPortId)
+  const name = goods.find(g => g.id === req.goodId)?.nameCn ?? ''
+  const ok = have >= req.quantity
+  const short = Math.max(0, req.quantity - have)
+  const pg = atPort && portId != null
+    ? portGoods.find(p => p.portId === portId && p.goodId === req.goodId)
+    : undefined
+  const stock = pg ? (marketStock[`${pg.portId}:${pg.goodId}`] ?? pg.stock) : 0
+  const price = pg && stock > 0 && portId != null
+    ? selectBuyPrice(useGameStore.getState(), portId, req.goodId)
+    : null
+  const quote = price != null && !ok ? price * short : null
+  return (
+    <p
+      data-testid={`task-need-${req.goodId}`}
+      data-need={req.quantity}
+      data-have={have}
+      data-quote={quote ?? ''}
+      className={`t-caption font-serif flex items-center gap-1 flex-wrap ${
+        ok ? 'text-safe-400' : 'text-gold-600'
+      }`}
+    >
+      <Package size={11} aria-hidden="true" />
+      {name} {req.quantity} 件（现有 {have}）
+      {!ok && atPort && (
+        quote != null
+          ? <span className="text-gold-500">
+              · {short === req.quantity ? '此港约' : `补 ${short} 件约`} <span className="tabular-nums">{quote}</span> 金
+            </span>
+          : <span className="text-danger-300">· 此港暂缺</span>
+      )}
+    </p>
+  )
+}
+
 
 function Empty({ children }: { children: React.ReactNode }) {
   return <p className="text-xs font-serif text-gold-600 py-4 leading-relaxed">{children}</p>

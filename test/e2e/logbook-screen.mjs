@@ -83,6 +83,9 @@ const state = (page) => page.evaluate(() => ({
 console.log('=== 桌面：四个记录类入口 ===')
 const page = await browser.newPage()
 await page.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1 })
+/* 页面级异常：原来结尾那条「无页面错误」写的是 `() => true`，恒绿 —— 换成真的收集 */
+const pageErrors = []
+page.on('pageerror', (e) => pageErrors.push(e.message))
 await boot(page)
 
 /*
@@ -326,6 +329,83 @@ await sleep(300)
 }
 await page.screenshot({ path: `${SHOTS}/logbook-screen-task.png` })
 
+/* ───────── 可接的委托卡：要自带的货，和它的价 ───────── */
+console.log('=== 可接的委托卡：要自带的货 + 它的价 ===')
+/*
+ * 【为什么量这个数】2026-12-07 把赏金按「这批货自己运到目的港能卖多少」重定之后，
+ * 站在港口那一刻的决策就变成："买这批货再交差，比我自己拉去卖划算吗"。
+ * 卡上只有赏金、没有货与货价，这个比较就做不成 —— 玩家得自己开贸易页数一遍。
+ * 判据不看文案好不好看，落四个数：
+ *   ① data-quote = 贸易面板同一个货的单价 × 还差件数（同一个 selectBuyPrice、同一个库存键）；
+ *   ② 屏幕上那串数 = data-quote（一个数不许有两个来源）；
+ *   ③ 舱里已有一部分时按「还差几件」报价，不是整批；
+ *   ④ 本港库存 0 → 不报价，写「此港暂缺」（买不到的东西没有价）。
+ */
+await page.evaluate(() => {
+  const s = window.__gameStore.getState()
+  window.__gameStore.setState({
+    activeTasks: [], completedTasks: [],
+    marketStock: {},
+    fleet: { ...s.fleet, currentPortId: 21, isSailing: false, day: 120, cargo: [] },
+  })
+  window.__mapStore.getState().openLogbook('task')
+})
+await sleep(600)
+{
+  const r = await page.evaluate(async () => {
+    const el = document.querySelector('[data-testid="task-need-10"]')
+    return {
+      price: window.__prices.buy(window.__gameStore.getState(), 21, 10),
+      need: +(el?.dataset.need ?? -1),
+      have: +(el?.dataset.have ?? -1),
+      quote: el?.dataset.quote ?? '',
+      text: el?.textContent?.trim() ?? '',
+    }
+  })
+  check(r.need === 8 && r.have === 0, `广州的生丝委托写清要 8 件、舱里 0 件（实测 ${r.need}/${r.have}）`)
+  check(Number(r.quote) === r.price * 8,
+    `卡上的货价 = 单价 ${r.price} × 8 = ${r.price * 8}（卡上 ${r.quote}）`)
+  check(r.text.includes(String(r.price * 8)), `屏幕上那串数就是 ${r.price * 8}（原文「${r.text}」）`)
+}
+await page.evaluate(() => {
+  const s = window.__gameStore.getState()
+  window.__gameStore.setState({ fleet: { ...s.fleet, cargo: [{ goodId: 10, quantity: 3, fromPortId: 21 }] } })
+})
+await sleep(400)
+{
+  const r = await page.evaluate(async () => {
+    const el = document.querySelector('[data-testid="task-need-10"]')
+    return {
+      price: window.__prices.buy(window.__gameStore.getState(), 21, 10),
+      have: +(el?.dataset.have ?? -1),
+      quote: el?.dataset.quote ?? '',
+      text: el?.textContent?.trim() ?? '',
+    }
+  })
+  check(r.have === 3, `舱里 3 件时「现有」跟着变（实测 ${r.have}）`)
+  check(Number(r.quote) === r.price * 5, `报价只算还差的 5 件 = ${r.price * 5}（卡上 ${r.quote}）`)
+  check(r.text.includes('补 5 件'), `写清"补 5 件"，不是整批（原文「${r.text}」）`)
+}
+await page.evaluate(() => {
+  const s = window.__gameStore.getState()
+  window.__gameStore.setState({ fleet: { ...s.fleet, cargo: [] }, marketStock: { '21:10': 0 } })
+})
+await sleep(400)
+{
+  const r = await page.evaluate(() => {
+    const el = document.querySelector('[data-testid="task-need-10"]')
+    return { quote: el?.dataset.quote ?? '', text: el?.textContent?.trim() ?? '' }
+  })
+  check(r.quote === '', '本港库存 0：不给价（买不到的东西没有价）')
+  check(r.text.includes('暂缺'), `而是写「此港暂缺」（原文「${r.text}」）`)
+}
+// 这一段改过全局状态，后面几页要干净
+await page.evaluate(() => {
+  const s = window.__gameStore.getState()
+  window.__gameStore.setState({ marketStock: {}, fleet: { ...s.fleet, cargo: [] } })
+})
+await sleep(200)
+
 /* ───────────────── 每页都有内容（不是空壳） ───────────────── */
 console.log('=== 五个页签都有内容 ===')
 /*
@@ -553,7 +633,7 @@ await m.screenshot({ path: `${SHOTS}/logbook-screen-mobile.png` })
     '靠港（未航行）时徽标消失')
 }
 
-check(await m.evaluate(() => true), '无页面错误')
+check(pageErrors.length === 0, `桌面页没有未捕获异常（${pageErrors.slice(0, 2).join(' / ') || '无'}）`)
 await m.close()
 await browser.close()
 

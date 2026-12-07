@@ -16,9 +16,8 @@ await page.evaluate(() => { localStorage.clear(); sessionStorage.clear() })
 await page.reload({ waitUntil: 'networkidle2', timeout: 60000 })
 await sleep(1500)
 // 直接跳到游戏（跳过向导），用 store 初始化
-await page.evaluate(async () => {
-  const store = await import('/Age-of-Discovery/src/store/useGameStore.ts')
-  store.useGameStore.getState().initGame('merchant')
+await page.evaluate(() => {
+  window.__gameStore.getState().initGame('merchant')
 })
 await sleep(2500)
 

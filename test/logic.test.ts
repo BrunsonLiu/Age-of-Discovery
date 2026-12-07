@@ -9068,6 +9068,32 @@ console.log('\n== 天数口径守卫 ==')
     assert(pngs.length === 0, `portraits 目录里没有 PNG（实际 ${pngs.join(', ') || '无'}）`)
   }
   /*
+   * 【e2e 里不许 import store 模块】—— 2026-12-07 实测出来的坑，值得单独一条。
+   *
+   * dev 下页面里 `import('/Age-of-Discovery/src/store/useGameStore.ts')` 拿到的是
+   * **第二份模块实例**（与 app 自己那条 import 链不是同一个 URL）。模块体末尾有一行
+   * `window.__gameStore = useGameStore`，于是第二份实例把 window 上的钩子**换成自己**
+   * —— 脚本之后所有的 `window.__gameStore.setState(...)` 都写进那份孤儿 store：
+   * 页面不报错、DOM 还在、看着一切正常，**数字却再也不动**。
+   *
+   * 这一次的症状（`logbook-screen.mjs` 量"卡上的货价"时踩到）：
+   *   塞 3 件丝绸之后，委托卡上「现有」一直是 0，连页头「第 N 天」都冻住；
+   *   而孤儿 store 里确实有那 3 件（同一个 setState，两个世界）。
+   * 这种失败最坏：判据要么恒绿、要么红在一个跟改动无关的地方。
+   *
+   * 替代：纯函数走 `window.__prices`（`selectBuyPrice / selectSellPrice`），
+   * 状态读写走 `window.__gameStore`，预取走 `window.__preloadEventPool` ——
+   * 三个钩子都在 `useGameStore.ts` 的 DEV 分支里（生产构建 tree-shake 掉）。
+   */
+  {
+    const dir = join(process.cwd(), 'test', 'e2e')
+    const bad = readdirSync(dir).filter(f => f.endsWith('.mjs'))
+      .filter(f => /store\/useGameStore/.test(readFileSync(join(dir, f), 'utf8')))
+    assert(bad.length === 0,
+      `e2e 不 import store 模块（改用 window.__gameStore / __prices / __preloadEventPool；`
+      + `违规：${bad.join('、') || '无'}）`)
+  }
+  /*
    * 【参观模式的三条承诺】模式选择页上明写着"不会输：断粮沉船都与你无关"，
    * 加上"没有教学"。这四条分散在 store 的不同分支里，任何一条被改掉，
    * 玩家就会在以为"只是逛逛"的时候被掀翻。代码层守卫 + e2e 实测双保险

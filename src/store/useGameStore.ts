@@ -3836,6 +3836,25 @@ if (
    * 与 store 同一个闸门，生产构建一并 tree-shake 掉。
    */
   ;(window as unknown as { __eventPool: typeof __eventPool }).__eventPool = __eventPool
+  /*
+   * 价格函数也挂出来，**专给 e2e 用**。
+   *
+   * 【为什么不能让它自己 import 这个模块】2026-12-07 实测：页面里
+   * `import('/Age-of-Discovery/src/store/useGameStore.ts')` 拿到的是**第二份模块实例**
+   * ——与 app 自己那条 import 链不是同一个 URL。模块体上面那行
+   * `window.__gameStore = useGameStore` 会跟着再跑一次，于是 window 上的钩子
+   * 被换成那份**孤儿 store**：脚本之后所有的 `setState` 都写进空气，
+   * 页面不报错、看着还在，数字却再也不动（实测：塞了 3 件货，卡上「现有」一直是 0，
+   * 连页头「第 N 天」都冻住）。
+   * 所以要让脚本量"屏幕上的价 = selectBuyPrice"这类判据，就把函数挂在这里，
+   * 让脚本从页面里拿现成的，而不是再 import 一遍。
+   */
+  ;(window as unknown as { __prices: { buy: typeof selectBuyPrice; sell: typeof selectSellPrice } }).__prices = {
+    buy: selectBuyPrice,
+    sell: selectSellPrice,
+  }
+  /* 同一个理由：事件池预取那一支要从外面真的调一次，改用这个钩子而不是 import */
+  ;(window as unknown as { __preloadEventPool: typeof preloadEventPool }).__preloadEventPool = preloadEventPool
 }
 
 /*

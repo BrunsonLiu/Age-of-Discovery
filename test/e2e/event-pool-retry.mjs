@@ -61,9 +61,10 @@ const pool0 = await readPool()
 check(pool0 === null, `事件池此刻还没到货（实际 ${pool0}）`)
 
 // 真的调一次预取（被我们打掉）
+/* 不用 import：dev 下 import 这个模块会拿到第二份实例（并把 window.__gameStore
+   换成孤儿 store），预取也就会取到另一份池子上。钩子在 store 的 DEV 分支里。 */
 const callPreload = () => page.evaluate(async () => {
-  const m = await import('/Age-of-Discovery/src/store/useGameStore.ts').catch(() => import('/src/store/useGameStore.ts'))
-  await m.preloadEventPool()
+  await window.__preloadEventPool()
   return true
 })
 await callPreload()

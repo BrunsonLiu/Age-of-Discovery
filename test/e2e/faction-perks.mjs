@@ -183,7 +183,8 @@ const measure = async (fid, rep, portId, goodId) => {
     })
   }, { fid, rep, portId })
   return page.evaluate(async ({ portId, goodId }) => {
-    const mod = await import('/Age-of-Discovery/src/store/useGameStore.ts')
+    /* 价格函数从页面钩子取：dev 下 import 这个模块会拿到第二份实例，
+       模块体把 window.__gameStore 换成孤儿 store，之后的 setState 全写进空气 */
     const goods = await import('/Age-of-Discovery/src/data/ports.ts')
     const st = window.__gameStore.getState()
     /*
@@ -192,10 +193,10 @@ const measure = async (fid, rep, portId, goodId) => {
      * 那件货只有十几金，4% 折扣不到 0.5 金，四舍五入之后价格一模一样。
      * 百分比折扣要在足够大的基数上量，否则量的是取整噪声。
      */
-    if (goodId != null) return { goodId, price: mod.selectBuyPrice(st, portId, goodId) }
+    if (goodId != null) return { goodId, price: window.__prices.buy(st, portId, goodId) }
     let best = null
     for (const pg of goods.portGoods.filter(p => p.portId === portId)) {
-      const price = mod.selectBuyPrice(st, portId, pg.goodId)
+      const price = window.__prices.buy(st, portId, pg.goodId)
       if (price == null) continue
       if (!best || price > best.price) best = { goodId: pg.goodId, price }
     }
