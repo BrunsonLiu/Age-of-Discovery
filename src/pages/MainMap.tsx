@@ -3,6 +3,7 @@ import { Ship, Anchor, Scroll, Flag, Package, HelpCircle, Trophy, Newspaper, Ham
 import { useGameStore, isRecordPanel } from '@/store/useGameStore'
 import { useMapStore } from '@/store/useMapStore'
 import HarborInvite from '@/components/harbor/HarborInvite'
+import { HARBOR_FALLBACK_BG } from '@/utils/harborBackdropCss'
 import SailingController from '@/components/map/SailingController'
 import WeatherFx from '@/components/map/WeatherFx'
 import SeaOmen from '@/components/map/SeaOmen'
@@ -603,7 +604,20 @@ export default function MainMap() {
       {viewMode === 'harbor' && (
         <div
           className="absolute inset-0 overflow-hidden"
-          style={{ zIndex: Z.HARBOR, backgroundColor: '#140d06' }}
+          /*
+           * 【2026-12-07：容器自己铺氛围底，不再是一层纯色】
+           *
+           * 这一层到 `HarborView` 挂载上屏之间有一个真实空窗。实测两路：
+           * · 长度（harbor-enter-frames.mjs，机制层计时）：挂载 61~199ms；
+           * · 内容（transition-frames.mjs，CDP 连拍）：空窗里只有 `#140d06` 一层，
+           *   L=16.1 / sd=7.3，就是一块死黑纯色，之后才 26.3→38.8→78.2 爬上来。
+           * 图本身不是瓶颈（同一时刻 img 已经 decoded），等的是组件挂载。
+           * 注意连拍会抢主线程、把挂载拖长，所以帧数不能当时长读；sd 是像素量，不受影响。
+           *
+           * 所以把岸上那条**渐变氛围底**铺在这里（与 HarborView 用同一个常量），
+           * 空窗里看到的是"黄昏的岸"而不是"空壳"。命中测试照旧由岸上层接管。
+           */
+          style={{ zIndex: Z.HARBOR, backgroundColor: '#140d06', background: HARBOR_FALLBACK_BG }}
         >
           <Suspense fallback={null}>
             <HarborView />

@@ -10,6 +10,7 @@ import { UI_ASSETS } from '@/data/uiAssets'
 import { arrivalCountAt, clueCenter, hasAnyService, latestArrivalAt, previousArrivalAt } from '@/utils/harbor'
 import { QUAY_LAMPS, QUAY_POSTS, starFieldCss } from '@/utils/harborMood'
 import { DURATION, EASE_STANDARD, prefersReducedMotion } from '@/utils/motion'
+import { HARBOR_FALLBACK_BG } from '@/utils/harborBackdropCss'
 import { useIsMobile, useShortViewport } from '@/hooks/useIsMobile'
 import { useHarborAmbience } from './useHarborAmbience'
 import { quayGulls, quayWalkers } from './quayLife'
@@ -591,12 +592,8 @@ export default function HarborView() {
         aria-hidden="true"
         className="absolute inset-0"
         style={{
-          background: [
-            'radial-gradient(ellipse 62% 10% at 50% 43.5%, rgba(214,166,102,0.22), transparent 70%)',
-            'linear-gradient(180deg, transparent 44%, rgba(7,10,14,0.72) 46.5%, rgba(7,10,14,0.72) 51%, transparent 53.5%)',
-            'radial-gradient(ellipse 140% 32% at 50% 68%, rgba(86,112,124,0.34), transparent 76%)',
-            'linear-gradient(180deg, #16202e 0%, #222c3a 26%, #363a40 45%, #332d26 56%, #1d1811 70%, #100c08 100%)',
-          ].join(','),
+          /* 与 MainMap 岸上容器**同一个常量**：切换时这两层会短暂重叠，必须一模一样 */
+          background: HARBOR_FALLBACK_BG,
         }}
       />
       {backdrop && (
