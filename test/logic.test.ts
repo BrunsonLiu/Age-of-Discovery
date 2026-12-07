@@ -9147,6 +9147,16 @@ console.log('\n== 天数口径守卫 ==')
       '横幅只在"金币连最便宜一件都买不起"时出现（买得起就别吓人）')
     assert(/blocked === '金币不足' && goldBannered/.test(tp),
       '横幅挂出后行内那句同步撤掉（不然又是逐行重复）')
+    /*
+     * 卖出行尾：报"全卖可得多少金"，不再写「船上只有 N 件」——
+     * 持有量在左边那一列已经写着（同一组数字说两遍），而单价 × 件数
+     * 正是玩家不该在脑子里做的乘法。`sellGood` 是 `sellPrice × quantity`
+     * 线性结算，所以这个总额就是真按足量卖出后的到账。
+     */
+    assert(tp.includes('data-testid="trade-sell-total"'),
+      '卖出行尾报「全卖可得」（持有量有自己的一列，不该重复）')
+    assert(/\{sellPrice \* item\.quantity\} 金/.test(tp),
+      '总额 = 单价 × 件数（卖出行尾不是第二个单价）')
   }
   const brokerSrc = readFileSync(join(process.cwd(), 'src', 'components', 'map', 'BrokerTip.tsx'), 'utf8')
   assert(/selectBestDeal\(st\)/.test(brokerSrc), '掮客卡也用同一个 selectBestDeal（两边不会各说一套）')

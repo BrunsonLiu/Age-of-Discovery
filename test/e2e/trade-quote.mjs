@@ -371,6 +371,48 @@ check(!!noDeal.goldHint && /金币不足/.test(noDeal.goldHint) && /0 金/.test(
 check(noDeal.rowHints.length === 0,
   `此时行尾不再逐行重复"金币不足"（重复 ${noDeal.rowHints.length} 行：${noDeal.rowHints.slice(0, 3).join(' / ')}）`)
 
+/*
+ * ---- 卖出行尾报「全卖可得多少金」：屏幕上的数 = 真按足量卖出后的到账 ----
+ *
+ * 那一行原来写「船上只有 N 件」—— 持有量在左边那一列已经写着（同一组数字说两遍），
+ * 而玩家真正要算的是"这一票能换多少钱"（单价 × 件数 = 玩家不该做的乘法）。
+ * 判据两条：① 每行总额 = 单价 × 持有；② 件数 > 1 时总额**不等于**单价
+ * （把 total 写成单价，或者干脆没乘，第二条会红）。
+ * 用自己塞的两件货（3 件 / 7 件），不依赖前面买卖留下的状态。
+ */
+await page.evaluate(() => {
+  const s = window.__gameStore.getState()
+  window.__gameStore.setState({
+    fleet: {
+      ...s.fleet, gold: 500,
+      cargo: [
+        { goodId: 8, quantity: 3, buyPrice: 80, fromPortId: 1 },
+        { goodId: 4, quantity: 7, buyPrice: 80, fromPortId: 1 },
+      ],
+    },
+  })
+  const panel = document.querySelector('[data-testid="trade-panel"]')
+  const btn = panel && [...panel.querySelectorAll('button')].find(b => (b.textContent || '').trim() === '出售')
+  if (btn) btn.click()
+})
+await sleep(600)
+const totals = await page.evaluate(() => {
+  const st = window.__gameStore.getState()
+  return [...document.querySelectorAll('[data-testid="trade-sell-row"]')].map(r => {
+    const goodId = Number(r.getAttribute('data-good-id'))
+    const price = Number(r.querySelector('[data-price]')?.getAttribute('data-price'))
+    const qty = st.fleet.cargo.find(c => c.goodId === goodId)?.quantity ?? 0
+    const text = r.querySelector('[data-testid="trade-sell-total"]')?.textContent?.replace(/\s+/g, ' ').trim() ?? null
+    const m = text?.match(/全卖可得 (\d+) 金/)
+    return { goodId, price, qty, text, claimed: m ? Number(m[1]) : null }
+  })
+})
+check(totals.length >= 2, `出售页有 ${totals.length} 行货`)
+check(totals.every(t => t.claimed === t.price * t.qty),
+  `每行「全卖可得」= 单价 × 持有（${totals.map(t => `${t.price}×${t.qty}=${t.claimed}`).join(' / ')}）`)
+check(totals.every(t => t.qty < 2 || t.claimed !== t.price),
+  `件数 > 1 的行报的是总额、不是单价（${totals.map(t => `${t.qty}件→${t.claimed}`).join(' / ')}）`)
+
 await page.screenshot({ path: `${SHOTS}/trade-quote-final.png` })
 
 console.log(`\n结果：${pass} 通过 / ${fail} 失败`)

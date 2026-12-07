@@ -316,11 +316,26 @@ function SellRow({ portId, item, onSell }: {
             </button>
           ))}
         </div>
-        {item.quantity < 10 && (
-          <span className="font-serif t-caption leading-tight text-danger-200">
-            船上只有 {item.quantity} 件
-          </span>
-        )}
+        {/*
+          * 【卖出行尾：从"重复持有量"改成"全卖可得多少金"】
+          *
+          * 原来这里写「船上只有 N 件」——而**持有量本来就在左边那一列**
+          * （手机档并进名字下方），同一组数字在一行里说两遍；
+          * 五件货各剩 3 件时更是五行同一个句子。
+          * 更要紧的是它没回答问题：玩家在这一屏要判断的是"这一票能换多少钱"，
+          * 而单价 × 件数 = 一个玩家不该在脑子里做的乘法（本项目一贯：别让玩家做算术）。
+          *
+          * 现在报**全卖可得**：每行一个不同的数，且一定等于真按足量卖出后的到账
+          * （`sellPrice` 与 `sellGood` 结算同一个函数；本港不收的货就是折价后的总额）。
+          * 单价已经在左边一列写着，这个数是"乘完的结果"，不是第二个单价。
+          */}
+        <span
+          data-testid="trade-sell-total"
+          className="font-serif t-caption leading-tight text-gold-500 tabular-nums"
+          title={`${item.quantity} 件 × ${sellPrice} 金`}
+        >
+          全卖可得 {sellPrice * item.quantity} 金
+        </span>
       </div>
     </div>
   )
