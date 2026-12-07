@@ -10,6 +10,7 @@ import type { NationId } from '@/types'
 import { BG_ASSETS } from '@/data/envAssets'
 import Badge from '@/components/ui/Badge'
 import { UI_ASSETS } from '@/data/uiAssets'
+import { crestArt } from '@/data/artImages'
 import { shipSprite } from '@/data/shipSprites'
 import { Compass, Eye, Map, Coins, CloudLightning, Scroll, type LucideIcon } from 'lucide-react'
 import type { GameMode } from '@/types'
@@ -169,12 +170,44 @@ export default function IntroScreen() {
                     现在第一行只有徽章与国名（nowrap），港口单独一行。
                   */}
                   <div className="flex items-center gap-1.5 min-w-0">
-                    {/* 单字徽章：四个国名在窄卡上排两行反而不像"旗"，
-                        一个字更像印在箱子上的火印 */}
-                    <span aria-hidden="true"
-                      className={`flex h-6 w-6 sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded-full border font-pirate text-sm sm:text-base
-                        ${selected ? 'border-gold-200 text-gold-100' : 'border-gold-700/50 text-gold-300'}`}>
-                      {n.short}
+                    {/*
+                      【国徽：单字徽章 → 真图】
+                      原来这里是"一个圆圈 + 一个汉字"（葡/西/英/荷/明）。
+                      那是没有素材时的占位，读起来像印在箱子上的火印，不像旗。
+                      2026-12-07 五国国徽到了（`public/assets/crest/<id>.webp`，96px 源），
+                      28px（sm 以上 36px）显示 —— 缩到这个尺寸还认得出，
+                      靠的是这批图"粗轮廓 + 大色块、不要细密纹样"那条硬要求。
+
+                      【汉字不许删，它退到底下当兜底】
+                      图挂在 `<img>` 上：加载成功（onLoad）就把下面的字藏掉；
+                      404（onError）就把自己藏掉，露出原来的字。
+                      两条路都不会留下一个空洞 —— 而这个洞在选旗页上
+                      等于"这面旗没画"，比丑更糟。
+
+                      【为什么用 onLoad 而不是先渲染图片再条件替换】
+                      换 state 会在加载完那一帧重排，而这里是一排卡片的对齐基线：
+                      重排一次整行都会抖。直接改 style 不影响布局。
+                    */}
+                    <span className="relative flex h-7 w-7 shrink-0 items-center justify-center sm:h-9 sm:w-9">
+                      <span aria-hidden="true"
+                        className={`flex h-7 w-7 items-center justify-center rounded-full border font-pirate text-sm sm:h-9 sm:w-9 sm:text-base
+                          ${selected ? 'border-gold-200 text-gold-100' : 'border-gold-700/50 text-gold-300'}`}>
+                        {n.short}
+                      </span>
+                      <img
+                        src={crestArt(n.id)}
+                        alt=""
+                        aria-hidden="true"
+                        data-testid={`nation-crest-${n.id}`}
+                        decoding="async"
+                        className="absolute inset-0 h-full w-full object-contain"
+                        style={{ filter: selected ? 'drop-shadow(0 0 6px rgba(212,168,56,0.5))' : 'none' }}
+                        onLoad={e => {
+                          const s = e.currentTarget.previousElementSibling as HTMLElement | null
+                          if (s) s.style.display = 'none'
+                        }}
+                        onError={e => { (e.currentTarget as HTMLImageElement).style.display = 'none' }}
+                      />
                     </span>
                     <span className={`pirate-title text-base sm:text-lg whitespace-nowrap ${selected ? 'text-gold-100' : 'text-gold-200'}`}>{n.name}</span>
                   </div>

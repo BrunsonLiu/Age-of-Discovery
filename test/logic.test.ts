@@ -197,7 +197,6 @@ import {
   outcomeMerit,
   placeGambleBet,
   pressLookout,
-  advanceLookout,
   cashOutGamble,
   nextGambleRound,
   skipGambleRound,
@@ -216,7 +215,7 @@ import {
 } from '../src/utils/miniGame'
 import type { OfficerId } from '../src/types'
 import { emitUiCommand, onUiCommand } from '../src/utils/uiBus'
-import { localDemands, localSpecialties, marketTips, ports, portGoods } from '../src/data/ports'
+import { localSpecialties, marketTips, ports, portGoods } from '../src/data/ports'
 import { routes } from '../src/data/routes'
 import { goods } from '../src/data/goods'
 import {
@@ -226,12 +225,11 @@ import {
   TUTORIAL_TARGETS,
 } from '../src/constants/tutorial'
 import {
-  WEATHER_INFO, WEATHER_KINDS, advanceWeather, createInitialWeather,
-  isNotableWeather, weatherCell, weatherDuration, weatherFavorFactor,
+  WEATHER_KINDS, advanceWeather, createInitialWeather, isNotableWeather,
   weatherForecast, weatherKindForCell, windSpeedFor,
 } from '../src/utils/weather'
 import { calculateBearing } from '../src/utils/navigation'
-import { readFileSync, existsSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 import type { EventOutcome, Fleet, GameEvent, MiniGameId, Route } from '../src/types'
@@ -243,13 +241,10 @@ import { seasonAt, SEASON_DAYS, ALL_SEASONS, inMonsoonZone } from '../src/utils/
 import { prevailingWindBearingAt, prevailingWindBearing, computeWindFavor } from '../src/utils/navigation'
 import { snowPhaseOf } from '../src/components/map3d/mapPeaks3d'
 import { ports as PORTS_FOR_MARKS } from '../src/data/ports'
-import { windArrowSites, windArrowSitesOnSea } from '../src/data/mapLayers'
+import { windArrowSitesOnSea } from '../src/data/mapLayers'
 import { buildMap3DLayers } from '../src/components/map3d/mapLayers3d'
 import { routeCurrentFactor, currentAt } from '../src/utils/seaCurrents'
 import * as THREE from 'three'
-import { OCEAN_CURRENTS, currentFlowPoints, windArrowSites } from '../src/data/mapLayers'
-import { ports } from '../src/data/ports'
-import { RELIC_PICKUP_NM, relicDistanceNm, relicInReach } from '../src/data/relics'
 import { advanceAlongRoute } from '../src/utils/sailStep'
 import { decidePixelRatio, decideQualityDowngrade, PIXEL_RATIO_STEP, SLOW_FRAME_MS, MIN_SAMPLES } from '../src/utils/adaptiveResolution'
 import { isTapGesture, TAP_SLOP_MOUSE, TAP_SLOP_TOUCH } from '../src/utils/tapGesture'
@@ -257,7 +252,6 @@ import { landPaperPatternMarkup, PAPER_TILE } from '../src/utils/paperTexture'
 import { buildRhumbNetwork, RHUMB_CENTERS } from '../src/utils/rhumbLines'
 import { hasSnow, SNOW_LAT, rankMaxForZoom, PEAK_MIN_ELEV } from '../src/utils/terrainDecor'
 import { chooseLabelSides } from '../src/utils/portLabels'
-import { ports } from '../src/data/ports'
 import { tasks } from '../src/data/tasks'
 import { splitLockedTasks, dayGateOpen } from '../src/utils/taskOrdering'
 import {
@@ -266,7 +260,7 @@ import {
 } from '../src/components/deck/deckHarbor'
 import { shadeFaces as shadeHarbor } from '../src/components/deck/harborModel'
 import { harborMood, starFieldCss, QUAY_LAMPS, QUAY_POSTS as testQuayPosts } from '../src/utils/harborMood'
-import { NATIONS, legendDistanceNm, legendPending } from '../src/data/nations'
+import { legendDistanceNm } from '../src/data/nations'
 import { logbookArt } from '../src/data/logbookArt'
 import { cloudDriftRadPerSec } from '../src/components/deck/cloudBillboards'
 import { quayGulls, quayWalkers } from '../src/components/harbor/quayLife'
@@ -10102,11 +10096,63 @@ console.log('\n== 天数口径守卫 ==')
    * 真正要拦的是**调用**：面板里出现 `portImage(` 就等于自己取了大图。
    */
   assert(!/\bportImage\s*\(/.test(views), '面板里不直接调 portImage 取大图（走 logbookArt / portThumb）')
-  assert(/idx === 0 \? logbookArt\(entry\.portId\)/.test(views), '只有最上面那一页取图')
+  /*
+   * 【为什么不再写死整行】
+   * 这里原本断言 `idx === 0 ? logbookArt(entry.portId)` 的字面。
+   * 2026-12-07 传说页也进了横幅（legend 走 legendArt、按 16:9 裁），
+   * 三元里多一层分支，字面法当场假红 —— 而真正要守的东西一个字没变：
+   * 仍然是"最上面那一页才出图"。写死字面等于把"分支该怎么写"也锁死，
+   * 下次调排版还得回来改守卫。改成只锁条件，外加"两个取图入口都在这个三元里"。
+   * 反向验证：把 `idx === 0` 改成 `idx >= 0` → 第一条红；删掉 legendArt 分支 → 第二条红。
+   */
+  const artPick = views.match(/const art = idx === 0\s*\?[\s\S]*?: undefined/)
+  assert(artPick, '只有最上面那一页取图（首条拿 art，其余 undefined）')
+  assert(
+    /logbookArt\(/.test(artPick![0]) && /legendArt\(/.test(artPick![0]),
+    '首条横幅的两个取图入口（港口 / 传说）都在 idx===0 这个三元里',
+  )
   assert(/data-testid="logbook-art"/.test(views), '插图有稳定锚点（巡检与截图都靠它）')
   assert(/onError=/.test(views), '图挂了要隐藏，不能留个空框（路径错会静默 404）')
   assert(/onError/.test(art) === false, '取图函数不掺渲染逻辑')
   assert(/ports\.some\(p => p\.id === portId\)/.test(art), '取图前先确认港口存在（防脏 id 造出 404 路径）')
+}
+
+/* ==========================================================================
+ * 第六批素材的落点（2026-12-07）：id ↔ 文件，双向对齐
+ * 国徽 / 遗物 / 漂流物 / 称号 / 传说这五张表全是"按 id 取路径"。
+ * 缺一张**不会报错**：组件里 onError 把图藏起来，玩家看到的是空格子
+ * （勋章那 17 枚踩过同一个坑）。所以这里按数据逐条查文件，
+ * 而不是查"表里有没有这个键"—— 键有、文件没有，才是真实故障。
+ * 反向验证：删掉 public/assets/relics/siren_lyre.webp 当场红。
+ * ========================================================================== */
+{
+  const artSrc = readFileSync(join(process.cwd(), 'src', 'data', 'artImages.ts'), 'utf8')
+  const { DEBRIS_INFO } = await import('../src/data/debris')
+
+  /** 取一张地址表里出现的 id（行形如 `  dias_mast: art('relics', 'dias_mast'),`） */
+  const idsOf = (name: string): string[] => {
+    const m = artSrc.match(new RegExp(`const ${name}[\\s\\S]*?\\n\\}`))
+    return m ? [...m[0].matchAll(/^\s*'?([\w-]+)'?:\s*art\(/gm)].map(x => x[1]) : []
+  }
+
+  const TABLES: { name: string; dir: string; ids: string[] }[] = [
+    { name: 'CREST_ART', dir: 'crest', ids: NATIONS.map(n => n.id) },
+    { name: 'RELIC_ART', dir: 'relics', ids: RELICS.map(r => r.id) },
+    { name: 'DEBRIS_ART', dir: 'debris', ids: Object.keys(DEBRIS_INFO) },
+    { name: 'TITLE_ART', dir: 'titles', ids: TITLES.map(t => t.id) },
+    { name: 'LEGEND_ART', dir: 'legends', ids: NATIONS.map(n => n.legend.id) },
+  ]
+
+  for (const t of TABLES) {
+    const keys = idsOf(t.name)
+    assert(keys.length === t.ids.length,
+      `${t.name} 条目数与数据一致（表 ${keys.length} / 数据 ${t.ids.length}）`)
+    for (const id of t.ids) {
+      assert(keys.includes(id), `${t.name} 里有 ${id} 的地址（数据里新加的东西要配图）`)
+      const f = join(process.cwd(), 'public', 'assets', t.dir, `${id}.webp`)
+      assert(existsSync(f), `public/assets/${t.dir}/${id}.webp 真的在（缺了只 404、不报错）`)
+    }
+  }
 }
 
 /* ==========================================================================
@@ -16250,8 +16296,14 @@ console.log('== 图鉴的「传说」一轨 + 上岸按钮不再是半透明 =='
   const lv = readFileSync(join(process.cwd(), 'src', 'components', 'panels', 'LogbookViews.tsx'), 'utf8')
   assert(/>传说<\/SectionTitle>/.test(lv), '图鉴里有「传说」一节')
   assert(/gotLegends\.has\(routesNation\.legend\.id\)/.test(lv), '这一节的点亮判据来自 collectedLegends')
-  // 组件里是一行裸写的 `heard`（JSX 布尔 prop 的写法）
-  assert(/^\s*heard\s*$/m.test(lv), '传说格子带 heard（名字写出来，不是「？」）')
+  // 2026-12-07：传说改成独立的横幅卡（LegendCard），不再复用 AtlasArtCell 的
+  // `heard` prop。这条守的仍然是「未应验也要把名字写出来」，所以判据落在
+  // **LegendCard 自己的实现**上：名字是无条件渲染的 `{name}`，且这一段里没有「？」占位。
+  // 写死旧的 `^\s*heard\s*$` 等于把"用哪个 prop 实现"也锁死了。
+  const legendCard = lv.match(/function LegendCard\([\s\S]*?\n\}\n/)
+  assert(legendCard, '传说用独立的横幅卡（LegendCard）')
+  assert(/\{name\}/.test(legendCard![0]), '传说名字无条件写出来（未应验也不藏）')
+  assert(!/['"]？['"]/.test(legendCard![0]), '传说格不藏名字（没有「？」占位）')
   {
     // 全局格数：算法在 utils/atlasProgress，页面只取它的输出（四项里不含 legend）
     assert(/atlasTally\(\{/.test(lv), '图鉴顶部从 atlasTally 取 lit/total')

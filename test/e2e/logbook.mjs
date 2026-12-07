@@ -322,10 +322,18 @@ check(!(await page.$('[data-testid="save-import-confirm"]')), '坏文件不会�
  * 拿 `body.innerText.includes('归墟')` 判"册子里写了它"会永远为真。
  * 所以这里只认 `<h4>` 小节标题与格子的 aria-label。
  */
-const legendCell = () => page.evaluate(() =>
-  [...document.querySelectorAll('button[aria-label]')]
-    .map((b) => b.getAttribute('aria-label'))
-    .find((a) => (a || '').startsWith('归墟')) ?? null)
+const legendCell = () => page.evaluate(() => {
+  /*
+   * 返回「无障碍名 + 屏上真写着的字」两样。
+   * 2026-12-07 传说改成横幅大卡（LegendCard），aria-label 变成「归墟 · 还没应验」——
+   * 原来只读 aria-label 就断言"写明还没到过那片海"，量到的其实是无障碍名而不是画面。
+   * "写明"这件事只能看 textContent，所以两样都取。
+   */
+  const b = [...document.querySelectorAll('button[aria-label]')]
+    .find((x) => (x.getAttribute('aria-label') || '').startsWith('归墟'))
+  if (!b) return null
+  return { label: b.getAttribute('aria-label') || '', text: (b.textContent || '').trim() }
+})
 
 await dismissDialogue()
 await page.evaluate(() => {
@@ -343,9 +351,9 @@ await page.evaluate(() => [...document.querySelectorAll('[role=tab]')].find(b =>
  */
 check(await until((l) => [...document.querySelectorAll('h2,h3,h4')].some((h) => h.textContent.trim() === l), 8000, '传说'),
   '图鉴里有「传说」一节')
-check((await legendCell())?.startsWith('归墟') === true,
+check((await legendCell())?.text.includes('归墟') === true,
   '未应验的传说也写出名字（不是「？」——玩家开局就听说过它）')
-check((await legendCell() || '').includes('还没到过那片海'), '未应验的格子写明"还没到过那片海"')
+check((await legendCell())?.text.includes('还没到过那片海') === true, '未应验的格子写明"还没到过那片海"')
 
 await page.evaluate(() => {
   const b = [...document.querySelectorAll('button[aria-label]')].find((x) => (x.getAttribute('aria-label') || '').startsWith('归墟'))
@@ -363,7 +371,8 @@ check(Math.abs(movedTo[0] - 29.5) < 0.8 && Math.abs(movedTo[1] - 128.5) < 0.8,
 await page.evaluate(() => window.__gameStore.setState({ collectedLegends: ['guixu'] }))
 check(await until(() => document.querySelectorAll('h4').length > 0 && document.body.innerText.includes('已应验')), '兑现后同一格改成「已应验」')
 await page.evaluate(() => {
-  const b = [...document.querySelectorAll('button[aria-label]')].find((x) => (x.getAttribute('aria-label') || '') === '归墟')
+  // 标签现在是「归墟 · 已应验」—— 按前缀认，别把"状态写进无障碍名"也一起锁死
+  const b = [...document.querySelectorAll('button[aria-label]')].find((x) => (x.getAttribute('aria-label') || '').startsWith('归墟'))
   b?.click()
 })
 check(await until((t) => [...document.querySelectorAll('p')].some((p) => (p.textContent || '').includes(t)), 6000, '罗盘针慢下来'),
@@ -409,13 +418,21 @@ check(await until(() => !!document.querySelector('[data-testid="legend-entry"]')
 {
   const card = await page.evaluate(() => {
     const el = document.querySelector('[data-testid="legend-entry"]')
+    const imgs = el ? [...el.querySelectorAll('[data-testid="logbook-art"]')] : []
     return {
       text: (el?.innerText || '').replace(/\n+/g, ' | '),
-      art: el ? el.querySelectorAll('[data-testid="logbook-art"]').length : -1,
+      art: el ? imgs.length : -1,
+      artSrc: imgs[0]?.getAttribute('src') || '',
     }
   })
   check(/传说 · 归墟/.test(card.text) && /罗盘针慢下来/.test(card.text), '页上有那句原文（不是一句通用说明）')
-  check(card.art === 0, '这一页不配图（没有港口就没有画，不拿别处的油画顶上去）')
+  /*
+   * 2026-12-07 改判：这一页原来一律不配图，理由是"没有港口就别拿别处的油画顶上去"。
+   * 现在配的是**这条传说自己的那张画**（assets/legends/<id>.webp），不是借来的港口图，
+   * 所以判据从"不许有图"换成"有图也只能是它自己的"。
+   */
+  check(card.artSrc === '' || /\/legends\//.test(card.artSrc),
+    `这一页要么不配图，要么只配它自己的画（实际 ${card.artSrc || '无图'}）`)
 }
 /* 再结算一天：同一片海不会写第二页（id 稳定 + legendPending 兑完返回 null） */
 await page.evaluate(() => window.__gameStore.getState().advanceDay())

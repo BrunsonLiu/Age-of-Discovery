@@ -23,6 +23,7 @@ import { groupJournal, heaviestEntry } from '@/utils/captainLog'
 import { splitLockedTasks } from '@/utils/taskOrdering'
 import { standings } from '@/utils/rivalRank'
 import { TITLES, currentTitle, dominantAxis } from '@/data/titles'
+import { titleArt } from '@/data/artImages'
 import { sceneImage } from '@/data/sceneImages'
 import { EVENT_TYPE_COLORS, renderEventIcon } from '@/utils/eventTypeStyles'
 import { AtlasView, SightingsView } from '@/components/panels/LogbookViews'
@@ -1385,13 +1386,33 @@ function RivalPage() {
                       : 'border-gold-700/20 bg-black/15'
                 }`}
               >
-                <div className="flex items-baseline justify-between gap-1">
-                  <span className={`font-serif t-body truncate ${done ? 'text-gold-200' : 'text-gold-400'}`}>
-                    {t.name}
-                  </span>
-                  <span className={`shrink-0 text-xs font-serif tabular-nums ${done ? 'text-gold-300' : 'text-gold-600'}`}>
-                    {done ? '已成' : `${v}/${t.threshold}`}
-                  </span>
+                <div className="flex items-center gap-2">
+                  {/*
+                    称号徽记（2026-12-07）：56px 黄铜浮雕，与勋章同一套语言、不带绶带。
+                    未得的用 grayscale + 压暗 —— 与成就墙同一套判据（形状还在，
+                    只是褪色），所以"我离哪一枚最近"一眼就看得出来。
+                    图挂了就整块撤掉（onError），退回成纯文字卡，不留一个空洞。
+                  */}
+                  <img
+                    src={titleArt(t.id)}
+                    alt=""
+                    aria-hidden="true"
+                    data-testid={`title-art-${t.id}`}
+                    loading="lazy"
+                    decoding="async"
+                    className={`h-14 w-14 shrink-0 object-contain transition-[filter,opacity] ${
+                      done ? '' : 'opacity-45 grayscale'
+                    }`}
+                    onError={e => { (e.currentTarget as HTMLImageElement).style.display = 'none' }}
+                  />
+                  <div className="flex min-w-0 flex-1 items-baseline justify-between gap-1">
+                    <span className={`font-serif t-body truncate ${done ? 'text-gold-200' : 'text-gold-400'}`}>
+                      {t.name}
+                    </span>
+                    <span className={`shrink-0 text-xs font-serif tabular-nums ${done ? 'text-gold-300' : 'text-gold-600'}`}>
+                      {done ? '已成' : `${v}/${t.threshold}`}
+                    </span>
+                  </div>
                 </div>
                 {/* 点阵：一格 = 一次选择。满格即授称号，比"还差 2"更快读。 */}
                 <div className="flex gap-1 mt-1.5" aria-hidden="true">

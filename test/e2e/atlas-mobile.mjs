@@ -147,9 +147,19 @@ for (const vp of VIEWPORTS) {
     if (!c) return null
     c.scrollIntoView({ block: 'center' })
     const r = c.getBoundingClientRect()
-    return { id: c.getAttribute('data-testid'), found: c.getAttribute('data-found'), x: r.x + r.width / 2, y: r.y + r.height / 2 }
+    return {
+      id: c.getAttribute('data-testid'), found: c.getAttribute('data-found'),
+      x: r.x + r.width / 2, y: r.y + r.height / 2,
+      // 名字在卡上是什么（未应验也必须写着名字，不能是「？」）
+      text: (c.textContent || '').trim(),
+    }
   })
   check(!!legend, `${vp.name}：传说格存在`)
+  // 未应验也要把名字写出来：源码守卫守的是实现，这条守的是**屏上真的写着**
+  check(
+    !!legend && !/[？?]/.test(legend.text) && legend.text.length > 2,
+    `${vp.name}：传说格写着名字（「${legend?.text?.slice(0, 12) ?? '无'}」）`,
+  )
   if (legend && legend.found === '0') {
     await page.touchscreen.tap(legend.x, legend.y)
     await sleep(500)

@@ -44,6 +44,26 @@ const SCENE_REGISTRY: Record<string, () => ReactElement> = {
   smuggle: SmuggleScene,
   chart: ChartScene,
   tavern: TavernScene,
+  /*
+   * 第六批（2026-12-07）：d26-d33 拆出来的 8 个 key 也要有兜底画。
+   *
+   * 【为什么必须注册】`sceneImages` 只给**地址**；这里给的是"地址挂掉时画什么"。
+   * 不注册的话，这 8 类事件一旦插图 404（素材没发出去、base 写错），
+   * 玩家看到的不是"同一场景的手绘图"，而是 `DefaultScene` 那片通用海面——
+   * 一条事件卡上写着"接舷白刃"，配图却是一片平静的海。
+   * 兜底画按**场景类型**选最近的现成 SVG，不必新画：
+   *   夜航定位/空白海图 → ChartScene；接舷/查验 → PirateScene / NavyScene；
+   *   夜间接驳 → SmuggleScene；荒岛取水 → IslandScene；
+   *   挖沙坑 → TreasureScene；集市摊 → MarketScene。
+   */
+  chart_night: ChartScene,
+  chart_unknown: ChartScene,
+  pirate_board: PirateScene,
+  navy_board: NavyScene,
+  smuggle_night: SmuggleScene,
+  island_water: IslandScene,
+  treasure_dig: TreasureScene,
+  market_stall: MarketScene,
 }
 
 export const SCENE_KEYS = Object.keys(SCENE_REGISTRY)

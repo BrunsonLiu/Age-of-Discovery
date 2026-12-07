@@ -139,7 +139,7 @@ export const events: GameEvent[] = [
   {
     id: 106,
     type: 'discovery',
-    sceneKey: 'island',
+    sceneKey: 'island_water',
     title: '海岛补给站',
     description: '前方出现一座无人小岛——椰林摇曳，溪流清澈，沙滩上满是贝壳。最重要的是：这里有丰富的淡水和野果。',
     triggerCondition: { minDay: 15, probability: 0.13 },
@@ -224,7 +224,7 @@ export const events: GameEvent[] = [
   {
     id: 2,
     type: 'pirate',
-    sceneKey: 'pirate',
+    sceneKey: 'pirate_board',
     title: '黑旗飘扬',
     description: '"右舷发现船只——挂着黑旗！"骷髅旗猎猎作响，对方是为追击而造。',
     triggerCondition: { dangerLevelMin: 2, probability: 0.08 },
@@ -414,7 +414,7 @@ export const events: GameEvent[] = [
   {
     id: 9,
     type: 'pirate',
-    sceneKey: 'pirate',
+    sceneKey: 'pirate_board',
     title: '东方海域的海盗',
     description: '马六甲海峡附近，一艘涂着诡异红漆的帆船从岛屿后方冲出——南洋海盗比加勒比海盗更凶残，横行这片海域数百年。',
     triggerCondition: { region: 'asia', dangerLevelMin: 2, probability: 0.08 },
@@ -595,7 +595,7 @@ export const events: GameEvent[] = [
   {
     id: 204,
     type: 'treasure',
-    sceneKey: 'chart',
+    sceneKey: 'chart_unknown',
     title: '海图残片·加勒比',
     description: '废弃哨塔的木板缝里藏着一卷羊皮纸——古海图的四分之一。边缘写着一行小字："散于三海，集之可启。"',
     triggerCondition: { region: 'caribbean', minDay: 5, conflictsWithFlags: ['map_fragment_1'], probability: 0.05 },
@@ -619,7 +619,7 @@ export const events: GameEvent[] = [
   {
     id: 205,
     type: 'treasure',
-    sceneKey: 'chart',
+    sceneKey: 'chart_unknown',
     title: '海图残片·黄金海岸',
     description: '埃尔米纳城堡的石墙上嵌着一张古海图碎片——它与你手中的残片严丝合缝。',
     triggerCondition: { region: 'africa', minDay: 5, conflictsWithFlags: ['map_fragment_2'], probability: 0.05 },
@@ -643,7 +643,7 @@ export const events: GameEvent[] = [
   {
     id: 206,
     type: 'treasure',
-    sceneKey: 'chart',
+    sceneKey: 'chart_unknown',
     title: '海图残片·东方',
     description: '马六甲一间华人商行的库房里，老板娘拿旧海图垫茶壶——那羊皮纸的质地，和你收集的两块一模一样。',
     triggerCondition: { region: 'asia', minDay: 5, conflictsWithFlags: ['map_fragment_3'], probability: 0.05 },
@@ -694,7 +694,7 @@ export const events: GameEvent[] = [
   {
     id: 208,
     type: 'smuggle',
-    sceneKey: 'smuggle',
+    sceneKey: 'smuggle_night',
     title: '午夜走私者',
     description: '午夜，一艘无旗小船无声贴近船舷。斗笠下露出精明的脸："船长，做笔小买卖？禁运香料，比市价低一半。"',
     triggerCondition: { minDay: 12, probability: 0.07 },
@@ -726,7 +726,7 @@ export const events: GameEvent[] = [
   {
     id: 209,
     type: 'smuggle',
-    sceneKey: 'smuggle',
+    sceneKey: 'smuggle_night',
     title: '走私者的老朋友',
     description: '暗礁湾，无旗小船等在落日里。斗笠人搬出包铁大箱："一整箱禁运广东瓷器，运到阿姆斯特丹值十倍价。"',
     triggerCondition: { minDay: 12, requiresFlags: ['smuggler_contact'], probability: 0.5 },
@@ -933,7 +933,7 @@ export const events: GameEvent[] = [
   {
     id: 216,
     type: 'historical',
-    sceneKey: 'chart',
+    sceneKey: 'chart_unknown',
     title: '漂流瓶的密信',
     description: '墨绿漂流瓶撞上船舷，蜜蜡封口。信上字迹急促："若拾得此信，请按附图坐标寻访南礁——愿以半数相赠。"',
     triggerCondition: { minDay: 5, probability: 0.07 },
@@ -983,7 +983,7 @@ export const events: GameEvent[] = [
   {
     id: 218,
     type: 'pirate',
-    sceneKey: 'pirate',
+    sceneKey: 'pirate_board',
     title: '黑胡子的传说',
     description: '三角帽、黑胡子、插在头发里的引信——加勒比海最恐怖的噩梦就站在对面船尾，他的船切断了你们的水路。',
     triggerCondition: { region: 'caribbean', minDay: 25, probability: 0.04 },
@@ -1097,7 +1097,7 @@ export const events: GameEvent[] = [
   {
     id: 230,
     type: 'faction',
-    sceneKey: 'navy',
+    sceneKey: 'navy_board',
     title: '王室的密令',
     description: '塞维利亚宫务官递来火漆羊皮筒——国王要你把密函送到里斯本，期限十四天。擅启者，绞。',
     triggerCondition: { factionMin: { crown: 30 }, minDay: 15, probability: 0.10 },
@@ -1144,7 +1144,7 @@ export const events: GameEvent[] = [
   {
     id: 231,
     type: 'faction',
-    sceneKey: 'chart',
+    sceneKey: 'chart_night',
     title: '学者的委托',
     description: '里斯本的学者公会托人带来一只檀木盒：三百金币，换南方航线上一种"羽纹会随星图转动"的鸟的标本。',
     triggerCondition: { factionMin: { scholars: 30 }, minDay: 20, probability: 0.09 },
@@ -1462,7 +1462,7 @@ export const events: GameEvent[] = [
   {
     id: 241,
     type: 'crew',
-    sceneKey: 'smuggle',
+    sceneKey: 'smuggle_night',
     title: '胡安的老关系',
     description: '托尔图加的雾夜里，一条小舢板靠上你的船。船上是胡安全——当年一起挂黑旗的老弟兄，只求借船号一用。',
     triggerCondition: { requiresCrew: ['corsair'], minDay: 20, probability: 0.10 },
@@ -1528,7 +1528,7 @@ export const events: GameEvent[] = [
   {
     id: 243,
     type: 'reckoning',
-    sceneKey: 'pirate',
+    sceneKey: 'pirate_board',
     title: '俘虏的处置',
     description: '一场短促的交战后，你们俘了三个海盗。按惯例该绞死或卖作奴隶；按新颁的教宗法令，他们是"可以悔改的罪人"。',
     triggerCondition: { minDay: 12, probability: 0.07 },
@@ -1560,7 +1560,7 @@ export const events: GameEvent[] = [
   {
     id: 244,
     type: 'reckoning',
-    sceneKey: 'treasure',
+    sceneKey: 'treasure_dig',
     title: '意外之财',
     description: '风暴过后，海滩上滚着一只未知商船的箱子：两百金币、一袋陌生种子、一本文字古怪的账册。四下无船，无人认领。',
     triggerCondition: { minDay: 12, probability: 0.07 },
@@ -1623,7 +1623,7 @@ export const events: GameEvent[] = [
   {
     id: 246,
     type: 'reckoning',
-    sceneKey: 'chart',
+    sceneKey: 'chart_night',
     title: '发现物的归属',
     description: '无名礁石群里捞起一只密封铜匣：一卷异邦文字的海图，一枚看不出年号的印章。行商说值千金，宫务官说归王室。',
     triggerCondition: { minDay: 12, probability: 0.07 },
@@ -1758,7 +1758,7 @@ export const events: GameEvent[] = [
   {
     id: 250,
     type: 'crew',
-    sceneKey: 'market',
+    sceneKey: 'market_stall',
     title: '伊斯梅尔的两句',
     description: '市集上两个商人用土话争价。伊斯梅尔低声说："他们吵的是你——一个要加三成，一个嫌太黑。"',
     triggerCondition: { requiresCrew: ['interpreter'], minDay: 18, probability: 0.10 },
@@ -1820,7 +1820,7 @@ export const events: GameEvent[] = [
   {
     id: 252,
     type: 'crew',
-    sceneKey: 'market',
+    sceneKey: 'market_stall',
     title: '多娜的舱位',
     description: '她开出条件：租下你一半舱位三个月，先付六百金——但这三个月航线得听她的。',
     triggerCondition: { requiresCrew: ['merchant'], minDay: 20, probability: 0.10 },

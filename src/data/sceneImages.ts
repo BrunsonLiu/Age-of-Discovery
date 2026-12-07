@@ -49,6 +49,35 @@ export const SCENE_IMAGES: Record<string, string> = {
   doldrums: `${BASE}assets/scenes/d23.webp`,
   cape: `${BASE}assets/scenes/d24.webp`,
   mutiny: `${BASE}assets/scenes/d25.webp`,
+  /*
+   * 第六批（2026-12-07）：d26-d33 不是"补空缺"，是**拆重复**。
+   *
+   * 原来 25 个 key 撑 63 处引用：`chart` 一个场景被 9 个事件共用、`pirate` 6 个、
+   * `smuggle` 4 个、`navy` 4 个、`island` 4 个 —— 同一张画在一局里反复出现，
+   * 是这套插图现在最容易被看穿的地方（玩家第三次看到"航海图室"就明白了）。
+   *
+   * 拆法只按**画面本身说了什么**，不按事件类型：
+   *   chart_night   灯下的海图桌，星盘与分规 → 学者委托 / 发现物的归属
+   *   chart_unknown 海图边缘一片空白，烛光     → 三块海图残片 / 漂流瓶的密信
+   *   pirate_board  两船并排、接舷白刃         → 黑旗飘扬 / 南洋海盗 / 黑胡子 / 俘虏的处置
+   *   navy_board    军官提灯登船               → 王室的密令（宫务官登船传令）
+   *   smuggle_night 夜里小船靠舷、遮灯交接     → 午夜走私者 / 老朋友 / 胡安的老关系
+   *   island_water  荒岛溪流取水               → 海岛补给站
+   *   treasure_dig  沙坑里挖出的箱子           → 意外之财
+   *   market_stall  港口集市摊位               → 伊斯梅尔的两句 / 多娜的舱位
+   * 剩下的仍用原 key（通缉令、独眼玛格、舰队、岛民宴席…）：那些画面本来就对。
+   *
+   * 尺寸与 d01-d14 同为 1200×675（容器 400:140 会上下裁 18.9%），
+   * 所以构图要求同一条：**底部 15% 不放重要主体**（事件卡下沿会压字）。
+   */
+  chart_night: `${BASE}assets/scenes/d26.webp`,
+  chart_unknown: `${BASE}assets/scenes/d27.webp`,
+  pirate_board: `${BASE}assets/scenes/d28.webp`,
+  navy_board: `${BASE}assets/scenes/d29.webp`,
+  smuggle_night: `${BASE}assets/scenes/d30.webp`,
+  island_water: `${BASE}assets/scenes/d31.webp`,
+  treasure_dig: `${BASE}assets/scenes/d32.webp`,
+  market_stall: `${BASE}assets/scenes/d33.webp`,
 }
 
 export function sceneImage(sceneKey?: string): string | undefined {

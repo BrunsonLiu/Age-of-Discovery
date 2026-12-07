@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Anchor, Compass, Flag, Lock, MapPin, Package, ScrollText, Sparkles } from 'lucide-react'
+import { Anchor, Compass, Flag, Lock, MapPin, ScrollText, Sparkles } from 'lucide-react'
 import { useGameStore } from '@/store/useGameStore'
 import { useMapStore } from '@/store/useMapStore'
 import { ports } from '@/data/ports'
@@ -9,6 +9,7 @@ import { RELICS, relicDistanceNm, relicInSeason } from '@/data/relics'
 import { ALL_SEASONS } from '@/utils/season'
 import { REGION_CN, countEchoes, echoDayFor } from '@/data/logbook'
 import { logbookArt } from '@/data/logbookArt'
+import { debrisArt, legendArt, relicArt } from '@/data/artImages'
 import { clueCenter } from '@/utils/harbor'
 import { legendDistanceNm, nationById, storyStep } from '@/data/nations'
 import { portThumb } from '@/data/portImages'
@@ -105,7 +106,19 @@ export function SightingsView() {
                * 72px 高是量出来的：面板内容宽约 296，296/72≈4.1:1，与港口图的
                * 3.6:1 只差一点上下裁切；再高就开始抢正文，再矮看不出是哪个城。
                */
-              const art = idx === 0 ? logbookArt(entry.portId) : undefined
+              const art = idx === 0
+                ? (entry.kind === 'legend'
+                  ? legendArt(entry.id.replace(/^legend-/, ''))
+                  : logbookArt(entry.portId))
+                : undefined
+              /*
+               * 【传说页的横幅要按 16:9 走，不能套港口那条 72px】
+               * 港口图是 3.6:1、横幅 296×72 是 4.1:1，只上下裁一点；
+               * 传说是 16:9（1.78:1），塞进 4.1:1 等于只留 43% 的高度——
+               * 归墟那个漩涡的旋心正好会被裁掉。
+               * 所以传说页用满幅 16:9：那是"一幅画"，不是"一条横幅"。
+               */
+              const artWide = entry.kind === 'legend'
               return (
                 <article
                   key={entry.id}
@@ -125,7 +138,9 @@ export function SightingsView() {
                 >
                   {art && (
                     <div
-                      className="relative -mx-2.5 -mt-2 mb-2 h-[72px] overflow-hidden rounded-t-[5px]"
+                      className={`relative -mx-2.5 -mt-2 mb-2 overflow-hidden rounded-t-[5px] ${
+                        artWide ? 'aspect-[16/9]' : 'h-[72px]'
+                      }`}
                       style={{
                         // 与港口面板同一套"装裱"：外金线 + 内暗卡纸 + 内侧暗角。
                         // 不装裱的话，这张写实油画贴在羊皮纸上会读成"贴图"，
@@ -140,7 +155,7 @@ export function SightingsView() {
                         aria-hidden="true"
                         data-testid="logbook-art"
                         className="w-full h-full object-cover"
-                        style={{ objectPosition: 'center 42%' }}
+                        style={{ objectPosition: artWide ? 'center' : 'center 42%' }}
                         onError={e => { (e.currentTarget.parentElement as HTMLElement).style.display = 'none' }}
                       />
                     </div>
@@ -247,6 +262,158 @@ function AtlasCell({
         </span>
       </span>
       <span className="block text-xs font-serif text-gold-500 mt-0.5 truncate">{sub}</span>
+    </button>
+  )
+}
+
+/**
+ * 图鉴里"有画"的那种格：一张图 + 一行名 + 一行注。
+ *
+ * 【为什么单开一个组件，不往 AtlasCell 里加个 art 参数】
+ * AtlasCell 是一行「13px 图标 + 名字 + 注」，高度 44px；
+ * 这里要的是「64px 物件 + 名字 + 注」，是**卡**不是行。
+ * 硬塞进同一个组件，等于让所有格子都跟着长高 —— 成就、区域那些格子
+ * 本来就不需要画（它们代表"一类"，没有具体物件可画）。
+ *
+ * 【没拾到的格子不显示图】
+ * 遗物/漂流物在册子里是"你见过没有"的问题，不是线索题。
+ * 提前把图漏出来，等于把"海面上那根白骨长什么样"先剧透了，
+ * 而它本来该在你开过去、看见它的那一秒才第一次出现。
+ * 所以未拾到只留一个同样大小的暗位 + 锁 —— 格子高度不变，
+ * 拾到之后是从"空位"变成"画"，不是整页重排。
+ *
+ * 【尺寸】遗物 64px、漂流物 56px（素材按 2 倍落盘，见 scripts/batch06_to_webp.mjs）。
+ * 传说不走这个格子 —— 它是整幅插画，见下面 LegendCard。
+ */
+function AtlasArtCell({
+  label, sub, found, art, heard = false, onClick, testId, px = 64,
+}: {
+  label: string
+  sub: string
+  found: boolean
+  art?: string
+  heard?: boolean
+  onClick: () => void
+  testId?: string
+  px?: number
+}) {
+  const showName = found || heard
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={found ? label : heard ? `${label} · ${sub}` : `${sub} · 还没见过`}
+      data-found={found ? '1' : '0'}
+      data-testid={testId}
+      className={`w-full overflow-hidden rounded border text-left press transition-colors ${
+        found
+          ? 'border-gold-500/45 bg-gold-700/15 hover:bg-gold-700/25'
+          : heard
+            ? 'border-gold-600/40 bg-black/20 hover:border-gold-500/60'
+            : 'border-gold-700/25 hover:border-gold-600/40'
+      }`}
+    >
+      <span
+        className="relative flex w-full items-center justify-center overflow-hidden bg-black/35"
+        style={{ height: px }}
+      >
+        {found && art ? (
+          <img
+            src={art}
+            alt=""
+            aria-hidden="true"
+            data-testid="atlas-art"
+            loading="lazy"
+            decoding="async"
+            className="h-full w-auto max-w-full object-contain"
+            style={{ height: px - 8 }}
+            onError={e => { (e.currentTarget.style.display = 'none') }}
+          />
+        ) : (
+          <Lock size={found ? 13 : 15} className="text-gold-500/50" aria-hidden="true" />
+        )}
+      </span>
+      <span className="block px-2 py-1.5">
+        <span className={`block t-caption font-serif truncate ${found ? 'text-gold-100' : heard ? 'text-gold-300' : 'text-gold-500'}`}>
+          {showName ? label : '？'}
+        </span>
+        <span className="block text-xs font-serif text-gold-500 mt-0.5 truncate">{sub}</span>
+      </span>
+    </button>
+  )
+}
+
+/**
+ * 图鉴的传说格：横幅大卡（图在左，名在右）。
+ *
+ * 【为什么它不能和遗物一样做成小方格】
+ * 传说的素材是 640×360 的整幅插画（`assets/legends/`），
+ * 而遗物/漂流物是 128 的画布图标。第一版把它也塞进 4 列网格里，
+ * 一格只有 244px 宽 —— 16:9 落到 244×137，一张横构图的插画缩成了邮票，
+ * 画的是什么根本看不出，"应验了"这件事反而比一句文字还没有分量。
+ * 量的数：1440 宽下 244×137；手机 390 下更小。
+ * 所以它是这一页唯一破格的元素：横向卡片，图占 46%、按 16:9 自己定高。
+ *
+ * 【为什么未应验时连图框都不留】
+ * 别的格子未拾到是"同样大小的暗位 + 锁"，因为格子高度不变才不会重排。
+ * 这里反过来：给一张空画框等于在册子里摆一块 500×280 的空白，
+ * 比不摆更难看；而传说"没寻见"本来就只需要一行字（名字从一开始就写着）。
+ * 所以未应验 = 纯文字行，应验后才长出画来。
+ */
+function LegendCard({
+  id, name, sub, note, found, art, onClick,
+}: {
+  id: string
+  name: string
+  sub: string
+  note?: string
+  found: boolean
+  art?: string
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={found ? `${name} · 已应验` : `${name} · 还没应验`}
+      data-found={found ? '1' : '0'}
+      data-testid={`atlas-legend-${id}`}
+      className={`flex w-full flex-col overflow-hidden rounded border text-left press transition-colors sm:flex-row ${
+        found
+          ? 'border-gold-500/45 bg-gold-700/15 hover:bg-gold-700/25'
+          : 'border-gold-600/40 bg-black/20 hover:border-gold-500/60'
+      }`}
+    >
+      {found && art && (
+        <span className="relative block aspect-[16/9] w-full shrink-0 overflow-hidden bg-black/35 sm:w-[46%]">
+          <img
+            src={art}
+            alt=""
+            aria-hidden="true"
+            data-testid="atlas-art"
+            loading="lazy"
+            decoding="async"
+            className="absolute inset-0 h-full w-full object-cover"
+            onError={e => { (e.currentTarget.style.display = 'none') }}
+          />
+        </span>
+      )}
+      <span className="flex min-w-0 flex-1 flex-col justify-center gap-1 px-3 py-3">
+        <span className="flex items-center gap-1.5">
+          {!found && <Lock size={13} className="shrink-0 text-gold-500/50" aria-hidden="true" />}
+          <span className={`truncate font-serif t-body ${found ? 'text-gold-100' : 'text-gold-300'}`}>{name}</span>
+        </span>
+        <span className="font-serif t-caption text-gold-500">{sub}</span>
+        {/*
+          已应验时把"当时那句话"也放进卡里（两行截断）。
+          【为什么】图占 46%，右半边如果只放名字和一行副标题，
+          在 1080 正文里就是一大片空铜板 —— 量的数：右栏 560×258 只有两行字。
+          这句话本来就是应按验后该读到的原文（点开回执是全文），放在这里不算剧透。
+        */}
+        {note && (
+          <span className="line-clamp-2 font-serif t-body leading-snug text-gold-400">{note}</span>
+        )}
+      </span>
     </button>
   )
 }
@@ -436,45 +603,43 @@ export function AtlasView() {
       {nation && (
         <>
           <SectionTitle right={gotLegends.has(routesNation.legend.id) ? '已应验' : '未应验'}>传说</SectionTitle>
-          <div className={ATLAS_GRID}>
-            <AtlasCell
-              testId={`atlas-legend-${routesNation.legend.id}`}
-              label={routesNation.legend.name}
-              heard
-              sub={gotLegends.has(routesNation.legend.id)
-                ? `传说 · ${routesNation.short}人说的那件事，你亲眼见到了`
-                : '传说 · 还没到过那片海'}
-              found={gotLegends.has(routesNation.legend.id)}
-              icon={<Compass size={13} />}
-              onClick={() => {
-                const lg = routesNation.legend
-                if (gotLegends.has(lg.id)) {
-                  /*
-                   * 【已应验的传说：翻到那句话，而不是关掉册子】
-                   * 原来这里和港口/遗物一样 closeRecords()——册子一关，
-                   * 刚写进 detail 的那句原文跟着整页卸载，玩家点了只看见
-                   * 海图挪了一下，"当时那句话"根本没出现（e2e 两条红）。
-                   * 传说这一格的价值就是那句原文，所以停在册子里读，
-                   * 海图中心也一起挪过去，合上册子人已经在那片海。
-                   */
-                  setDetail(lg.line)
-                  setCenter([lg.lat, lg.lng])
-                  return
-                }
+          <LegendCard
+            id={routesNation.legend.id}
+            name={routesNation.legend.name}
+            art={legendArt(routesNation.legend.id)}
+            sub={gotLegends.has(routesNation.legend.id)
+              ? `传说 · ${routesNation.short}人说的那件事，你亲眼见到了`
+              : '传说 · 还没到过那片海'}
+            note={gotLegends.has(routesNation.legend.id) ? routesNation.legend.line : undefined}
+            found={gotLegends.has(routesNation.legend.id)}
+            onClick={() => {
+              const lg = routesNation.legend
+              if (gotLegends.has(lg.id)) {
                 /*
-                 * 没应验的传说：给**真实距离**并把海图挪过去，但不关册子
-                 * （与未拾到的遗物同一套回执，见下方 relic 分支）。
-                 * 距离是玩家判断"这趟值不值得绕"的那个数，必须给。
+                 * 【已应验的传说：翻到那句话，而不是关掉册子】
+                 * 原来这里和港口/遗物一样 closeRecords()——册子一关，
+                 * 刚写进 detail 的那句原文跟着整页卸载，玩家点了只看见
+                 * 海图挪了一下，"当时那句话"根本没出现（e2e 两条红）。
+                 * 传说这一格的价值就是那句原文，所以停在册子里读，
+                 * 海图中心也一起挪过去，合上册子人已经在那片海。
                  */
-                const pos = shipPosition
-                const nm = pos ? Math.round(legendDistanceNm(pos[0], pos[1], lg)) : null
-                setDetail(nm != null
-                  ? `传说还在那片海上。离你 ${nm.toLocaleString('zh-CN')} 海里。`
-                  : '传说还在那片海上——开过去，进 90 海里就能看见。')
+                setDetail(lg.line)
                 setCenter([lg.lat, lg.lng])
-              }}
-            />
-          </div>
+                return
+              }
+              /*
+               * 没应验的传说：给**真实距离**并把海图挪过去，但不关册子
+               * （与未拾到的遗物同一套回执，见下方 relic 分支）。
+               * 距离是玩家判断"这趟值不值得绕"的那个数，必须给。
+               */
+              const pos = shipPosition
+              const nm = pos ? Math.round(legendDistanceNm(pos[0], pos[1], lg)) : null
+              setDetail(nm != null
+                ? `传说还在那片海上。离你 ${nm.toLocaleString('zh-CN')} 海里。`
+                : '传说还在那片海上——开过去，进 90 海里就能看见。')
+              setCenter([lg.lat, lg.lng])
+            }}
+          />
         </>
       )}
 
@@ -560,12 +725,18 @@ export function AtlasView() {
       <SectionTitle right={`${collected.length}/${debrisKinds.length}`}>海上拾遗</SectionTitle>
       <div className={ATLAS_GRID}>
         {debrisKinds.map(kind => (
-          <AtlasCell
+          /*
+           * 2026-12-07：四个格子原来是同一个 Package 图标 —— 桶、箱、钱、瓶
+           * 长得一模一样，玩家捞到第四种也看不出是新东西。换成真图（56px）。
+           */
+          <AtlasArtCell
             key={kind}
+            testId={`atlas-debris-${kind}`}
             label={DEBRIS_INFO[kind].label}
             sub="漂流物"
             found={gotDebris.has(kind)}
-            icon={<Package size={13} />}
+            art={debrisArt(kind)}
+            px={56}
             onClick={() => setDetail(gotDebris.has(kind) ? DEBRIS_INFO[kind].hint : '海面上还会漂来东西，看见捞起来就是。')}
           />
         ))}
@@ -579,10 +750,17 @@ export function AtlasView() {
       <SectionTitle right={`${gotRelics.size}/${RELICS.length}`}>海上遗物</SectionTitle>
       <div className={ATLAS_GRID}>
         {RELICS.map(r => (
-          <AtlasCell
+          /*
+           * 2026-12-07：从 13px 的通用罗盘图标换成真图（64px）。
+           * 九件遗物原来在册子里长得几乎一样，玩家收齐了也分不清哪件是哪件 ——
+           * 而"我认得那根白骨"正是这套东西存在的理由。
+           */
+          <AtlasArtCell
             key={r.id}
             testId={`atlas-relic-${r.id}`}
             label={r.name}
+            art={relicArt(r.id)}
+            px={64}
             /*
              * 不在此季的遗物：格子里写「此季不在」。
              * 这不是提示语，是事实——海面上此刻真的没有它（换季才回来）。
@@ -591,7 +769,6 @@ export function AtlasView() {
               ? `${r.lore === 'history' ? '史迹' : '传说'} · ${relicInSeason(r, day) ? '此季在' : '此季不在'}`
               : (r.lore === 'history' ? '史迹' : '传说')}
             found={gotRelics.has(r.id)}
-            icon={<Compass size={13} />}
             onClick={() => {
               if (!gotRelics.has(r.id)) {
                 if (!relicInSeason(r, day)) {
