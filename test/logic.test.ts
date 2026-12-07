@@ -14991,8 +14991,16 @@ console.log('\n== 天数口径守卫 ==')
     assert(/<img[\s\S]*?src=\{src\}/.test(cardBody), '港口卡里真的渲染了一张 <img>')
     assert(/loading="lazy"/.test(cardBody), '港口卡的图是懒加载（册子一开不必等全部小图）')
     assert(/还没靠过的岸/.test(atlasSrc), '未靠过的港单独一组，不跟着做成大卡')
-    assert(/ports\.filter\(p => !gotPorts\.has\(p\.id\)\)/.test(atlasSrc),
+    /*
+     * 这条原来写的是整句 `ports.filter(p => !gotPorts.has(p.id))`。
+     * 2026-12-08 港口段改成**按海域分块**（一个海域一块，块头写「已点亮 N / M」），
+     * 过滤变成了块内的 `all.filter(...)` —— 判据不该锁死"从哪个数组过滤"，
+     * 该锁的是"未靠过的港是过滤出来的、不是把 21 个都做成大卡"。
+     */
+    assert(/\.filter\(p => !gotPorts\.has\(p\.id\)\)/.test(atlasSrc),
       '未靠过的港走 filter 出来的小格（不是全 21 个都做成大卡）')
+    assert(/data-testid=\{`atlas-region-\$\{r\}`\}/.test(atlasSrc),
+      '未点亮的港按海域分块（块头带本海域进度；交错排列时同一个标签隔一格就断一次）')
   }
   const storeSrc3 = readFileSync(join(process.cwd(), 'src', 'store', 'useGameStore.ts'), 'utf8')
   assert(/makeTitleEntry\(finaleClaim/.test(storeSrc3), '名号走的是与其它称号同一条写入路径（写进册子）')

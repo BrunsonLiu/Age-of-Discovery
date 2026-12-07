@@ -502,6 +502,13 @@ function SectionTitle({ children, right, className = '!mt-7' }: {
  */
 const ATLAS_GRID = 'grid grid-cols-2 min-[420px]:grid-cols-3 xl:grid-cols-4 gap-1.5'
 
+/**
+ * 图鉴里「港口」一段的海域陈列顺序 = `REGION_CN` 的键顺序（加勒比 / 欧洲 / 非洲 / 东方）。
+ * 未点亮的格子按它分组后再按 id 排：副标题是海域名，交错排列时同一个标签隔一格就断一次，
+ * 等于没标（成就那一段早就按"墙"排过，港口这一段 2026-12-08 才补上）。
+ */
+const REGION_ORDER = Object.keys(REGION_CN) as (keyof typeof REGION_CN)[]
+
 export function AtlasView() {
   const discoveredPorts = useGameStore(s => s.discoveredPorts)
   const earned = useGameStore(s => s.achievements)
@@ -650,6 +657,15 @@ export function AtlasView() {
         已靠过的岸才配得上那格画（这是玩家真的看见过的地方），
         没靠过的仍旧是一行小格，与下面的成就、遗物同一密度。
         光标那一行的总数（8/21）数的是全部港口，不是画廊里那几张。
+
+        【2026-12-08：未点亮的格子按海域排，并在上面给一行「每个海域点亮了几个」】
+        原来这 20 格按 `ports` 表的原始顺序排，副标题是海域名，于是网格读出来是
+        「加勒比 / 加勒比 / 欧洲 / 加勒比 / 欧洲 / 非洲 …」——**同一个标签隔一格就断一次，
+        等于没标**。这正是成就那一段早就修过的同一个问题（见下方"按墙排序"的注释），
+        港口这一段的排序当时漏了。
+        排序不改任何判定，只改陈列顺序；海域进度那一行回答的是"我还差多少"，
+        这是图鉴作为收集册唯一该给的压力，且它不给任何"往哪开"的指引
+        （与「不去也没关系」同一立场）。
       */}
       <SectionTitle right={`${discoveredPorts.length}/${ports.length}`}>港口</SectionTitle>
       {discoveredPorts.length > 0 && (
@@ -672,21 +688,59 @@ export function AtlasView() {
           <p className="!mt-5 text-gold-600 t-caption font-serif">
             还没靠过的岸 · 去了自然就点亮，不去也没关系
           </p>
-          <div className={ATLAS_GRID}>
-            {ports.filter(p => !gotPorts.has(p.id)).map(p => (
-              <AtlasCell
-                key={p.id}
-                label={p.nameCn}
-                sub={REGION_CN[p.region] ?? ''}
-                found={false}
-                testId={`atlas-unfound-${p.id}`}
-                icon={<Anchor size={13} />}
-                onClick={() => setDetail(
-                  `${REGION_CN[p.region] ?? '那片海'}还有没靠过的岸。去了自然就点亮，不去也没关系。`,
-                )}
-              />
-            ))}
-          </div>
+          {/*
+            【一个海域一个块，块头带本海域的点亮进度】
+            只按海域排序还不够：四列网格是连续流，第二行照样会读成
+            「加勒比 · 加勒比 · 加勒比 · 欧洲」—— 边界落在行中间，分组等于没分。
+            现在每个海域自己一块，块头写「加勒比 · 已点亮 0 / 7」：
+            玩家问的是"这片海我还差几个"，而 20 个一模一样的「？」回答不了这个问题。
+            进度只写"已点亮 / 总数"，不再写"还剩 N 座" —— 剩下的就是下面那些格子，
+            把 7−0 再算一遍印出来，等于让玩家做一次没必要的算术。
+          */}
+          {REGION_ORDER.map((r) => {
+            const all = ports.filter(p => p.region === r)
+            const missing = all.filter(p => !gotPorts.has(p.id)).sort((a, b) => a.id - b.id)
+            if (missing.length === 0) return null
+            const lit = all.length - missing.length
+            return (
+              <div key={r} data-testid={`atlas-region-${r}`} data-got={lit} data-all={all.length}>
+                <p className="!mt-3 mb-1 flex items-baseline gap-2 t-caption font-serif">
+                  <span className="text-gold-300 tracking-[0.1em]">{REGION_CN[r] ?? r}</span>
+                  <span className="text-gold-500">已点亮</span>
+                  <span className="tabular-nums">
+                    <span className={lit > 0 ? 'text-gold-200' : 'text-gold-400'}>{lit}</span>
+                    <span className="text-gold-700"> / </span>
+                    <span className="text-gold-400">{all.length}</span>
+                  </span>
+                </p>
+                <div className={ATLAS_GRID}>
+                  {missing.map((p) => (
+                    <AtlasCell
+                      key={p.id}
+                      label={p.nameCn}
+                      /*
+                       * 副标题原来只写海域名 —— 分块之后块头已经写着「加勒比」，
+                       * 格子里再写 7 遍同一个词，就是项目里批评过的那种噪点
+                       * （成就那 17 格曾经 17 次写「成就」）。改成**这片海里的第几座**：
+                       * 一格一个身份，册子读起来才是"还差几格"，不是七块一样的灰。
+                       *
+                       * 序号取的是**这个海域全表**里的位置，不是"未点亮列表"里的位置：
+                       * 欧洲已点亮第 1 座，剩下四格若标成「第 1~4 座」，屏上的数就与
+                       * 实际不符（真实是第 2~5 座）。空出来的号本身就是"这座已经有了"。
+                       */
+                      sub={`${REGION_CN[p.region] ?? ''} · 第 ${all.findIndex(x => x.id === p.id) + 1} 座`}
+                      found={false}
+                      testId={`atlas-unfound-${p.id}`}
+                      icon={<Anchor size={13} />}
+                      onClick={() => setDetail(
+                        `${REGION_CN[p.region] ?? '那片海'}还有没靠过的岸。去了自然就点亮，不去也没关系。`,
+                      )}
+                    />
+                  ))}
+                </div>
+              </div>
+            )
+          })}
         </>
       )}
 

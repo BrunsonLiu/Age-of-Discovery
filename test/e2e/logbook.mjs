@@ -177,6 +177,73 @@ const atlasEcho = await page.evaluate(() => {
 })
 check(/应验的线索\s*1 句/.test(atlasEcho), '图鉴个人纪录从日志推导出「1 句」，不写死')
 
+/*
+ * ---- 港口段按海域分块 (2026-12-08) ----
+ *
+ * 原来 20 个未点亮的格子按 `ports` 表原始顺序排，副标题是海域名 ——
+ * 网格读出来是「加勒比 / 加勒比 / 欧洲 / 加勒比 …」，同一个标签隔一格就断一次；
+ * 而且 20 个「？」的副标题只有 4 种取值，玩家分不出哪个是哪个，
+ * 也看不出"这片海还差几座"。
+ *
+ * 现在一个海域一块、块头写「已点亮 N / M」、格子副标题是这片海里的第几座。
+ * 判据必须落在**几何与文本两侧**：块内格子不许跨块（按块归属量），
+ * 序号必须是"全表位置"（跳过已点亮的那几座，不是从 1 连号）。
+ */
+{
+  const venue = await page.evaluate(async () => {
+    const { ports } = await import('/Age-of-Discovery/src/data/ports.ts')
+    const { REGION_CN } = await import('/Age-of-Discovery/src/data/logbook.ts')
+    const got = new Set(window.__gameStore.getState().discoveredPorts)
+    const blocks = [...document.querySelectorAll('[data-testid^="atlas-region-"]')].map((el) => ({
+      region: el.dataset.testid.replace('atlas-region-', ''),
+      got: Number(el.dataset.got),
+      all: Number(el.dataset.all),
+      head: (el.querySelector('p')?.innerText ?? '').replace(/\s+/g, ' ').trim(),
+      cells: [...el.querySelectorAll('[data-testid^="atlas-unfound-"]')].map((c) => ({
+        id: Number(c.dataset.testid.replace('atlas-unfound-', '')),
+        sub: (c.querySelectorAll('span')[c.querySelectorAll('span').length - 1]?.innerText ?? '').trim(),
+        inRegion: c.closest('[data-testid^="atlas-region-"]')?.dataset.testid.replace('atlas-region-', '') ?? null,
+      })),
+    }))
+    /* 期望值全部从数据表算：每个海域的总数、已点亮数、每座港在这片海里的位置 */
+    const expect = {}
+    for (const r of Object.keys(REGION_CN)) {
+      const list = ports.filter((p) => p.region === r).sort((a, b) => a.id - b.id)
+      expect[r] = {
+        all: list.length,
+        got: list.filter((p) => got.has(p.id)).length,
+        pos: Object.fromEntries(list.map((p, i) => [p.id, i + 1])),
+        nameCn: REGION_CN[r],
+      }
+    }
+    return { blocks, expect, portTotal: ports.length }
+  })
+  const { blocks, expect: ex, portTotal } = venue
+  const litTotal = Object.values(ex).reduce((s, r) => s + r.got, 0)
+  check(blocks.length > 0, `港口段按海域分块（实测 ${blocks.length} 块）`)
+  check(Object.values(ex).every((r) => r.got === r.all) === false || blocks.length === 0,
+    '还有没点亮的港口时才分块（全点亮就不该有这一段的块）')
+  check(blocks.every((b) => ex[b.region] && b.all === ex[b.region].all),
+    '每块的总数取自数据表（' + blocks.map((b) => `${b.region} ${b.all}`).join(' / ') + '）')
+  check(blocks.every((b) => b.got === ex[b.region].got),
+    `每块「已点亮 N」与 store 的 discoveredPorts 对账（${blocks.map((b) => `${b.region} ${b.got}`).join(' / ')}）`)
+  check(blocks.every((b) => b.cells.length === b.all - b.got),
+    '块内格子数 = 总数 − 已点亮（不多不少）')
+  check(blocks.every((b) => b.cells.every((c) => c.inRegion === b.region)),
+    '格子不许跨块（每个未点亮的港都在自己海域的块里）')
+  check(blocks.every((b) => b.head.includes(ex[b.region].nameCn) && new RegExp(`${b.got} ?/ ?${b.all}`).test(b.head)),
+    `块头写着「海域名 + 已点亮 N / M」（例：${blocks[0]?.head}）`)
+  /* 序号 = 全表位置：跳过已点亮的那几座，所以可能不从 1 连号 */
+  const badPos = blocks.flatMap((b) => b.cells.filter((c) => !new RegExp(`第 ${ex[b.region].pos[c.id]} 座`).test(c.sub)))
+  check(badPos.length === 0,
+    `格子序号取这片海的**全表位置**（已点亮的那座会空出来，错 ${badPos.length} 格）`)
+  const subs = blocks.flatMap((b) => b.cells.map((c) => c.sub))
+  check(new Set(subs).size === subs.length,
+    `${subs.length} 个未点亮格子的副标题两两不同（原来只有 4 种，写的是海域名）`)
+  check(litTotal + blocks.reduce((s, b) => s + b.cells.length, 0) === portTotal,
+    `已点亮 + 未点亮 = 全部 ${portTotal} 座港`)
+}
+
 await page.evaluate(() => {
   window.__mapStore.getState().setViewMode('harbor')
 })
