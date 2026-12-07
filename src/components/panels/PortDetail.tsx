@@ -14,7 +14,7 @@ import { CREW_CHARS } from '@/data/crewChars'
 import { officerPortrait, crewPortrait } from '@/data/portraits'
 import { portImage, harborBackdrop } from '@/data/portImages'
 import { portServiceMul, escortRewardMul } from '@/utils/crewPerks'
-import { repairCost, taskGold, supplyCost, supplyAmounts } from '@/utils/crewPerks'
+import { repairCost, taskGold, supplyCost, supplyAmounts, recruitOffer } from '@/utils/crewPerks'
 import { effectiveDelta } from '@/utils/effects'
 import { FACTIONS, portFaction, factionAttitude } from '@/data/factions'
 import { donatableRelics, donateFame, DONATE_DOUBLE_REP, DONATE_FAME } from '@/utils/donation'
@@ -293,10 +293,7 @@ export default function PortDetail() {
     nation, fleet.day, lastTributeDay, fleet.cargo, fleet.currentPortId, fleet.isSailing,
   )
 
-  const RECRUIT_COST = GAME_BALANCE.DEFAULT_RECRUIT_COUNT * GAME_BALANCE.CREW_COST_PER_PERSON
-
   const handleRecruit = (shipId: number) => {
-    if (fleet.gold < RECRUIT_COST) return
     recruitCrew(shipId, GAME_BALANCE.DEFAULT_RECRUIT_COUNT)
   }
 
@@ -948,17 +945,27 @@ export default function PortDetail() {
               <h4 className="text-gold-400 font-serif t-body tracking-[0.16em] mb-2 flex items-center gap-1">
                 <Users size={12} /> 招募船员
               </h4>
-              {fleet.ships.map(ship => (
+              {fleet.ships.map(ship => {
+                /*
+                 * 【最后一批必然不满 5 人，按钮不许照写 5 人 50 金】
+                 * 空位由 `recruitOffer` 与 store 一起算（同一个函数）：
+                 * 船 18/20 时写「+2人 · 20 金」，手里 30 金也是亮的。
+                 */
+                const offer = recruitOffer(
+                  ship.crew, ship.maxCrew,
+                  GAME_BALANCE.CREW_COST_PER_PERSON, GAME_BALANCE.DEFAULT_RECRUIT_COUNT,
+                )
+                return (
                 <div key={ship.id} className="flex items-center justify-between t-body mb-1">
                   <span className="text-gold-400 font-serif">{ship.name} ({ship.crew}/{ship.maxCrew})</span>
-                  {ship.crew < ship.maxCrew ? (
+                  {offer.count > 0 ? (
                     <ActionButton
                       onClick={() => handleRecruit(ship.id)}
-                      disabled={fleet.gold < RECRUIT_COST}
+                      disabled={fleet.gold < offer.cost}
                       disabledReason="金币不足"
                       variant="secondary"
                     >
-                      +{GAME_BALANCE.DEFAULT_RECRUIT_COUNT}人 · {RECRUIT_COST} 金
+                      +{offer.count}人 · {offer.cost} 金
                     </ActionButton>
                   ) : (
                     /*
@@ -970,7 +977,8 @@ export default function PortDetail() {
                     <span className="ink-good t-body">满员</span>
                   )}
                 </div>
-              ))}
+                )
+              })}
             </div>
           )}
 

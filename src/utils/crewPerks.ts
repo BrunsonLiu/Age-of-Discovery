@@ -145,6 +145,34 @@ export function supplyAmounts(
 }
 
 /**
+ * 一次招募实际招几人、花几金 —— **按钮上写的与 store 扣的唯一定义**。
+ *
+ * 【为什么必须抽出来】原来按钮写死「+5人 · 50 金」，而 store 里
+ * `actualCount = min(5, maxCrew - crew)`：船满员前最后一批**必然不满 5 人**。
+ * 开局旗舰 15/20 → 第一批正好 5 人；但被风暴/坏血病打死几个人之后
+ * （18/20 只剩 2 个空位）按钮仍写「+5人 · 50 金」：
+ *   · 手里 30 金 → 按钮是灰的，明明 2 人只需 20 金，招得起；
+ *   · 手里 50 金 → 点下去扣 20 得 2 人，屏幕上写着 50/5。
+ * 两个方向都是「屏幕数字 ≠ 实际变化」。
+ *
+ * 空位为 0 时返回 `{ count: 0, cost: 0 }`（调用方据此写「满员」，不渲染按钮）。
+ *
+ * @param crew 现有船员
+ * @param maxCrew 该船定员
+ * @param perPerson 每人价（CREW_COST_PER_PERSON）
+ * @param batch 一批想招几人（DEFAULT_RECRUIT_COUNT）
+ */
+export function recruitOffer(
+  crew: number,
+  maxCrew: number,
+  perPerson: number,
+  batch: number,
+): { count: number; cost: number } {
+  const count = Math.max(0, Math.min(batch, maxCrew - crew))
+  return { count, cost: count * perPerson }
+}
+
+/**
  * 「船上的人」的展示顺序：**要到危险线的人排最前**，其余保持上船顺序。
  *
  * 【为什么需要】这一栏原来直接用 store 里的数组（= 上船先后）。但忠诚 ≤ 25

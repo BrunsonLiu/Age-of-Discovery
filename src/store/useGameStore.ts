@@ -58,7 +58,7 @@ import { getRandomEvents, consumeEventFlags, RECENT_EVENT_WINDOW, isPirateRepell
 import { pickVoyageMod } from '@/data/voyageModifiers'
 import { moonEventMul } from '@/utils/moon'
 import { STANCES, segmentCountFor, nextSegmentBoundary, hazardLabel, dailyFoodUse, dailyWaterUse, dailyWearRate, settleWear } from '@/utils/segment'
-import { repairCost, taskGold, supplyCost, supplyAmounts, intelCost, portServiceMul, escortRewardMul, INTERPRETER_FACTION_MUL } from '@/utils/crewPerks'
+import { repairCost, taskGold, supplyCost, supplyAmounts, intelCost, portServiceMul, escortRewardMul, INTERPRETER_FACTION_MUL, recruitOffer } from '@/utils/crewPerks'
 import { donatableRelics, donateFame } from '@/utils/donation'
 import { rollSeaOmen } from '@/utils/seaOmen'
 import { canAfford, hasCargoSpace } from '@/utils/trade'
@@ -2301,12 +2301,18 @@ export const useGameStore = create<GameStore>()(
         if (!state.fleet.currentPortId) return state
         const port = ports.find(p => p.id === state.fleet.currentPortId)
         if (!port || !port.services.includes('recruit')) return state
-        if (state.fleet.gold < count * GAME_BALANCE.CREW_COST_PER_PERSON) return state
         const ship = state.fleet.ships.find(s => s.id === shipId)
         if (!ship) return state
-        const actualCount = Math.min(count, ship.maxCrew - ship.crew)
-        if (actualCount <= 0) return state
-        return { fleet: { ...state.fleet, gold: state.fleet.gold - actualCount * GAME_BALANCE.CREW_COST_PER_PERSON, ships: state.fleet.ships.map(s => s.id === shipId ? { ...s, crew: s.crew + actualCount } : s) } }
+        /*
+         * 【扣的是**实际**招到的那几个人】原来先按名义份数查钱（gold < 5×10 就返回），
+         * 而真正扣款按 `min(5, 空位)` —— 船只剩 2 个空位时，手里 30 金
+         * 明明招得起 2 人（20 金），却被名义价的 50 挡在门外。
+         * 折算交给 utils/crewPerks.recruitOffer（港口面板按钮用的是同一个函数）。
+         */
+        const offer = recruitOffer(ship.crew, ship.maxCrew, GAME_BALANCE.CREW_COST_PER_PERSON, count)
+        if (offer.count <= 0) return state
+        if (state.fleet.gold < offer.cost) return state
+        return { fleet: { ...state.fleet, gold: state.fleet.gold - offer.cost, ships: state.fleet.ships.map(s => s.id === shipId ? { ...s, crew: s.crew + offer.count } : s) } }
       }),
 
       buyShip: (templateKey) => set((state) => {

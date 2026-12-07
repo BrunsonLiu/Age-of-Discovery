@@ -126,7 +126,7 @@ import {
   dailyFoodUse, dailyWaterUse, dailyWearRate, settleWear, describeStanceTradeoff,
 } from '../src/utils/segment'
 import { generateRouteIntel, settleOfficerWages, advanceRivals, selectBuyPrice, selectSellPrice, selectPriceTone, OFFER_PRICE_RATIO, dynamicSellPrice, selectBestDeal, selectCargoSale, selectDealTalentBonus, selectReturnLeg, tickCrewLoyalty } from '../src/store/useGameStore'
-import { repairCost, taskGold, supplyCost, supplyAmounts, intelCost, CARPENTER_COST_MUL, MERCHANT_REWARD_MUL, INTERPRETER_FACTION_MUL, PATHFINDER_DISCOVERY_MUL } from '../src/utils/crewPerks'
+import { repairCost, taskGold, supplyCost, supplyAmounts, intelCost, recruitOffer, CARPENTER_COST_MUL, MERCHANT_REWARD_MUL, INTERPRETER_FACTION_MUL, PATHFINDER_DISCOVERY_MUL } from '../src/utils/crewPerks'
 import { FACTIONS, factionAttitude, portFaction, nextPerks, ownedPerks } from '../src/data/factions'
 import { CREW_CHARS, CREW_CHAR_MAP } from '../src/data/crewChars'
 import { TITLES, currentTitle, dominantAxis } from '../src/data/titles'
@@ -8540,6 +8540,62 @@ console.log('\n== 名义增减 vs 实际增减 ==')
 }
 
 /*
+ * 招募的最后一批：空位不满 5 人时，按钮上的人数与钱必须就是实际给的那一份。
+ *
+ * 2026-12-07 实测：`recruitCrew` 里 `actualCount = min(5, maxCrew - crew)`，
+ * 但「金币够不够」按名义的 5 人 ×10 金算，按钮文字也写死 5 人 50 金。
+ * 船 18/20、手里 30 金 —— 招 2 人只要 20 金，按钮却是灰的；
+ * 手里 50 金时点下去扣 20 得 2 人，屏幕上写的是 50 金 5 人。
+ *
+ * 现在折算只在 utils/crewPerks.recruitOffer 里做一次，界面与结算都调它。
+ */
+console.log('\n== 招募：最后一批不满 5 人 ==')
+{
+  const PER = GAME_BALANCE.CREW_COST_PER_PERSON
+  const BATCH = GAME_BALANCE.DEFAULT_RECRUIT_COUNT
+
+  // 纯函数：空位 / 空位超过一批 / 满员
+  assert(recruitOffer(15, 20, PER, BATCH).count === 5, '开局 15/20：一批正好 5 人')
+  const last = recruitOffer(18, 20, PER, BATCH)
+  assert(last.count === 2 && last.cost === 2 * PER,
+    `18/20 剩 2 位：给 2 人、收 ${2 * PER} 金（不是名义的 ${BATCH} 人 ${BATCH * PER} 金）`)
+  const full = recruitOffer(20, 20, PER, BATCH)
+  assert(full.count === 0 && full.cost === 0, '满员：0 人 0 金（界面据此写「满员」而不是灰按钮）')
+
+  // store：钱够这一次的实际价就必须能招（旧实现被名义价挡在门外）
+  const seedRecruit = (crew: number, gold: number) => {
+    const s = useGameStore.getState()
+    const id = s.fleet.flagshipId
+    useGameStore.setState({
+      fleet: {
+        ...s.fleet, currentPortId: 6, isSailing: false, day: 18, gold,
+        ships: s.fleet.ships.map(sh => (sh.id === id ? { ...sh, crew } : sh)),
+      },
+    })
+    return id
+  }
+  const crewOf = (id: number) => useGameStore.getState().fleet.ships.find(sh => sh.id === id)!.crew
+
+  // ① 30 金、空 2 位：花 20 招到 2 人（旧实现 gold<50 直接返回，一点动静都没有）
+  let id = seedRecruit(18, 30)
+  useGameStore.getState().recruitCrew(id, BATCH)
+  assert(crewOf(id) === 20 && useGameStore.getState().fleet.gold === 10,
+    `30 金招 2 人：人 18→${crewOf(id)}、金 30→${useGameStore.getState().fleet.gold}（正好 20 金）`)
+
+  // ② 钱不够这一次的实际价：一点不变（不许先扣一部分）
+  id = seedRecruit(18, PER - 1)
+  useGameStore.getState().recruitCrew(id, BATCH)
+  assert(crewOf(id) === 18 && useGameStore.getState().fleet.gold === PER - 1,
+    `${PER - 1} 金招不起 2 人：人与钱都不动`)
+
+  // ③ 满员：即使钱够也不许扣
+  id = seedRecruit(20, 500)
+  useGameStore.getState().recruitCrew(id, BATCH)
+  assert(crewOf(id) === 20 && useGameStore.getState().fleet.gold === 500,
+    '满员时点下去什么都不发生（不扣钱、不超编）')
+}
+
+/*
  * 天数口径守卫：面板上的"约 N 天"必须与真正推进用的公式同源。
  *
  * 背景：舰队面板原来用 `calculateSailingDays(route, fleet)`，函数内部只传了
@@ -10345,13 +10401,23 @@ console.log('\n== 天数口径守卫 ==')
     '金额按钮不再用「图标 + 裸数字」代替单位（造船面板）')
   assert(!/\} 金币/.test(stripComments(pd)) && !/\} 金币/.test(stripComments(sy)),
     '金额后缀统一写「金」，不再与「金币」混用（这两个面板里）')
-  assert(/\{RECRUIT_COST\} 金/.test(pd) && /\{o\.hireCost\} 金/.test(pd),
+  /*
+   * 【2026-12-07 更新】招募费原来是一个本地常量 `RECRUIT_COST`（名义 5 人 ×10 金）。
+   * 船只剩 2 个空位时那个数就是假的 —— 现在人数与钱都从
+   * `utils/crewPerks.recruitOffer` 出（与 store 结算同一个函数）。
+   * 守卫的**原意不变**：金额必须带「金」，且不许在组件里写死数字。
+   */
+  assert(/\{offer\.cost\} 金/.test(pd) && /\{o\.hireCost\} 金/.test(pd),
     '招募费与军官雇佣费都带「金」')
+  assert(!/RECRUIT_COST/.test(stripComments(pd)),
+    '招募费不再用名义价常量（空位不满一批时那个数是假的）')
   /*
    * 【没有按钮 ≠ 按钮灰着】满员时这一行什么都不渲染，会和「修理→完好」那种
    * 明确写原因的行不一致：玩家分不清"满员了"还是"这里坏了"。
+   * 判据从 `ship.crew < ship.maxCrew ?` 改成 `offer.count > 0 ?`：同一个意思
+   * （还有空位才给按钮），只是空位的算法挪进了 recruitOffer。
    */
-  assert(/ship\.crew < ship\.maxCrew \?/.test(pd) && /满员/.test(pd),
+  assert(/offer\.count > 0 \?/.test(pd) && /满员/.test(pd),
     '招募行满员时写明「满员」（同一个意思只用一种写法）')
 
   const pkg = JSON.parse(readFileSync(join(process.cwd(), 'package.json'), 'utf8'))

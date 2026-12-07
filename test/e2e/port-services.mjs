@@ -504,6 +504,84 @@ console.log('\n=== 名义 vs 实际：休整/盛宴的得失数 ===')
     `士气满时休整是灰的、并写「士气已满」（实测 disabled=${c100.restDisabled}，原文「${c100.restReason}」）`)
 }
 
+/*
+ * ==========================================================================
+ * 招募的最后一批：空位不满 5 人时，按钮不许照写「+5人 · 50 金」
+ *
+ * 2026-12-07 实测：`recruitCrew` 里 `actualCount = min(5, maxCrew - crew)`，
+ * 而按钮文字与"金币够不够"两处都按名义的 5 人 ×10 金算。
+ * 船 18/20（空 2 位）、手里 30 金：
+ *   · 按钮写着「+5人 · 50 金」并且是**灰的** —— 2 人只要 20 金，明明招得起；
+ *   · 手里有 50 金时点下去扣 20 得 2 人 —— 屏幕上写 50 金 5 人。
+ * 两个方向都是「屏幕数字 ≠ 实际变化」。
+ *
+ * 判据只能落在"按下前后 store 真变多少"上：只判文字含「2 人」是假绿
+ * （文字对了、扣款仍按 5 人算同样能过）。
+ * ==========================================================================
+ */
+console.log('\n=== 招募：最后一批不满 5 人 ===')
+{
+  /** 把旗舰摆成 crew/gold，返回船名（面板那一行要按名字定位） */
+  const setup = async (crew, gold) => page.evaluate(({ crew, gold }) => {
+    const s = window.__gameStore.getState()
+    const id = s.fleet.flagshipId
+    const name = s.fleet.ships.find(sh => sh.id === id).name
+    window.__gameStore.setState({
+      fleet: {
+        ...s.fleet,
+        currentPortId: 6, isSailing: false, day: 18, gold,
+        ships: s.fleet.ships.map(sh => (sh.id === id ? { ...sh, crew } : sh)),
+      },
+    })
+    return name
+  }, { crew, gold })
+
+  /** 旗舰那一行：文字、按钮文字、按钮是否禁用 */
+  const readRow = name => page.evaluate((n) => {
+    const anchor = document.querySelector('[data-service-anchor="recruit"]')
+    if (!anchor) return null
+    const row = [...anchor.querySelectorAll(':scope > div')].find(d => (d.textContent || '').includes(n))
+    if (!row) return null
+    const btn = row.querySelector('button')
+    return {
+      text: (row.textContent || '').replace(/\s+/g, ' ').trim(),
+      btnText: btn ? (btn.textContent || '').replace(/\s+/g, ' ').trim() : '',
+      disabled: btn ? btn.disabled : null,
+      hasBtn: !!btn,
+    }
+  }, name)
+
+  const name = await setup(18, 30)
+  await sleep(400)
+  const r1 = await readRow(name)
+  check(r1?.btnText === '+2人 · 20 金' && r1.disabled === false,
+    `船 18/20、30 金：按钮写「${r1?.btnText}」且可点（disabled=${r1?.disabled}）`)
+
+  // 按下去：人手 +2、金币 -20，与按钮上的两个数逐个对上
+  const delta = await page.evaluate((n) => {
+    const anchor = document.querySelector('[data-service-anchor="recruit"]')
+    const row = [...anchor.querySelectorAll(':scope > div')].find(d => (d.textContent || '').includes(n))
+    const before = window.__gameStore.getState().fleet
+    const was = { crew: before.ships.find(sh => sh.id === before.flagshipId).crew, gold: before.gold }
+    row?.querySelector('button')?.click()
+    const after = window.__gameStore.getState().fleet
+    return {
+      crew: after.ships.find(sh => sh.id === after.flagshipId).crew - was.crew,
+      gold: after.gold - was.gold,
+      crewNow: after.ships.find(sh => sh.id === after.flagshipId).crew,
+    }
+  }, name)
+  check(delta.crew === 2 && delta.gold === -20,
+    `点下去实际 +${delta.crew} 人 / ${delta.gold} 金（与按钮上的「2 人 · 20 金」一致）`)
+
+  // 满员：不渲染按钮，写「满员」（与「修理→完好」同一种写法）
+  const name2 = await setup(20, 30)
+  await sleep(400)
+  const r2 = await readRow(name2)
+  check(r2?.hasBtn === false && /满员/.test(r2?.text ?? ''),
+    `满员时没有按钮、写「满员」（原文「${r2?.text}」）`)
+}
+
 console.log(`\n结果：${pass} 通过 / ${fail} 失败`)
 await browser.close()
 process.exit(fail === 0 ? 0 : 1)
