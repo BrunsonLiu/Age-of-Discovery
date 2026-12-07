@@ -278,16 +278,69 @@ const full = await page.evaluate(() => {
     rows: rows.length,
     allDisabled: btnDisabled.length > 0 && btnDisabled.every(Boolean),
     label: document.querySelector('[data-testid="trade-third-label"]')?.textContent?.trim() ?? null,
-    /* 横幅已经说了"货舱已满"，行尾不该再逐行重复（实测 1440 是五行红字） */
-    rowRepeats: rows.filter(r => /件：货舱已满/.test(r.textContent || '')).length,
+    /* 横幅已经说了"货舱已满"，行尾一个字都不该再写（实测 1440 是五行红字） */
+    rowRepeats: rows.filter(r => /货舱已满/.test(r.textContent || '')).length,
+    caps: rows.filter(r => r.querySelector('[data-testid="trade-row-cap"]')).length,
   }
 })
 check(!!full.hint && /货舱已满/.test(full.hint) && full.hint.includes(`${edge}/`),
   `满舱时界面说明原因（${full.hint ?? '没有提示'}）`)
 check(full.allDisabled, `满舱时 ${full.rows} 行的买入按钮全部禁用（不是点了没反应）`)
-check(full.rowRepeats === 0,
-  `满舱时行尾不再逐行重复"货舱已满"（横幅已说明；重复 ${full.rowRepeats} 行）`)
+check(full.rowRepeats === 0 && full.caps === 0,
+  `满舱时行尾不再逐行重复"货舱已满"（横幅已说明；重复 ${full.rowRepeats} 行 / 行尾提示 ${full.caps} 条）`)
 check(full.label === '掮客这一单', `有掮客单时第三格叫「掮客这一单」（实际 ${full.label}）`)
+
+await page.evaluate(() => {
+  const s = window.__gameStore.getState()
+  window.__gameStore.setState({ fleet: { ...s.fleet, gold: 500, cargo: [] } })
+})
+await sleep(500)
+/*
+ * ---- 行尾不再逐行重复同一句话，而是逐行报「这一件最多能买几件」 ----
+ *
+ * 上一版：金币 500 时六件货的行尾各写一遍「10 件：金币不足」——
+ * 一整屏红字读作"全坏了"，而玩家要的那个数（我现在能下多大一单）一个都没有。
+ * 现在每行报自己的天花板，六个数字互不相同。
+ *
+ * 判据落在"这个数必须真的买得起、且和按钮状态对齐"：
+ *   ① 声称的 N 件 × 单价 ≤ 金币（买不起的数字比没有更糟）
+ *   ② +N 那一档按钮是亮的、再上一档是灰的（屏幕数字 = 按钮判据）
+ *   ③ 六行不全写同一句（否则就是又退回到重复）
+ *   ④ 面板上再也找不到「N 件：金币不足」这个模板
+ */
+const caps = await page.evaluate(() => {
+  const gold = window.__gameStore.getState().fleet.gold
+  return [...document.querySelectorAll('[data-testid="trade-buy-row"]')].map(r => {
+    const price = Number(r.querySelector('[data-price]')?.getAttribute('data-price'))
+    const text = r.querySelector('[data-testid="trade-row-cap"]')?.textContent?.replace(/\s+/g, ' ').trim() ?? null
+    const m = text?.match(/最多能买 (\d+) 件/)
+    const btn = q => [...r.querySelectorAll('button')].find(b => b.textContent.trim() === `+${q}`)
+    return {
+      price, text, gold,
+      claimed: m ? Number(m[1]) : null,
+      plus5On: btn(5) ? !btn(5).disabled : null,
+      plus10On: btn(10) ? !btn(10).disabled : null,
+      plus1On: btn(1) ? !btn(1).disabled : null,
+    }
+  })
+})
+const capped = caps.filter(c => c.claimed != null)
+check(caps.every(c => c.claimed != null || c.plus10On === true),
+  `买不起大单的每一行都报出"最多能买 N 件"，买得起 10 件的行不啰嗦（${capped.length}/${caps.length} 行有；其余 ${caps.filter(c => c.claimed == null).map(c => `${c.price}金/+10亮=${c.plus10On}`).join(' | ') || '无'}）`)
+check(capped.every(c => c.claimed * c.price <= c.gold),
+  `报出的件数真的买得起（${capped.map(c => `${c.claimed}×${c.price}=${c.claimed * c.price}`).join(' / ')} ≤ ${capped[0]?.gold}）`)
+check(capped.every(c => c.claimed >= 1 && c.claimed < 10),
+  `报出的都是按钮给不出的中间值（1..9）：${capped.map(c => c.claimed).join(',')}`)
+check(capped.every(c => (c.claimed >= 5 ? c.plus5On && !c.plus10On : c.plus1On && !c.plus5On)),
+  '声称的件数与按钮亮/灰一致（+N 亮着、再上一档是灰的）')
+check(new Set(capped.map(c => c.text)).size > 1,
+  `六行报的不是同一个数（否则又是"逐行重复同一句"）：${capped.map(c => c.claimed).join(',')}`)
+
+const noTemplate = await page.evaluate(() => {
+  const t = document.querySelector('[data-testid="trade-panel"]')?.textContent ?? ''
+  return { hit: /\d+ 件：(金币不足|库存不足|货舱已满)/.test(t), tail: t.slice(0, 0) }
+})
+check(noTemplate.hit === false, '面板上不再有「N 件：金币不足」这种逐行模板')
 
 await page.evaluate(() => {
   const s = window.__gameStore.getState()
@@ -297,14 +350,14 @@ await sleep(500)
 const noDeal = await page.evaluate(() => ({
   label: document.querySelector('[data-testid="trade-third-label"]')?.textContent?.trim() ?? null,
   hint: !!document.querySelector('[data-testid="trade-hold-full"]'),
-  // 只省"横幅覆盖的那一种"：金币不足这种行内原因照旧要写出来
-  rowHints: [...document.querySelectorAll('[data-testid="trade-buy-row"]')]
-    .map(r => (r.textContent || '').match(/\d+ 件：[^\s]+/)?.[0] ?? null).filter(Boolean),
+  // 一件都买不起时，行尾才退回"原因"（此刻上限是 0，报不出数字）
+  rowHints: [...document.querySelectorAll('[data-testid="trade-buy-row"] [data-testid="trade-row-cap"]')]
+    .map(el => (el.textContent || '').trim()).filter(Boolean),
 }))
 check(noDeal.label === '船舱件数', `没有掮客单时第三格改叫「船舱件数」（实际 ${noDeal.label}）`)
 check(noDeal.hint === false, '不满舱时不显示"货舱已满"')
-check(noDeal.rowHints.length > 0 && noDeal.rowHints.every(h => /金币不足/.test(h)),
-  `不满舱但没钱时，行尾仍逐行说明原因（${noDeal.rowHints.slice(0, 3).join(' / ') || '一条都没有'}）`)
+check(noDeal.rowHints.length > 0 && noDeal.rowHints.every(h => h === '金币不足'),
+  `一件都买不起时行尾写原因（${noDeal.rowHints.slice(0, 3).join(' / ') || '一条都没有'}）`)
 
 await page.screenshot({ path: `${SHOTS}/trade-quote-final.png` })
 

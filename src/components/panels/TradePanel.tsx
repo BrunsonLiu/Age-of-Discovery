@@ -43,7 +43,27 @@ function BuyRow({ portId, pg, fleet, usedCapacity, totalCapacity, onBuy, recomme
     if (stock < qty) return '库存不足'
     return undefined
   }
-  const firstDisabled = [1, 5, 10].find(qty => disabledReason(qty) != null)
+  /*
+   * 【行尾那一句：从"重复报同一个错"改成"这一件最多能买几件"】
+   *
+   * 港内金币 500 时，六件货的行尾各写一遍「10 件：金币不足」——一整屏红字
+   * 读起来像"全都坏了"，而它其实只说明"大单下不了"。玩家真正要的那个数
+   * （我现在能下多大一单）屏幕上一个都没有。
+   *
+   * 现在每行报**自己那一件**的天花板：500 金买 89 金的丝绸是 5 件、
+   * 买 72 金的烟草是 6 件、买 52 金的蔗糖是 9 件 —— 六个不同的数，
+   * 每行都在回答同一个问题，且答案各不相同，重复感也就没了。
+   *
+   * 天花板 = min(买得起的件数, 空舱位, 本港库存)，与 buyGood 的三条判据同源。
+   * buyGood 是**整单成交**（任一条不够就 `return state` 一票否决），
+   * 所以 min 就是真上限：屏幕上这个数一定等于点下去真能成交的最大件数。
+   *
+   * 只有 0 件时才报原因 —— 那时候是真的买不了，玩家要知道是哪一条卡住。
+   * 满舱那条由表头横幅负责，行内不再重复（见横幅那段注释）。
+   */
+  const affordable = buyPrice > 0 ? Math.floor(fleet.gold / buyPrice) : Number.POSITIVE_INFINITY
+  const maxQty = Math.max(0, Math.min(affordable, totalCapacity - usedCapacity, stock))
+  const blocked = stock <= 0 ? '库存不足' : totalCapacity - usedCapacity <= 0 ? '货舱已满' : '金币不足'
 
   // 颜色 = 可行动的市场信号：绿 = 全港最低价，红 = 全港最高价
   const TONE_CLASS = { cheap: 'text-safe-400', expensive: 'text-danger-400', normal: 'text-gold-400' }
@@ -177,12 +197,19 @@ function BuyRow({ portId, pg, fleet, usedCapacity, totalCapacity, onBuy, recomme
           * 【满舱时这一行在五件货下面各重复一次】实测 1440：表头已经有一条
           * 「货舱已满（40/40）——切到出售…」的横幅，下面每一行又各写一遍
           * 「1 件：货舱已满」，五行红字 —— 整屏读作"到处都是错误"。
-          * 横幅覆盖的原因不再逐行重复；真正**只属于这一行**的原因
-          * （金币不足、库存不足）照旧写出来，因为玩家要靠它判断"换哪件货能买"。
+          * 横幅覆盖的原因不再逐行重复；剩下的行尾一律只报**这一件的上限**
+          * （见上面 maxQty 那段），报不出上限（0 件）时才退回原因。
           */}
-        {firstDisabled != null && !(holdBannered && disabledReason(firstDisabled) === '货舱已满') && (
-          <span className="font-serif t-caption leading-tight text-danger-200">
-            {firstDisabled} 件：{disabledReason(firstDisabled)}
+        {maxQty >= 10 ? null : maxQty > 0 ? (
+          <span
+            data-testid="trade-row-cap"
+            className="font-serif t-caption leading-tight text-gold-500 tabular-nums"
+          >
+            最多能买 {maxQty} 件
+          </span>
+        ) : blocked === '货舱已满' && holdBannered ? null : (
+          <span data-testid="trade-row-cap" className="font-serif t-caption leading-tight text-danger-200">
+            {blocked}
           </span>
         )}
       </div>

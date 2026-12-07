@@ -9116,6 +9116,22 @@ console.log('\n== 天数口径守卫 ==')
     '被推荐的那一行有机器可读标记（不是只加个颜色）')
   assert(/\.sort\(\(a, b\) => Number\(b\.goodId === deal\?\.goodId\)/.test(tradeSrc),
     '被推荐的商品排到第一行（排第三行时 +N 按钮在折叠线以下，看得见点不到）')
+  /*
+   * 【行尾只能报"这一件最多能买几件"，不许再逐行重复同一句话】
+   * 金币 500 时六件货的行尾各写一遍「10 件：金币不足」—— 一整屏红字读作"全坏了"，
+   * 而玩家真正要的那个数（我现在能下多大一单）一个都没有。
+   * 现在 = min(买得起的件数, 空舱位, 本港库存)，与 buyGood 的三条判据同源
+   * （buyGood 是整单成交，任一条不够就 return state），所以屏幕上的数
+   * 一定等于点下去真能成交的最大件数 —— 这条断言守的就是"三条里少写一条"。
+   */
+  {
+    const tp = stripComments(tradeSrc)
+    assert(/const maxQty = Math\.max\(0, Math\.min\(affordable, totalCapacity - usedCapacity, stock\)\)/.test(tp),
+      '行尾的"最多能买 N 件"= min(买得起, 空舱位, 库存)，三条判据一条都不许少')
+    assert(tp.includes('data-testid="trade-row-cap"'), '上限提示有稳定锚点，e2e 才量得到这个数')
+    /* 负判据先 stripComments：上面那段说明里也写着「10 件：金币不足」 */
+    assert(!/firstDisabled/.test(tp), '删掉了「N 件：原因」那行逐行模板（六行同一句话）')
+  }
   const brokerSrc = readFileSync(join(process.cwd(), 'src', 'components', 'map', 'BrokerTip.tsx'), 'utf8')
   assert(/selectBestDeal\(st\)/.test(brokerSrc), '掮客卡也用同一个 selectBestDeal（两边不会各说一套）')
   /*
