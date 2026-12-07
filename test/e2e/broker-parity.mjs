@@ -103,6 +103,14 @@ const readCard = () => page.evaluate(() => {
   const br = btn?.getBoundingClientRect()
   return {
     text: (root.textContent || '').replace(/\s+/g, ' ').trim(),
+    /*
+     * 目的地单独读一个节点，不从整行文本里正则抠。
+     * 原来用 `([\u4e00-\u9fff]{2,6}) · (\d+) 天` 抠港名——这行后来多了「（没去过）」，
+     * 抠出来的就变成那个词，拿去 `ports.find(nameCn===…)` 当然找不到 →
+     * 大圆那条判据报「大圆 null」，红的是**判据自己**，不是掮客。
+     * 港名是玩家要看的东西，给它一个稳定读取点比让脚本猜文本格式可靠。
+     */
+    toPort: root.querySelector('[data-testid="broker-deal-to"]')?.textContent?.trim() || null,
     visible: getComputedStyle(root).display !== 'none' && r.width > 20 && r.height > 10,
     btnPoint: br ? [br.left + br.width / 2, br.top + br.height / 2] : null,
   }
@@ -144,14 +152,14 @@ const clickAndReadPlan = async () => {
   return { card, plan }
 }
 
-const parseCard = (text) => {
+const parseCard = (card) => {
+  const text = card?.text || ''
   const nm = text.match(/(\d+) 海里/)
   const dy = text.match(/(\d+) 天/)
-  const to = text.match(/([\u4e00-\u9fff]{2,6}) · (\d+) 天/)
   return {
     nm: nm ? Number(nm[1]) : null,
     dy: dy ? Number(dy[1]) : null,
-    toPort: to ? to[1] : null,
+    toPort: card?.toPort ?? null,
   }
 }
 
@@ -195,7 +203,7 @@ let clearNm = null
   check(appeared, '几何就绪后掮客卡自己刷新出里程（不会一直挂着旧的直线数字）')
 
   const run = await clickAndReadPlan()
-  const card = parseCard(run.card?.text || '')
+  const card = parseCard(run.card)
   clearDays = card.dy
   clearNm = card.nm
   showLedger('晴天', card, run.plan)
@@ -210,6 +218,11 @@ let clearNm = null
   check(!!run.plan && run.plan.nm !== null && run.plan.nm > 100,
     `这一趟确实是长途（${run.plan?.nm} 海里）——否则天候那一轮没有区分力`)
   // 反向检查：不能是"大圆直线"那套旧算法（掩码没到位时的退化路径）
+  //
+  // 这一步要按港名去查坐标，所以先确认卡上真的读得到目的地——
+  // 读不到时 gc 必然是 null，下面那条会报「大圆 null」，看着像掮客错了，
+  // 其实是量尺坏了。分开报，才知道该修哪边。
+  check(!!card.toPort, `卡上读得到目的地港名（${card.toPort ?? '读不到'}）`)
   const gc = await page.evaluate(async (name) => {
     const m = await import('/Age-of-Discovery/src/data/ports.ts').catch(() => import('/src/data/ports.ts'))
     const nav = await import('/Age-of-Discovery/src/utils/navigation.ts').catch(() => import('/src/utils/navigation.ts'))
@@ -230,7 +243,7 @@ console.log('=== 暴风雨：天数必须变多，且仍与面板一致 ===')
   check(appeared, '暴风雨下掮客卡照样给出里程')
 
   const run = await clickAndReadPlan()
-  const card = parseCard(run.card?.text || '')
+  const card = parseCard(run.card)
   showLedger('暴风雨', card, run.plan)
   check(!!run.plan, '暴风雨下点「买进并起航」也能打开出航计划面板')
   check(!!card.dy && !!clearDays && card.dy > clearDays,

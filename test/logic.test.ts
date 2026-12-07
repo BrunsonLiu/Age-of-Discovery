@@ -6204,6 +6204,44 @@ console.log('== 51. 掮客推荐：卡片说的利润必须等于实际到账 ==
   assert(selectBestDeal(S()) === null, '不在港口时不应给出推荐')
 }
 
+console.log('== 51a. 掮客：去过几个港之后，先推没去过的地方 ==')
+{
+  /*
+   * 【这条守的是什么】
+   * 排序指标是「每海里能赚多少」（`unit*qty / 直线海里`），分母是距离，
+   * 所以**离得最近的港永远排第一**。这一条当初是故意写的（新手第一单必须赢），
+   * 但副作用是：玩家只要照掮客走，就永远在短跳里转。
+   * 实测（.workbuddy/probe-broker.mjs，1440×900）：
+   *   只有母港 → 丝绸×5 → 加的斯 1 天
+   *   去过 5 个港 → 丝绸×5 → 加的斯 1 天
+   *   去过 9 个港（加勒比一圈都跑遍了）→ 丝绸×5 → 加的斯 1 天   ← 还在推开局那单
+   * 现在是两轮：先在**没去过的港**里挑，挑不出来再退回全量。
+   *
+   * 【为什么不断言"开局那单是加的斯 / 385 金"】
+   * 那是平衡数字，会随物价和库存漂。拿它当判据等于把正常调价变成红。
+   * 这里只断言**结构**：去过之后，推荐目标不能再是"去过的地方"；
+   * 以及全部去过时必须回落到全量，不能因为"没有新港"就沉默。
+   */
+  useGameStore.getState().initGame('merchant', 'captain')
+  const S = () => useGameStore.getState()
+  assert(S().discoveredPorts.length === 1, `开局只认母港（实际 ${S().discoveredPorts.length} 个）`)
+
+  const visited = [6, 20, 7, 8, 15]
+  useGameStore.setState({ discoveredPorts: visited })
+  const d = selectBestDeal(S())
+  assert(d !== null, '去过几个港之后仍要有推荐（掮客不能沉默）')
+  if (d) {
+    assert(!visited.includes(d.toPortId),
+      `推荐目标必须是没去过的港（推荐了 ${d.toPortName}，去过 ${visited.join('/')}）`)
+  }
+
+  // 全部去过 → 回落到全量，不能因为"没有新港"就 null
+  useGameStore.setState({ discoveredPorts: ports.map(p => p.id) })
+  assert(selectBestDeal(S()) !== null, '所有港都去过之后仍要有推荐（必须回落全量）')
+
+  useGameStore.getState().initGame('merchant', 'captain')
+}
+
 console.log('== 51b. 掮客卡的天数必须含天候（暴风雨里不得与面板差一倍） ==')
 {
   /*
@@ -9722,7 +9760,18 @@ console.log('\n== 天数口径守卫 ==')
   assert(/MIN_DEAL_PROFIT_PER_DAY/.test(bestBody) && /totalProfit \/ Math\.max\(1, days\)/.test(bestBody),
     '推荐门槛仍按不含天候的利润/天算（平衡参数，不跟着显示口径改）')
   // 卡片的天数含天候 ⇒ 卡片的天数必须随天候重算
-  assert(/weather/.test(tip) && /\[portId, isSailing, gold, fame, marketStock, cargo, lastPortId, weather, landDataReady\]/.test(tip),
+  /*
+   * 【守卫该守"有没有"，不该守"一字不差"】
+   * 这里原本把依赖数组整串写死：`[portId, isSailing, ..., weather, landDataReady]`。
+   * 2026-12-07 往末尾加了一个 `discoveredPorts`（掮客要先推没去过的地方），
+   * 这一条和下面那条 landDataReady 就同时假红 —— 而它们要防的
+   * "有人把 weather 从依赖里删了"一件事都没发生。守卫绑死格式，
+   * 就会在正常改动上报警，报多了就没人看它了。
+   * 现在只取依赖数组那一行，断言里面**包含**这两项。
+   */
+  const depLine = (tip.match(/\[[^[\]]*landDataReady[^[\]]*\]/) ?? [''])[0]
+  assert(depLine.length > 0, '找得到掮客卡的 useMemo 依赖数组（守卫本身没写错）')
+  assert(depLine.includes('weather'),
     '掮客卡把天候算进依赖，天候变了要重算（否则卡上留着旧天数的航程）')
 
   /*
@@ -9738,7 +9787,7 @@ console.log('\n== 天数口径守卫 ==')
   const landCheck = readFileSync(join(process.cwd(), 'src', 'utils', 'landCheck.ts'), 'utf8')
   assert(/landDataReady/.test(tip) && /const legDeal = landDataReady && deal/.test(tip),
     '掮客卡在几何没就绪时不报里程与天数（宁可少一个数字，也不报错数字）')
-  assert(/landDataReady/.test(tip) && /landDataReady\]/.test(tip),
+  assert(depLine.includes('landDataReady'),
     '掮客卡把 landDataReady 算进依赖，掩码到位后自动刷新成真实弧长')
   assert(/landDataReady/.test(trade) && /dealDays = landDataReady && deal \? deal\.days : null/.test(trade),
     '交易面板里的掮客行同样按就绪状态决定报不报天数')

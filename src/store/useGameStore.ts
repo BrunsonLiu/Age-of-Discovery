@@ -4,7 +4,7 @@ import type {
   Fleet, Ship, GameState, GameEvent, EventOutcome, EventLogEntry,
   Route, PanelType, CargoItem, Waypoint, GameStats, RouteIntel, OfficerId, Rival, RivalNews,
   FactionId, CrewCharId, CrewMember, NotorietyAxis, StanceId, GameMode,
-  VictoryClaim, NationId, NotificationKind,
+  VictoryClaim, NationId, NotificationKind, Port,
 } from '@/types'
 import { ports, portGoods, localDemands } from '@/data/ports'
 /*
@@ -3595,81 +3595,111 @@ export function selectBestDeal(state: GameState): BrokerDeal | null {
   const gold = state.fleet.gold
 
   type Cand = { goodId: number; goodName: string; toPortId: number; buy: number; sell: number; qty: number; unit: number; est: number }
-  let best: Cand | null = null
 
-  for (const pg of portGoods) {
-    if (pg.portId !== fromPortId) continue
-    const buy = selectBuyPrice(state, fromPortId, pg.goodId)
-    if (buy == null || buy < 1) continue
-    const stock = state.marketStock[`${fromPortId}:${pg.goodId}`] ?? pg.stock
-    const qty = Math.min(freeSpace, Math.floor(gold / buy), stock)
-    if (qty < 1) continue
-    const good = goods.find(g => g.id === pg.goodId)
-    if (!good) continue
+  /** 在给定的一圈目的港里挑"每海里最赚"的那一单；挑不出来或不够门槛就返回 null */
+  const pickFrom = (ring: Port[]): BrokerDeal | null => {
+    let best: Cand | null = null
 
-    for (const p of ports) {
-      if (p.id === fromPortId) continue
-      /*
-       * 预览必须传"买入港"当起运港：这批货是**在 fromPortId 买的**，
-       * 卖到 p 时能拿到多远的那一档溢价，要和真跑一趟完全一致。
-       * 不传的话预览会用当前货舱里的老票（或什么都不加）→ 面板写 120、入账 100。
-       */
-      const sell = selectSellPrice(state, p.id, pg.goodId, fromPortId)
-      if (sell == null) continue
-      const unit = sell - buy
-      if (unit <= 0) continue
-      // 排序指标：每海里能赚多少 → 新手会先拿到"最近一趟就赚翻"的那单
-      const straight = haversineNm(fromPort.latitude, fromPort.longitude, p.latitude, p.longitude)
-      const est = (unit * qty) / Math.max(1, straight)
-      if (!best || est > best.est) {
-        best = { goodId: pg.goodId, goodName: good.nameCn, toPortId: p.id, buy, sell, qty, unit, est }
+    for (const pg of portGoods) {
+      if (pg.portId !== fromPortId) continue
+      const buy = selectBuyPrice(state, fromPortId, pg.goodId)
+      if (buy == null || buy < 1) continue
+      const stock = state.marketStock[`${fromPortId}:${pg.goodId}`] ?? pg.stock
+      const qty = Math.min(freeSpace, Math.floor(gold / buy), stock)
+      if (qty < 1) continue
+      const good = goods.find(g => g.id === pg.goodId)
+      if (!good) continue
+
+      for (const p of ring) {
+        /*
+         * 预览必须传"买入港"当起运港：这批货是**在 fromPortId 买的**，
+         * 卖到 p 时能拿到多远的那一档溢价，要和真跑一趟完全一致。
+         * 不传的话预览会用当前货舱里的老票（或什么都不加）→ 面板写 120、入账 100。
+         */
+        const sell = selectSellPrice(state, p.id, pg.goodId, fromPortId)
+        if (sell == null) continue
+        const unit = sell - buy
+        if (unit <= 0) continue
+        // 排序指标：每海里能赚多少
+        const straight = haversineNm(fromPort.latitude, fromPort.longitude, p.latitude, p.longitude)
+        const est = (unit * qty) / Math.max(1, straight)
+        if (!best || est > best.est) {
+          best = { goodId: pg.goodId, goodName: good.nameCn, toPortId: p.id, buy, sell, qty, unit, est }
+        }
       }
     }
+    if (!best) return null
+
+    const toPort = ports.find(p => p.id === best!.toPortId)
+    if (!toPort) return null
+
+    // 真实航程 + 真实风向系数（与 sailToWaypoint / confirmDeparture 同一套）
+    const geom = getRouteGeometry([fromPort.latitude, fromPort.longitude], [toPort.latitude, toPort.longitude])
+    const nm = Math.round(geom.totalNm)
+    const windFavor = windFavorForRoute([fromPort.latitude, fromPort.longitude], [toPort.latitude, toPort.longitude], state.fleet.day, geom.points)
+    const route: Route = {
+      id: -1, fromPortId, toPortId: toPort.id, distance: nm, dangerLevel: 2, windFavor,
+    }
+    const days = calculateSailingDays(route, state.fleet, state.officers)
+
+    const totalProfit = best.unit * best.qty
+    if (totalProfit / Math.max(1, days) < MIN_DEAL_PROFIT_PER_DAY) return null
+
+    return {
+      goodId: best.goodId,
+      goodName: best.goodName,
+      toPortId: toPort.id,
+      toPortName: toPort.nameCn,
+      toLat: toPort.latitude,
+      toLng: toPort.longitude,
+      buy: best.buy,
+      sell: best.sell,
+      qty: best.qty,
+      unitProfit: best.unit,
+      totalProfit,
+      nm,
+      // 显示用的天数走 voyageDays（含天候），与出航计划面板的「约 N 天可达」同口径。
+      //
+      // 【门槛仍用上面那个不含天候的 days】门槛是**平衡参数**
+      // （MIN_DEAL_PROFIT_PER_DAY），改它会改变推荐哪些单子——那是设计决定，
+      // 不该顺手改。门槛与显示各司其职：门槛管"值不值得推"，显示管"这趟要几天"。
+      days: voyageDays({
+        distanceNm: nm,
+        windFavor,
+        phenomenonFactor: routePhenomenonFactor(geom.points, state.fleet.day, state.knownPassages),
+        fleet: state.fleet,
+        officers: state.officers,
+        weather: state.weather,
+      }),
+    }
   }
-  if (!best) return null
 
-  const toPort = ports.find(p => p.id === best.toPortId)
-  if (!toPort) return null
-
-  // 真实航程 + 真实风向系数（与 sailToWaypoint / confirmDeparture 同一套）
-  const geom = getRouteGeometry([fromPort.latitude, fromPort.longitude], [toPort.latitude, toPort.longitude])
-  const nm = Math.round(geom.totalNm)
-  const windFavor = windFavorForRoute([fromPort.latitude, fromPort.longitude], [toPort.latitude, toPort.longitude], state.fleet.day, geom.points)
-  const route: Route = {
-    id: -1, fromPortId, toPortId: toPort.id, distance: nm, dangerLevel: 2, windFavor,
-  }
-  const days = calculateSailingDays(route, state.fleet, state.officers)
-
-  const totalProfit = best.unit * best.qty
-  if (totalProfit / Math.max(1, days) < MIN_DEAL_PROFIT_PER_DAY) return null
-
-  return {
-    goodId: best.goodId,
-    goodName: best.goodName,
-    toPortId: toPort.id,
-    toPortName: toPort.nameCn,
-    toLat: toPort.latitude,
-    toLng: toPort.longitude,
-    buy: best.buy,
-    sell: best.sell,
-    qty: best.qty,
-    unitProfit: best.unit,
-    totalProfit,
-    nm,
-    // 显示用的天数走 voyageDays（含天候），与出航计划面板的「约 N 天可达」同口径。
-    //
-    // 【门槛仍用上面那个不含天候的 days】门槛是**平衡参数**
-    // （MIN_DEAL_PROFIT_PER_DAY），改它会改变推荐哪些单子——那是设计决定，
-    // 不该顺手改。门槛与显示各司其职：门槛管"值不值得推"，显示管"这趟要几天"。
-    days: voyageDays({
-      distanceNm: nm,
-      windFavor,
-      phenomenonFactor: routePhenomenonFactor(geom.points, state.fleet.day, state.knownPassages),
-      fleet: state.fleet,
-      officers: state.officers,
-      weather: state.weather,
-    }),
-  }
+  /*
+   * 【2026-12-07：先推没去过的地方】
+   *
+   * 原来的排序指标是「每海里能赚多少」（`unit*qty / 直线海里`）。分母是距离，
+   * 所以**离得最近的港永远排第一** —— 这一条当初是故意写的（新手第一单必须赢），
+   * 但副作用是：玩家只要照掮客走，就永远在短跳里转。
+   * 实测（.workbuddy/probe-broker.mjs，1440×900）：
+   *   只去过母港       → 丝绸×5 → 加的斯（1 天）
+   *   去过 5 个港      → 丝绸×5 → 加的斯（1 天）
+   *   去过 9 个港      → 丝绸×5 → 加的斯（1 天）   ← 加勒比一圈都跑遍了，还在推开局那单
+   * 而正戏一趟是 36 天（广州→伦敦），金钱上远洋还只有近海的 0.71×
+   * （见 sim:economy）。两边一起作用，玩家没有任何理由离开母港。
+   *
+   * 【为什么不是"给新港加权"】加权改不了这个：加的斯 est=7.13 金/海里，
+   * 一个 1000nm 外的新港 est≈1.0，乘 1.6 也只有 1.6，照样输。指标本身就在惩罚远航。
+   *
+   * 【为什么分两轮而不是换指标】换成"金/天"会直接推翻"开局第一单必须赢"
+   * 这条硬设计，那是平衡改动、得重跑经济模拟。分两轮不动任何数值：
+   *   · 第一轮只在**没去过的港**里挑 —— 开局 `discoveredPorts` 只有母港，
+   *     20 个候选全是新的，排序与改动前逐条一致，**开局第一单一个数都不变**；
+   *   · 挑不出（新港都太远 / 过不了 MIN_DEAL_PROFIT_PER_DAY）→ 退回全量，
+   *     所以绝不会出现"以前有推荐、现在没有了"。
+   * 地图摊开之后，掮客自然开始把人往外推，而不是在原地教刷。
+   */
+  const unvisited = ports.filter(p => p.id !== fromPortId && !state.discoveredPorts.includes(p.id))
+  return pickFrom(unvisited) ?? pickFrom(ports.filter(p => p.id !== fromPortId))
 }
 
 /**

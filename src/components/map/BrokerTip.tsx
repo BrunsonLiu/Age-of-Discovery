@@ -40,6 +40,7 @@ export default function BrokerTip({ placement = 'float', fallback }: { placement
   const fame = useGameStore(s => s.fleet.fame)
   const marketStock = useGameStore(s => s.marketStock)
   const cargo = useGameStore(s => s.fleet.cargo)
+  const discoveredPorts = useGameStore(s => s.discoveredPorts)
   const pendingVoyage = useGameStore(s => s.pendingVoyage)
   const activePanel = useGameStore(s => s.activePanel)
   const gamePhase = useGameStore(s => s.gamePhase)
@@ -84,7 +85,7 @@ export default function BrokerTip({ placement = 'float', fallback }: { placement
    */
   const landDataReady = useMapStore(s => s.landDataReady)
 
-  const { sale, deal, back, talentBonus } = useMemo(
+  const { sale, deal, back, talentBonus, dealIsNew } = useMemo(
     () => {
       const st = useGameStore.getState()
       const d = selectBestDeal(st)
@@ -93,10 +94,19 @@ export default function BrokerTip({ placement = 'float', fallback }: { placement
         deal: d,
         back: selectReturnLeg(st),
         talentBonus: d ? selectDealTalentBonus(st, d) : null,
+        /*
+         * 【为什么要说明"没去过"】2026-12-07 起掮客优先推没到访过的港
+         * （见 selectBestDeal 里那段注释）。好处是把玩家往外推，代价是
+         * **单位时间收益会明显低于家门口那一跳**：实测开局丝绸×5→加的斯
+         * 是 385 金/1 天，改成新港后是 730 金/15 天（48.7 金/天）。
+         * 不解释的话，玩家只会觉得"掮客给的这单变差了"。
+         * 这三个字就是让这个落差变得可理解：它卖的是新航路，不是最高单价。
+         */
+        dealIsNew: d ? !st.discoveredPorts.includes(d.toPortId) : false,
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [portId, isSailing, gold, fame, marketStock, cargo, lastPortId, weather, landDataReady],
+    [portId, isSailing, gold, fame, marketStock, cargo, lastPortId, weather, landDataReady, discoveredPorts],
   )
 
   /*
@@ -379,7 +389,16 @@ export default function BrokerTip({ placement = 'float', fallback }: { placement
                 <span className="font-mono text-base text-safe-300 tabular-nums">{deal!.sell}</span>
               </div>
               <div className="mt-1.5 font-serif text-[13px] text-gold-400">
-                {deal!.toPortName}{legDeal ? ` · ${legDeal}` : ''} · 买 {deal!.qty} 件
+                {/*
+                  港名单独包一层是为了给判据一个稳定的读取点。
+                  原来 e2e 用正则 `([\u4e00-\u9fff]{2,6}) · (\d+) 天` 从整行里抠港名，
+                  只要这行多插一个词，抠出来的就是那个词（实测抠到「没去过」，
+                  再拿去查港就查不到 → 判据假红）。港名是玩家要看的、也是脚本要量的，
+                  给它一个自己的名字比让脚本去猜文本格式可靠。
+                */}
+                <span data-testid="broker-deal-to">{deal!.toPortName}</span>
+                {dealIsNew && <span className="text-gold-500">（没去过）</span>}
+                {legDeal ? ` · ${legDeal}` : ''} · 买 {deal!.qty} 件
               </div>
               {/*
                 天赋的痕迹。这一行是整个开局选择唯一的"兑现时刻"：
