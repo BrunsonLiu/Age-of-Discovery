@@ -281,6 +281,8 @@ const full = await page.evaluate(() => {
     /* 横幅已经说了"货舱已满"，行尾一个字都不该再写（实测 1440 是五行红字） */
     rowRepeats: rows.filter(r => /货舱已满/.test(r.textContent || '')).length,
     caps: rows.filter(r => r.querySelector('[data-testid="trade-row-cap"]')).length,
+    third: document.querySelector('[data-testid="trade-third-value"]')?.textContent?.replace(/\s+/g, ' ').trim() ?? null,
+    banner: document.querySelector('[data-testid="trade-recommend"]')?.textContent?.replace(/\s+/g, ' ').trim() ?? null,
   }
 })
 check(!!full.hint && /货舱已满/.test(full.hint) && full.hint.includes(`${edge}/`),
@@ -288,7 +290,30 @@ check(!!full.hint && /货舱已满/.test(full.hint) && full.hint.includes(`${edg
 check(full.allDisabled, `满舱时 ${full.rows} 行的买入按钮全部禁用（不是点了没反应）`)
 check(full.rowRepeats === 0 && full.caps === 0,
   `满舱时行尾不再逐行重复"货舱已满"（横幅已说明；重复 ${full.rowRepeats} 行 / 行尾提示 ${full.caps} 条）`)
-check(full.label === '掮客这一单', `有掮客单时第三格叫「掮客这一单」（实际 ${full.label}）`)
+/*
+ * 【第三格不再重复掮客条同一组数字】
+ * 原来第三格写「1480 金 / 4 天」，而下方 60px 的掮客条写着同一组数（还更全：
+ * 货名、目的地、两地单价）。同一屏说两遍，第二遍不增加信息。
+ * 现在掮客条给**总量**、第三格给**速率**（1480 ÷ 4 = 370 金/天）——
+ * 而"值不值得跑"正是后者，项目的基本原则是不让玩家自己做除法。
+ *
+ * 判据不落"标签叫什么"，落**三个数能不能互相复现**：
+ * 屏幕上掮客条有「P 金 / N 天」，第三格就必须是 round(P / N)。
+ * 换成任何一个别的数（比如又写一遍利润）都会红。
+ */
+check(full.label === '每天能赚', `有掮客单时第三格叫「每天能赚」—— 标签自己说清单位（实际 ${full.label}）`)
+{
+  const pn = (full.banner || '').match(/(\d+) 金 \/ (\d+) 天/)
+  const got = Number((full.third || '').match(/(\d+)/)?.[1] ?? NaN)
+  check(!!pn, `掮客条上写着总量与天数（原文「${(full.banner || '').slice(0, 48)}…」）`)
+  if (pn) {
+    const want = Math.round(Number(pn[1]) / Number(pn[2]))
+    check(got === want,
+      `第三格是掮客条那两个数相除：${pn[1]} ÷ ${pn[2]} = ${want}（第三格 ${got}）`)
+  }
+  check(!!full.third && /金\/天/.test(full.third || ''),
+    `第三格标了单位（原文「${full.third}」）—— 裸数字在屏幕上不知道该读成什么`)
+}
 
 await page.evaluate(() => {
   const s = window.__gameStore.getState()

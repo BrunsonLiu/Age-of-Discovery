@@ -546,21 +546,44 @@ export default function TradePanel() {
               className="t-caption tracking-[0.1em] text-gold-600 font-serif truncate"
               data-testid="trade-third-label"
             >
-              {tab === 'buy' && deal ? '掮客这一单' : '船舱件数'}
+              {tab === 'buy' && deal ? '每天能赚' : '船舱件数'}
             </div>
-            <div className="mt-0.5 truncate">
+            <div className="mt-0.5 truncate" data-testid="trade-third-value">
               {tab === 'buy' && deal ? (
                 <span className={`text-gold-200 font-serif tabular-nums leading-none ${shortViewport ? 'text-[17px]' : 'text-[18px] md:text-[21px]'}`}>
-                  {deal.totalProfit}
-                  <span className="text-gold-500 t-caption ml-1">
-                    金
-                    {/*
-                      320 三格等分后这一格只有 ~95px，「1480 金 / 4 天」需要 ~110px，
-                      实测被截成「1480…」——把利润数字本身切了。天数在下面掮客条里
-                      写得更全（含本港/那边单价），手机上只留金额。
-                    */}
-                    {dealDays != null && <span className="hidden sm:inline"> / {dealDays} 天</span>}
-                  </span>
+                  {/*
+                    【第三格原来又写了一遍「1480 金 / 4 天」】
+                    下面 60px 的掮客条写着同一组数字，还更全（货名、目的地、两地单价）。
+                    同一屏说两遍，第二遍不增加信息，只是把眼睛往回拽。
+
+                    换成**这次除法本身**：1480 ÷ 4 = 370 金/天。
+                    掮客条给总量（"这趟能拿多少"），这一格给速率（"每天值多少"）——
+                    玩家要判断的"值不值得跑"正是后者，而项目的基本原则是不让玩家自己做算术。
+                    数字仍然可复现：屏幕上 1480 与 4 都在，370 就是它们相除。
+
+                    【这个数会很悬殊，别误会成这一格造出来的】
+                    实测开局塞维利亚：丝绸 ×33 → 加的斯 = 2541 金 / 1 天 = 2541 金/天，
+                    而远洋一趟只有几十金/天。这是当前经济的真实形态（远洋金钱本来就只有近海的
+                    0.71×，见 sim:economy），掮客条上那两数（2541 与 1）本来就写在屏幕上 ——
+                    这一格只是把玩家本来要做的除法替掉。真要改这个落差，改的是经济与推荐逻辑，
+                    不该改成"让玩家自己算不出来"。
+                  */}
+                  {dealDays && dealDays > 0 ? (
+                    <>
+                      {Math.round(deal.totalProfit / dealDays)}
+                      {/*
+                        320 三格等分后这一格只有 68px，「2541 金/天」实测溢出 7px。
+                        标签「每天能赚」已经把单位说清，窄屏就只留数字（读作"每天能赚 2541"）。
+                        宽屏补回单位，因为那里数与单位并排才是一句话。
+                      */}
+                      <span className="hidden sm:inline text-gold-500 t-caption ml-1">金/天</span>
+                    </>
+                  ) : (
+                    <>
+                      {deal.totalProfit}
+                      <span className="text-gold-500 t-caption ml-1">金</span>
+                    </>
+                  )}
                 </span>
               ) : (
                 <span className="text-gold-400 text-[15px] font-serif leading-none">
