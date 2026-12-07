@@ -244,6 +244,122 @@ check(/应验的线索\s*1 句/.test(atlasEcho), '图鉴个人纪录从日志推
     `已点亮 + 未点亮 = 全部 ${portTotal} 座港`)
 }
 
+/*
+ * ---- 任务页：委托卡左侧补上"要去的那座港" (2026-12-08) ----
+ *
+ * 原来这一页 0 张图（1440×900 实测：文本 177 / 汉字 591 / 图 0），
+ * 而「目的地 塞维利亚 · 4121 海里 · 约 31 天」正是这一页最重的判断依据。
+ *
+ * 判据全部落在**图与那句目的地是不是同一座港**上（不是"有张图就算过"）：
+ *   · 每张可接委托恰好一张画，且真的解码了（naturalWidth > 0）
+ *   · data-port-id 必须等于该任务的目的地（真值从 tasks 表现取）
+ *   · 图所在那一行里写着的目的地港名，必须就是这张图的那座港（图文对位）
+ *   · 两条委托 → 两张不同的画（同一张图重复贴两遍等于没贴）
+ *   · 390 宽不贴（实测贴了会把卡从 184 撑到 250）
+ */
+{
+  const setup = await page.evaluate(async () => {
+    const { tasks } = await import('/Age-of-Discovery/src/data/tasks.ts')
+    const byPort = {}
+    for (const t of tasks) {
+      if (t.status !== 'available') continue
+      if (t.portId === null || t.portId === undefined) continue
+      ;(byPort[t.portId] ??= []).push(t)
+    }
+    /* 挑"同一座港里可接委托最多"的那座，这样能验"两张不同" */
+    const pick = Object.entries(byPort).sort((a, b) => b[1].length - a[1].length)[0]
+    const pid = Number(pick[0])
+    const s = window.__gameStore.getState()
+    const before = { portId: s.fleet.currentPortId, day: s.fleet.day, cargo: s.fleet.cargo }
+    window.__gameStore.setState({
+      fleet: { ...s.fleet, isSailing: false, currentPortId: pid, day: 120, cargo: [] },
+      acceptedTasks: [], completedTasks: [], abandonedTasks: [],
+    })
+    window.__mapStore.getState().openLogbook('task')
+    return {
+      before,
+      pid,
+      want: pick[1].map((t) => ({ id: t.id, dest: t.targetPortId ?? t.portId ?? 0, minDay: t.minDay ?? 0 })),
+      day: 120,
+    }
+  })
+  check(await until(() => window.__mapStore.getState().logTab === 'task'), '切到「任务」页')
+  await new Promise((r) => setTimeout(r, 900))
+
+  const shot = await page.evaluate(async () => {
+    const { ports } = await import('/Age-of-Discovery/src/data/ports.ts')
+    const { portThumb } = await import('/Age-of-Discovery/src/data/portImages.ts')
+    /* 把每张卡（有「接下」按钮的那一行）连同图一起量出来 */
+    const cards = [...document.querySelectorAll('[data-testid^="task-thumb-"]')].map((img) => {
+      const row = img.closest('div[class*="rounded-sm"][class*="border"]')
+      const r = img.getBoundingClientRect()
+      return {
+        taskId: Number(img.dataset.taskId),
+        portId: Number(img.dataset.portId),
+        src: img.getAttribute('src'),
+        expectSrc: portThumb(Number(img.dataset.portId)),
+        nat: img.naturalWidth,
+        w: Math.round(r.width),
+        h: Math.round(r.height),
+        rowText: (row?.innerText ?? '').replace(/\s+/g, ''),
+      }
+    })
+    const names = Object.fromEntries(ports.map((p) => [p.id, p.nameCn]))
+    return { cards, names, portCount: ports.length }
+  })
+  const { cards, names } = shot
+  const wantIds = setup.want.filter((t) => t.minDay <= setup.day)
+  check(cards.length === wantIds.length,
+    `可接 ${wantIds.length} 条 → 就有 ${wantIds.length} 张目的地的画（实测 ${cards.length} 张）`)
+  check(cards.length > 0, '至少有一条可接委托（否则下面几条是空转）')
+  check(cards.every((c) => c.nat > 0), `图全部真的解码（naturalWidth ${cards.map((c) => c.nat).join('/')}）`)
+  check(cards.every((c) => /\/assets\/ports\/thumb\/[\w-]+\.webp$/.test(c.src)),
+    '走的是缩略图（/ports/thumb/），不是 150~390KB 的原图')
+  const badDest = wantIds.filter((t) => {
+    const c = cards.find((x) => x.taskId === t.id)
+    return !c || c.portId !== t.dest
+  })
+  check(badDest.length === 0,
+    `data-port-id 等于该任务的目的地港（错 ${badDest.length} 条）`)
+  /* 图与 data-port-id 必须真的是同一座港：只比 data 属性会假绿
+     （把 src 写死成 1 号港时，"data-port-id 对不对"那条照样全绿）。 */
+  const badSrc = cards.filter((c) => c.src !== c.expectSrc)
+  check(badSrc.length === 0,
+    `每张画的文件就是那座港的缩略图（错 ${badSrc.length} 张：${badSrc.map((c) => c.portId + '→' + c.src.split('/').pop()).join(' ')}）`)
+  /* 图文对位：这一行里写的「目的地 X」必须就是这张图的那座港 */
+  const badPair = cards.filter((c) => !c.rowText.includes(names[c.portId] ?? '（无此港）'))
+  check(badPair.length === 0,
+    `图和那一行写的目的地是同一座港（错 ${badPair.length} 张：${badPair.map((c) => names[c.portId]).join('/')}）`)
+  check(new Set(cards.map((c) => c.src)).size === cards.length,
+    `${cards.length} 张图两两不同（同一张重复贴 = 没贴）`)
+  check(cards.every((c) => c.w >= 88 && c.w <= 94 && Math.abs(c.h / c.w - 225 / 400) < 0.03),
+    `图 92 宽、按 400:225 裁（实测 ${cards.map((c) => `${c.w}×${c.h}`).join(' / ')}）`)
+
+  /* 手机：不贴（贴了会把卡撑高 66px） */
+  await page.setViewport({ width: 390, height: 844 })
+  await new Promise((r) => setTimeout(r, 600))
+  const mobile = await page.evaluate(() => {
+    const img = document.querySelector('[data-testid^="task-thumb-"]')
+    const r = img?.getBoundingClientRect()
+    const box = img?.closest('span')?.getBoundingClientRect()
+    const row = img?.closest('div[class*="rounded-sm"][class*="border"]')?.getBoundingClientRect()
+    return { w: Math.round(r?.width ?? -1), boxW: Math.round(box?.width ?? -1), rowW: Math.round(row?.width ?? 0), rowH: Math.round(row?.height ?? 0), vw: innerWidth }
+  })
+  check(mobile.w === 0 && mobile.boxW === 0, `390 宽不贴目的地的画（实测 ${mobile.w}×${mobile.boxW}）`)
+  check(mobile.rowW <= mobile.vw && mobile.rowH < 260,
+    `390 下委托卡不横向溢出、也没被撑高（实测 ${mobile.rowW}×${mobile.rowH} / 视口 ${mobile.vw}）`)
+  await page.setViewport({ width: 1440, height: 900 })
+  await new Promise((r) => setTimeout(r, 500))
+  /* 这一段把船挪到了"委托最多的那座港"，必须原样挪回来：
+     下面岸上视角的判据读的是原来那座港的应验回响（第一版没还，两条假红）。 */
+  await page.evaluate((b) => {
+    const s = window.__gameStore.getState()
+    window.__gameStore.setState({ fleet: { ...s.fleet, currentPortId: b.portId, day: b.day, cargo: b.cargo } })
+    window.__mapStore.getState().closeLogbook?.()
+  }, setup.before)
+  await new Promise((r) => setTimeout(r, 400))
+}
+
 await page.evaluate(() => {
   window.__mapStore.getState().setViewMode('harbor')
 })

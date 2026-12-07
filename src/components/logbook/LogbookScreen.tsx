@@ -16,6 +16,7 @@ import { useBackLabel } from '@/components/ui/useBackLabel'
 import PanelCloseButton from '@/components/ui/PanelCloseButton'
 import { useFxStore as useFx } from '@/store/useFxStore'
 import { rivalPortrait } from '@/data/portraits'
+import { portThumb } from '@/data/portImages'
 import type { Rival, Achievement, Task } from '@/types'
 import type { LucideIcon } from 'lucide-react'
 import { groupJournal, heaviestEntry } from '@/utils/captainLog'
@@ -440,8 +441,48 @@ function TaskPage() {
         <Section title="眼下能接" count={available.length} hint="只在能接单的港口列出">
           {available.length === 0 ? (
             <Empty>这个港口此刻没有可接的委托。换个港，或者先把手上这单跑完。</Empty>
-          ) : available.map(t => (
+          ) : available.map(t => {
+            /*
+             * 【委托卡左侧补一张"要去的那座港"】
+             *
+             * 这一页原来 0 张图（实测 1440×900：文本 177 / 汉字 591 / 图 0）——
+             * 五页册子里唯一一张画也没有的，而它恰好是"挑一件事去做"的那一页。
+             * 「目的地 塞维利亚 · 4121 海里 · 约 31 天」是这一页最重要的判断依据，
+             * 它却只有一个地名；舰队面板的推荐航线补过缩略图之后（`route-thumb-`），
+             * 同一份"去哪"的信息在两页里一个有画一个没有。
+             *
+             * 只补「眼下能接」这一段：这一段是**选一个去处**，图帮的是选；
+             * 「手上这单」和「还没到火候」说的是你已经知道的目的地，
+             * 再贴一遍同一张图只是把行撑高。
+             *
+             * 手机 390 上**不贴**：64×36 的画把说明挤窄，实测同一张卡从 184 涨到 250
+             * （+66px，一屏 844 的 8%），换来的只是一块 64px 的图 —— 这笔账不划算。
+             * 所以 `hidden sm:block`，桌面 92×52（缩略图原生 400×225，16:9，
+             * object-cover 不裁形，实测渲染 90×50）。
+             * 取 `targetPortId ?? portId` 与下面 `LegLine` 传的是同一个值 ——
+             * 图和那句"目的地"必须指的是同一座港，否则图会说谎。
+             */
+            const destId = t.targetPortId ?? t.portId ?? 0
+            const dest = portThumb(destId)
+            return (
             <Row key={t.id}>
+              <span className="relative hidden sm:block shrink-0 overflow-hidden rounded-sm border border-gold-700/40 bg-black/40
+                h-[52px] w-[92px]">
+                {dest && (
+                  <img
+                    src={dest}
+                    alt=""
+                    aria-hidden="true"
+                    loading="lazy"
+                    decoding="async"
+                    data-testid={`task-thumb-${t.id}`}
+                    data-task-id={t.id}
+                    data-port-id={destId}
+                    className="h-full w-full object-cover"
+                    onError={(e) => { e.currentTarget.style.visibility = 'hidden' }}
+                  />
+                )}
+              </span>
               <div className="flex-1 min-w-0">
                 {/*
                   【320 上标题被截掉的正好是目的地】实测「送一船生丝去满剌加」
@@ -491,7 +532,8 @@ function TaskPage() {
                 接下
               </button>
             </Row>
-          ))}
+            )
+          })}
         </Section>
 
         <Section title="手上这单" count={activeTasks.length} hint="到目标港才算完">

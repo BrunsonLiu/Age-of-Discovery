@@ -15002,6 +15002,27 @@ console.log('\n== 天数口径守卫 ==')
     assert(/data-testid=\{`atlas-region-\$\{r\}`\}/.test(atlasSrc),
       '未点亮的港按海域分块（块头带本海域进度；交错排列时同一个标签隔一格就断一次）')
   }
+  /*
+   * 【任务页的委托卡必须带"要去的那座港"】这是五页册子里唯一 0 张图的一页
+   * （1440×900 实测：文本 177 / 汉字 591 / 图 0），而「目的地 X · N 海里 · 约 M 天」
+   * 正是这一页最重的判断依据 —— 它原来只有一个地名。
+   *
+   * 判据只锁三件 DOM 上看不出来、但一改就会悄悄错的事：
+   *   ① 图取的是**任务自己的目的地**（destId），不是随手哪座港；
+   *   ② 「task-thumb-」全文件只有一处 —— 只贴「眼下能接」那一段；
+   *      贴到「手上这单」上，同一张图会在接单前后各出现一次，行也被撑高。
+   *   ③ 手机不贴（390 实测贴了会把同一张卡从 184 撑到 250，换一块 64px 的图不划算）。
+   */
+  {
+    const taskSrc = readFileSync(join(process.cwd(), 'src', 'components', 'logbook', 'LogbookScreen.tsx'), 'utf8')
+    assert(/const destId = t\.targetPortId \?\? t\.portId \?\? 0/.test(taskSrc),
+      '委托卡的图取的是任务的目的地（与那一行「目的地 X」同一个表达式）')
+    assert(/portThumb\(destId\)/.test(taskSrc), '小图走 portThumb（不是另拼一条路径）')
+    assert((taskSrc.match(/task-thumb-\$\{t\.id\}/g) ?? []).length === 1,
+      '「task-thumb-」全文件只有一处：只贴「眼下能接」那一段')
+    assert(/relative hidden sm:block shrink-0 overflow-hidden/.test(taskSrc),
+      '手机不贴目的地的画（390 上它会把委托卡撑高 66px）')
+  }
   const storeSrc3 = readFileSync(join(process.cwd(), 'src', 'store', 'useGameStore.ts'), 'utf8')
   assert(/makeTitleEntry\(finaleClaim/.test(storeSrc3), '名号走的是与其它称号同一条写入路径（写进册子）')
 }
