@@ -137,29 +137,88 @@ async function runViewport(vw, vh) {
   check(bars.axisW !== null && bars.axisW >= axisMin,
     `时间轴还有足够宽度（${bars.axisW}px ≥ ${axisMin}）`)
 
-  // 4) 面板里同样检查：进口岸面板读一遍数字的完整性
-  await page.evaluate(() => window.__gameStore.setState({ activePanel: 'port' }))
-  await page.waitForFunction(() => !!document.querySelector('[data-testid="port-panel"]'), { timeout: 8000 }).catch(() => {})
-  await sleep(700)
-  const portBad = await page.evaluate((vw) => {
-    const root = document.querySelector('[data-testid="port-panel"]')
-    if (!root) return [{ why: 'no-panel' }]
-    const bad = []
-    for (const el of root.querySelectorAll('*')) {
-      if (!el.getClientRects().length) continue
-      const cs = getComputedStyle(el)
-      if (cs.visibility === 'hidden' || cs.display === 'none') continue
-      // 有自己文本、且 overflow 不是 visible、且真的滚出内容 → 静默截断
-      const own = [...el.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join('').trim()
-      if (!own || !/\d/.test(own)) continue
-      if (cs.overflowX === 'visible' || cs.overflowY === 'visible') continue
-      if (el.scrollWidth > el.clientWidth + 1 && cs.textOverflow !== 'ellipsis') {
-        bad.push({ text: own.slice(0, 20), sw: el.scrollWidth, cw: el.clientWidth })
+  // 4) 面板里同样检查：四个整屏面板各读一遍数字的完整性
+  /*
+   * 【为什么从"只验港口"扩到四个面板】
+   * 原来只进口岸面板 —— 而金币 8 位数会挤的恰恰不是港口：贸易面板三格数据条
+   * （金币 / 货舱 / 掮客这一单的利润）、舰队面板的补给读数、造船面板的差价栏，
+   * 全是"数字塞在等分格里"的形态。判据本身没变（有自己文本 + overflow 不是 visible
+   * + 真的滚出内容 = 静默截断），只是把同一个量尺套到另外三屏上。
+   * 允许 `text-overflow: ellipsis`：那是**说出来**的省略，玩家看得见"…"；
+   * 不许的是"数字被切掉一半却没有任何标记"。
+   */
+  const PANELS = [
+    ['port', 'port-panel', '港口面板'],
+    ['trade', 'trade-panel', '贸易面板'],
+    ['fleet', 'fleet-panel', '舰队面板'],
+    ['shipyard', 'shipyard-panel', '造船面板'],
+  ]
+  /*
+   * 量尺抽成页面函数后放进 window：下面「量尺自检」（4b）要再调一次同一个函数，
+   * 抄第二份就会出现"改了一处忘了另一处"，而这两处必须是同一把尺。
+   */
+  await page.evaluate(() => {
+    window.__scanNums = (root) => {
+      const out = []
+      let nums = 0      // 页面上带数字的文本节点（判据"量到了东西"看这个）
+      let clipped = 0   // 其中 overflow 真会切的容器（这些才是可能截断的）
+      for (const el of root.querySelectorAll('*')) {
+        if (!el.getClientRects().length) continue
+        const cs = getComputedStyle(el)
+        if (cs.visibility === 'hidden' || cs.display === 'none') continue
+        const own = [...el.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join('').trim()
+        if (!own || !/\d/.test(own)) continue
+        nums++
+        if (cs.overflowX === 'visible' && cs.overflowY === 'visible') continue
+        clipped++
+        if (el.scrollWidth > el.clientWidth + 1 && cs.textOverflow !== 'ellipsis') {
+          out.push({ text: own.slice(0, 20), sw: el.scrollWidth, cw: el.clientWidth })
+        }
       }
+      return { bad: out, nums, clipped }
     }
-    return bad
-  }, vw)
-  check(portBad.length === 0, `港口面板里的数字没有被静默截断（${portBad.length} 处${portBad.length ? ' → ' + JSON.stringify(portBad.slice(0, 2)) : ''}）`)
+  })
+  for (const [key, testid, name] of PANELS) {
+    await page.evaluate(k => window.__gameStore.setState({ activePanel: k }), key)
+    const opened = await page.waitForFunction(
+      t => !!document.querySelector(`[data-testid="${t}"]`), { timeout: 8000 }, testid,
+    ).then(() => true).catch(() => false)
+    if (!opened) { check(false, `${name}能打开（${testid} 没出现）`); continue }
+    await sleep(650)
+    const res = await page.evaluate(t => window.__scanNums(document.querySelector(`[data-testid="${t}"]`)), testid)
+    /*
+     * 【先验"量到了东西"】只写 `bad.length === 0` 是不够的：这个循环如果因为
+     * 选择器写错一个元素都没扫到，结论同样是 0 —— 那就是一条恒真的假判据。
+     * 所以先要求真的扫到了**带数字的文本**（各面板最少 8 个），再谈"有没有被截断"。
+     * 注意门槛不能落在 `clipped`（overflow 真会切的容器）上：数字全在
+     * `overflow: visible` 的元素里时它是 0 —— 那是"版面本来就容得下"，
+     * 不是"没量到"。第一次把门槛写在这个数上，四屏全红（实测 0/0/2/0）。
+     */
+    check(res.nums >= 8, `${name}里真的量到了数字（${res.nums} 个带数字的文本节点 ≥ 8；其中会切的容器 ${res.clipped} 个）`)
+    check(res.bad.length === 0,
+      `${name}里的数字没有被静默截断（${res.bad.length} 处${res.bad.length ? ' → ' + JSON.stringify(res.bad.slice(0, 2)) : ''}）`)
+  }
+
+  /* 4b) 量尺自检：往贸易面板里塞一个必定被切的数字，同一把尺必须当场抓到 */
+  await page.evaluate(() => window.__gameStore.setState({ activePanel: 'trade' }))
+  await page.waitForFunction(() => !!document.querySelector('[data-testid="trade-panel"]'), { timeout: 8000 }).catch(() => {})
+  await sleep(500)
+  const self = await page.evaluate(() => {
+    const root = document.querySelector('[data-testid="trade-panel"]')
+    if (!root) return null
+    const d = document.createElement('div')
+    d.id = 'trunc-probe'
+    d.style.cssText = 'width:24px;overflow:hidden;white-space:nowrap'
+    d.textContent = '123456789'
+    root.appendChild(d)
+    const r = window.__scanNums(root)
+    const hit = r.bad.some(b => b.text.includes('123456789'))
+    d.remove()
+    return { hit, after: window.__scanNums(root).bad.length }
+  })
+  check(self?.hit === true && self?.after === 0,
+    `量尺自检：塞一个 24px 宽的数字进去能当场抓到，拿掉后又归零（${self ? `hit ${self.hit} / 拿掉后 ${self.after}` : '面板没打开'}）`)
+  await page.evaluate(() => window.__gameStore.setState({ activePanel: null }))
 
   check(errors.length === 0, `${vw} 宽下运行时错误 0 条${errors.length ? ' → ' + errors.slice(0, 2).join(' | ') : ''}`)
   await page.close()
