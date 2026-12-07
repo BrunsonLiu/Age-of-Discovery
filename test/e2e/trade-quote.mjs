@@ -440,6 +440,110 @@ check(totals.every(t => t.qty < 2 || t.claimed !== t.price),
 
 await page.screenshot({ path: `${SHOTS}/trade-quote-final.png` })
 
+/* ── 「船上已有」与「单价颜色图例」 (2026-12-08) ──
+ *
+ * 两件事同一个病根：**屏幕上的那个数/那个颜色，缺了它的上下文**。
+ *  ① 卖出页有「持有」一列，买入页没有 —— 同一件货切到「购买」就只剩本港库存，
+ *     而买入页要回答的恰恰是"要不要再买"。
+ *  ② 单价那一列的颜色是全表最抢眼的信号，含义却只写在 `title` 里，
+ *     触屏上根本没有 title。
+ *
+ * 判据不查"有没有这几个字"，查三件更硬的事：
+ *  ① 只有**真的持有**的货才出现「船上 N」，且 N === store 里的件数；
+ *  ② 多出这个数之后**行高不变**（第一版把它放在名字那一行 flex 外面，
+ *     直接掉到第二行，那两行比别人高 20px —— 截图一眼就看得出来）；
+ *  ③ 图例里「绿」「红」两个字的**实际颜色**，必须等于行内 cheap / expensive 的色值。
+ *     这条守的是"图例不能自己另说一套颜色"，比对比文字可靠。
+ */
+console.log('\n=== 「船上已有」与价格图例 ===')
+/*
+ * 【A/B：只改"船上有几件"，看行高变不变】
+ * 第一版把「船上 N」放在名字那一行 flex 的**外面**，它直接掉到第二行，
+ * 那两行比别人高 20px —— 截图一眼看得出来，而"查文字在不在"的判据全绿。
+ * 所以这里不猜，直接同一批行量两次：有货 → 无货，逐行比高度。
+ */
+const heldSeed = await page.evaluate(() => {
+  // 先回「购买」页（上一段停在出售页）。**点击与读 DOM 必须分两次 evaluate**：
+  // React 的 setState 不会在同一个任务里重渲染，同一次 evaluate 里读完拿到的是旧表。
+  const buy = [...document.querySelectorAll('[data-testid="trade-panel"] button')]
+    .find(b => (b.textContent || '').trim() === '购买')
+  if (buy) buy.click()
+  return null
+})
+await sleep(500)
+const seedIds = (await page.evaluate(() => [...document.querySelectorAll('[data-testid="trade-buy-row"]')]
+  .map(r => Number(r.getAttribute('data-good-id'))))).slice(0, 2)
+check(seedIds.length >= 2, `购买页读到 ${seedIds.length} 件货可用作"船上已有"（${seedIds.join('/')}）`)
+await page.evaluate((ids) => {
+  const st = window.__gameStore.getState()
+  window.__gameStore.setState({
+    fleet: { ...st.fleet, cargo: ids.map((id, i) => ({ goodId: id, quantity: i + 2 })) },
+  })
+}, seedIds)
+await sleep(400)
+
+const withCargo = await page.evaluate(() => {
+  const st = window.__gameStore.getState()
+  return {
+    cargo: st.fleet.cargo.map(c => ({ id: c.goodId, n: c.quantity })),
+    rows: [...document.querySelectorAll('[data-testid="trade-buy-row"]')].map(r => {
+      const id = Number(r.getAttribute('data-good-id'))
+      const t = (r.querySelector('[data-testid="trade-held"]')?.textContent || '').replace(/\s+/g, ' ').trim()
+      const m = t.match(/船上 (\d+)/)
+      return { id, heldShown: m ? Number(m[1]) : null, rowH: Math.round(r.getBoundingClientRect().height) }
+    }),
+  }
+})
+const byId = new Map(withCargo.cargo.map(c => [c.id, c.n]))
+const heldRows = withCargo.rows.filter(r => byId.has(r.id))
+const freeRows = withCargo.rows.filter(r => !byId.has(r.id))
+check(heldRows.length >= 2, `有 ${heldRows.length} 行货被认定"船上已有"（货舱 ${withCargo.cargo.map(c => `${c.id}×${c.n}`).join(' ')}）`)
+check(heldRows.every(r => r.heldShown === byId.get(r.id)),
+  `每行「船上 N」= 货舱里的件数（${heldRows.map(r => `${r.id}:${r.heldShown}/${byId.get(r.id)}`).join(' ')}）`)
+check(freeRows.every(r => r.heldShown == null),
+  `船上没有的货不写「船上 0」（${freeRows.length} 行干净）`)
+
+await page.evaluate(() => {
+  const st = window.__gameStore.getState()
+  window.__gameStore.setState({ fleet: { ...st.fleet, cargo: [] } })
+})
+await sleep(400)
+const withoutCargo = await page.evaluate(() => [...document.querySelectorAll('[data-testid="trade-buy-row"]')]
+  .map(r => ({ id: Number(r.getAttribute('data-good-id')), rowH: Math.round(r.getBoundingClientRect().height) })))
+const hBefore = new Map(withCargo.rows.map(r => [r.id, r.rowH]))
+const grew = withoutCargo.filter(r => hBefore.get(r.id) !== r.rowH)
+check(grew.length === 0,
+  `多一个「船上 N」不改变任何一行的行高（变化 ${grew.length} 行：${grew.map(r => `${r.id} ${hBefore.get(r.id)}→${r.rowH}`).join(' ') || '无'}）`)
+
+const legend = await page.evaluate(() => {
+  const el = document.querySelector('[data-testid="trade-price-legend"]')
+  if (!el) return null
+  const rgb = (n) => {
+    const c = getComputedStyle(n).color.match(/\d+/g).slice(0, 3).map(Number)
+    return c.join(',')
+  }
+  // 「绿」「红」是图例里唯一的两个单字 span
+  const green = [...el.querySelectorAll('span')].find(s => (s.textContent || '').trim() === '绿')
+  const red = [...el.querySelectorAll('span')].find(s => (s.textContent || '').trim() === '红')
+  const rows = [...document.querySelectorAll('[data-testid="trade-buy-row"]')]
+  const cheapRow = rows.find(r => r.querySelector('[data-tone="cheap"]'))
+  const expRow = rows.find(r => r.querySelector('[data-tone="expensive"]'))
+  return {
+    text: (el.textContent || '').replace(/\s+/g, ' ').trim(),
+    green: green ? rgb(green) : null,
+    red: red ? rgb(red) : null,
+    cheapInRow: cheapRow ? rgb(cheapRow.querySelector('[data-tone="cheap"]')) : null,
+    expInRow: expRow ? rgb(expRow.querySelector('[data-tone="expensive"]')) : null,
+  }
+})
+
+check(legend != null && /最低/.test(legend.text) && /最高/.test(legend.text),
+  `表下有价格颜色图例（「${(legend?.text || '').slice(0, 40)}…」）`)
+check(legend?.green != null && legend.green === legend.cheapInRow,
+  `图例的「绿」与行内最低价的颜色同一个值（${legend?.green} vs ${legend?.cheapInRow}）`)
+check(legend?.red != null && legend.red === legend.expInRow,
+  `图例的「红」与行内最高价的颜色同一个值（${legend?.red} vs ${legend?.expInRow}）`)
+
 console.log(`\n结果：${pass} 通过 / ${fail} 失败`)
 if (errors.length) {
   console.log('\n运行时错误：')

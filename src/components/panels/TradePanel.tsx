@@ -20,7 +20,7 @@ import { useFxStore as useFx } from '@/store/useFxStore'
  * 现在价格一律取自 store 的 selectBuyPrice（与 buyGood 结算走同一个函数），
  * 面板显示 = 实际发生。
  */
-function BuyRow({ portId, pg, fleet, usedCapacity, totalCapacity, onBuy, recommended, holdBannered, goldBannered }: {
+function BuyRow({ portId, pg, fleet, usedCapacity, totalCapacity, onBuy, recommended, held, holdBannered, goldBannered }: {
   portId: number
   pg: (typeof portGoods)[number]
   fleet: { gold: number }
@@ -28,6 +28,15 @@ function BuyRow({ portId, pg, fleet, usedCapacity, totalCapacity, onBuy, recomme
   totalCapacity: number
   onBuy: (goodId: number, qty: number) => void
   recommended?: boolean
+  /**
+   * 船上已经有几件。
+   *
+   * 【为什么买入页需要这个数】卖出页有「持有」一列，买入页没有 —— 同一件货，
+   * 在「出售」里看得见我有多少，切到「购买」就只剩本港库存。
+   * 而买入页要回答的恰恰是"要不要再买"：手里已有 3 件丝绸、舱位还剩 5，
+   * 和一件没有，是两个不同的决定。缺这个数时玩家只能切页去数。
+   */
+  held?: number
   /** 表头已经挂出"货舱已满"那条横幅时，行尾不再逐行重复同一句 */
   holdBannered?: boolean
   /** 表头已经挂出"金币不足"那条横幅（这一港任何一件都买不起）时，行尾不再重复 */
@@ -127,10 +136,22 @@ function BuyRow({ portId, pg, fleet, usedCapacity, totalCapacity, onBuy, recomme
             </span>
           )}
         </span>
+        {/* 「船上已有」必须留在这一行 flex 里（原来放在它外面，直接掉到下一行，
+            两行货因此比别人矮一截）：它是这一个决定的另一半（再买多少），
+            与「库存」不是一回事（库存是本港还剩多少）。
+            320 上首列只有 64px，整块让位——手机那一行由下面「库存 N · 船上 M」承担。 */}
+        {!!held && held > 0 && (
+          <span
+            data-testid="trade-held"
+            className="hidden sm:inline shrink-0 t-caption font-serif text-gold-400 tabular-nums whitespace-nowrap"
+          >
+            船上 {held}
+          </span>
+        )}
         </span>
         {/* 手机上省掉"库存"整列，把它并进名称下方 */}
         <span className="sm:hidden block text-gold-500 t-caption font-serif mt-0.5 tabular-nums">
-          库存 {stock}
+          库存 {stock}{held ? ` · 船上 ${held}` : ''}
         </span>
       </div>
 
@@ -803,6 +824,7 @@ export default function TradePanel() {
                   totalCapacity={totalCapacity}
                   onBuy={handleBuy}
                   recommended={deal?.goodId === pg.goodId}
+                  held={fleet.cargo.find(c => c.goodId === pg.goodId)?.quantity ?? 0}
                   holdBannered={usedCapacity >= totalCapacity}
                   goldBannered={goldShortAll}
                 />
@@ -824,6 +846,26 @@ export default function TradePanel() {
             </div>
           )}
         </div>
+
+        {/*
+          【颜色是这个屏上最强的信号，却一直没有图例】
+          单价那一列的颜色（绿/红）是全表最抢眼的东西，而它的含义只写在
+          `title` 属性里 —— 触屏设备上**没有 title**，手机玩家看到一行绿、
+          一行红，屏幕上没有任何地方说哪种是"该买"。
+          `selectPriceTone` 的判据是"在所有卖这件货的港里是不是最低/最高"，
+          所以这两句可以直接照它写，不是编的。
+        */}
+        {tab === 'buy' && (
+          <p
+            data-testid="trade-price-legend"
+            className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 t-caption font-serif text-gold-600 leading-snug"
+          >
+            <span className="text-gold-500">单价颜色</span>
+            <span><span className="text-safe-400">绿</span>＝全港最低价，这一件该在这儿买</span>
+            <span aria-hidden="true" className="text-gold-700">·</span>
+            <span><span className="text-danger-400">红</span>＝全港最高价，别在这儿买</span>
+          </p>
+        )}
       </div>
     </FullScreenPanel>
   )

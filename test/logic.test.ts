@@ -10585,6 +10585,53 @@ console.log('\n== 天数口径守卫 ==')
   }
 
   /*
+   * ---- 交易面板：买入页缺的那一半信息 (2026-12-08) ----
+   *
+   * ① 卖出页有「持有」一列，买入页只有本港库存 —— 同一件货，切个页签就
+   *    看不见自己手里有多少件，而买入页要回答的正是"要不要再买"。
+   * ② 单价列的颜色（绿/红）是全表最抢眼的东西，含义只写在 `title` 里；
+   *    **触屏上没有 title**，手机玩家看到一行绿一行红，屏上无处可查。
+   *
+   * 这两条都有 e2e 量（trade-quote：行高 A/B 不许变、图例色值 === 行内实际色值），
+   * 这里守源码这一侧的两件事：`held` 取自真实货舱、以及它必须**留在名称行那条 flex 里**
+   * （放进 flex 外面会掉到第二行，两行货比别人矮一截 —— 第一版就是这么写的）。
+   */
+  {
+    const tr = readFileSync(join(process.cwd(), 'src', 'components', 'panels', 'TradePanel.tsx'), 'utf8')
+    assert(/data-testid="trade-held"/.test(tr), '买入页印出「船上已有」（不再只有本港库存）')
+    assert(/held=\{fleet\.cargo\.find\(c => c\.goodId === pg\.goodId\)\?\.quantity \?\? 0\}/.test(tr),
+      '「船上已有」取自真实货舱（不是写死的数）')
+
+    const flexStart = tr.indexOf('<span className="flex items-center gap-1.5 min-w-0">')
+    assert(flexStart > 0, '商品名称行是那条 flex（GoodMark + 名称 + 船上已有 并排）')
+    /*
+     * 切片必须以**那条 flex 自己的闭合标签**为界，不能以下面的注释为界 ——
+     * 第一版拿注释当边界，把「船上已有」挪到 `</span>` 之后仍然落在切片里，
+     * 判据照样绿（反向验证抓到的）。
+     * 第二版用 `lastIndexOf('        </span>')` 也不行：10 空格缩进的
+     * `          </span>` **内部包含**「8 空格 + </span>」这个子串，
+     * 反向验证时边界落在了 held 块中间。必须带上换行做整行匹配。
+     */
+    const mobileLineAt = tr.indexOf('{/* 手机上省掉', flexStart)
+    assert(mobileLineAt > flexStart, '名称行 flex 之后接手机端的库存行')
+    const flexCloseAt = tr.lastIndexOf('\n        </span>\n', mobileLineAt)
+    assert(flexCloseAt > flexStart, '名称行 flex 有闭合标签')
+    const flexBlock = tr.slice(flexStart, flexCloseAt)
+    assert(flexBlock.includes('data-testid="trade-held"'),
+      '「船上已有」留在名称行那条 flex 里（放到 </span> 外面会掉到第二行）')
+    assert(/库存 \{stock\}\{held \? ` · 船上 \$\{held\}` : ''\}/.test(tr),
+      '手机上省掉整列时，「船上」并进库存那一行（否则手机上彻底没有这个数）')
+
+    const legendAt = tr.indexOf('data-testid="trade-price-legend"')
+    assert(legendAt > 0, '买入页有单价颜色的图例（颜色是信号，就得有说明）')
+    const legendBlock = tr.slice(legendAt, legendAt + 900)
+    assert(legendBlock.includes('text-safe-400') && legendBlock.includes('text-danger-400'),
+      '图例的绿/红用与行内同一套语义色（绿的色值必须等于行内 cheap）')
+    assert(/tab === 'buy' && \(/.test(tr.slice(Math.max(0, legendAt - 400), legendAt)),
+      '图例只在「购买」页出现（卖出页那一列是售价，判据不同）')
+  }
+
+  /*
    * ---- 钱只有一种写法：`N 金` ----
    *
    * 2026-11-18 在同一块港口面板里同时出现四种：
