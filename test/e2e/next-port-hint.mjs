@@ -266,6 +266,45 @@ check(/完成奖励/.test(card.why), '面板里仍保留完整理由与奖励（
 const hiddenInPanel = await page.evaluate(() => !document.querySelector('[data-testid="next-port-hint"]'))
 check(hiddenInPanel, '面板打开时收起常驻条，避免同一张卡并排出现两次')
 
+/*
+ * ==========================================================================
+ * 点击航路卡：册子必须自己合上
+ *
+ * 【为什么这条不是排版洁癖】这张卡活在航海志的**整屏浮层**里。只 `setCenter` 的话，
+ * 地图像在幕布后面悄悄滑过去 —— 玩家眼前还是那一页册子，按下去"什么都没有发生"。
+ * 2026-12-07 实测（1440，塞维利亚开局）：点击前 center [34,-9] → 点击后 [5.09,-1.36]
+ * （正是埃尔米纳），而 `recordsOpen` 仍是 true、册子还在屏幕上。
+ * 这正是港口那五块铜牌踩过的同一个坑：长得像动作，按下去什么也没有。
+ *
+ * 判据必须**两条并排**：① 册子合上；② 中心落在目标港。
+ * 只判 ① 的话，一个"关掉就完"的空按钮照样能过绿。
+ * ==========================================================================
+ */
+await page.evaluate(() => window.__mapStore.getState().setCenter([-33.9, 18.4]))
+await sleep(600)
+const cardClicked = await page.evaluate(() => {
+  const b = document.querySelector('[data-testid="voyage-next-card"] button')
+  if (!b) return false
+  b.click()
+  return true
+})
+check(cardClicked, '航路卡上有可点的「下一站」按钮')
+await sleep(900)
+const afterCard = await page.evaluate(() => ({
+  open: window.__mapStore.getState().recordsOpen,
+  onScreen: !!document.querySelector('[data-testid="logbook-screen"]'),
+  center: window.__mapStore.getState().center,
+}))
+check(!afterCard.open && !afterCard.onScreen,
+  `点完册子自己合上（recordsOpen=${afterCard.open}，册子${afterCard.onScreen ? '还挂在 DOM 里' : '已卸下'}）`)
+for (let waited = 0; waited < 5000; waited += 150) {
+  if (near(afterCard.center, portCoord)) break
+  await sleep(150)
+  afterCard.center = await page.evaluate(() => window.__mapStore.getState().center)
+}
+check(near(afterCard.center, portCoord),
+  `并且地图真的移到「${targetName}」（${afterCard.center.map(x => x.toFixed(3)).join(',')}）`)
+
 await page.evaluate(() => window.__gameStore.getState().setActivePanel(null))
 const backAgain = await waitHint()
 check(backAgain, '关掉面板后常驻条回来（不是一次性提示）')

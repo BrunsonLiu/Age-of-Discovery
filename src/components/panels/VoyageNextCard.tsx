@@ -18,9 +18,18 @@ import { useVoyageNext } from '@/hooks/useVoyageNext'
  * 出航是不可逆的高代价动作（粮、水、耐久、可能全损），不该由一个
  * 展示信息的卡片来触发。这里只把视图移到那个港口——玩家看到位置、
  * 顺手在舰队面板里点两下出发。预览与实际动作分离。
+ *
+ * 【2026-12-07：原来这一按**看不见任何反应**】这张卡活在航海志的整屏浮层里
+ * （右栏），只 `setCenter` 的话地图在浮层后面悄悄滑过去，玩家眼前还是那一页册子。
+ * 实测（1440，塞维利亚开局）：点击前后 `center` 从 [34,-9] 变成 [5.09,-1.36]
+ * （正是埃尔米纳），`recordsOpen` 仍是 true —— 也就是这枚按钮长得像动作、
+ * 按下去什么都没有，正是港口那五块铜牌踩过的同一个坑。
+ * 现在 `setCenter` 之后顺手把册子合上：先定位、再让人**看见**它定位了。
+ * 只合册子、不开港口面板 —— 玩家要看的是"它在哪"，不是"这座港有什么"。
  */
 export default function VoyageNextCard() {
   const setCenter = useMapStore(s => s.setCenter)
+  const closeRecords = useMapStore(s => s.closeRecords)
   // 目标港、海里数、天数都从单一来源取（主屏常驻条用的是同一个 hook）
   const { target, suggest, days, doneCount } = useVoyageNext()
 
@@ -59,7 +68,13 @@ export default function VoyageNextCard() {
           type="button"
           onClick={() => {
             const p = ports.find(x => x.id === suggest.id)
-            if (p) setCenter([p.latitude, p.longitude])
+            if (!p) return
+            setCenter([p.latitude, p.longitude])
+            /*
+             * 册子是整屏浮层：不合上，地图像在幕后滑动，玩家看不到定位结果。
+             * 顺序不能反 —— 先 setCenter 再关，关掉的那一帧移动已经在进行中。
+             */
+            closeRecords()
           }}
           className="mt-2 w-full flex flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-sm border border-gold-700/25 bg-gold-700/12 px-2 py-1.5 press text-left hover:bg-gold-700/25 transition-colors"
           title="在地图上定位这个港口"
