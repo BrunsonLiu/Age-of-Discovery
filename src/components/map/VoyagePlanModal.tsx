@@ -189,6 +189,8 @@ export default function VoyagePlanModal() {
     dailyWater: consumption.water,
     dailyEventProb,
     durabilityCarry: fleet.durabilityCarry,
+    /* 士气那一栏印"到账的数"：满士气时「谨慎 +3」实际是 0（见 LedgerInput.moraleNow） */
+    moraleNow: fleet.morale,
   })
 
   /**

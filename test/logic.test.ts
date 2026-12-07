@@ -5782,6 +5782,50 @@ console.log('== 53. 自由世界：模式、跳过操舵、参观模式不输 ==
 }
 
 /* ==========================================================================
+ * 方针总账里的「士气」一栏：写的必须是到账的那个数
+ *
+ * 【为什么钉】`chooseStance` 结算时把士气夹在 0~100，而总账
+ * （SegmentDecision 展开的细账、VoyagePlanModal 的「三种方针能差多少」）
+ * 原来直接印 `stance.moraleDelta`：士气 2 时写「−3」实际只掉 2；
+ * 满士气时写「+3」实际是 0。休整 / 盛宴 / 朝贡都改成了
+ * 「结算与显示共用 utils/effects.effectiveDelta」，这一栏漏了。
+ * ========================================================================== */
+{
+  const at = (moraleNow?: number) => stanceLedgers({
+    distanceNm: 600,
+    baseNmPerDay: 192,
+    dailyFood: 2,
+    dailyWater: 3,
+    dailyEventProb: 0.25,
+    durabilityCarry: 0,
+    ...(moraleNow === undefined ? {} : { moraleNow }),
+  })
+  const pick = (now: number | undefined, id: 'rush' | 'steady' | 'careful') =>
+    at(now).find(l => l.stance.id === id)!.morale
+
+  // ① 不传当前士气：印名义值（脚本与旧调用点行为不变）
+  assert(pick(undefined, 'rush') === -3 && pick(undefined, 'careful') === 3,
+    `不传当前士气时印名义值（抢行 ${pick(undefined, 'rush')} / 谨慎 ${pick(undefined, 'careful')}）`)
+  // ② 士气 2：抢行只能掉 2
+  assert(pick(2, 'rush') === -2, `士气 2 时「抢行」只掉 2（实得 ${pick(2, 'rush')}）`)
+  assert(pick(2, 'careful') === 3, '士气 2 时「谨慎」+3 不受上限影响（2+3=5）')
+  // ③ 士气满：谨慎加不上去
+  assert(pick(100, 'careful') === 0, `士气满时「谨慎」实际 +0（实得 ${pick(100, 'careful')}）`)
+  assert(pick(100, 'rush') === -3, '士气满时「抢行」照常 −3')
+  // ④ 结算侧同一个函数：士气 2 选抢行，实际也落到 0
+  {
+    const s0 = useGameStore.getState()
+    useGameStore.setState({
+      fleet: { ...s0.fleet, morale: 2 },
+      pendingSegment: { index: 0, total: 3, hazard: 0, segmentNm: 600, remainingNm: 600, daysLeft: 3 } as never,
+    })
+    useGameStore.getState().chooseStance('rush')
+    const after = useGameStore.getState().fleet.morale
+    assert(after === 0, `士气 2 选抢行：实际落到 ${after}（总账写 ${pick(2, 'rush')}，两边都该是 −2）`)
+  }
+}
+
+/* ==========================================================================
  * 方针代价文案：必须与账本完全一致，不能说谎
  *
  * 界面上的那行「省粮水 · 伤船 · 事件更重」是玩家选方针时唯一的判断依据。

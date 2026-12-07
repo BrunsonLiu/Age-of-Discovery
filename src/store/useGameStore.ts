@@ -1201,10 +1201,12 @@ export const useGameStore = create<GameStore>()(
         const profile = STANCES[stanceId]
         // 姿态的士气代价在选定时立刻兑现——
         // 「抢行更累」必须马上疼，不能等到段末才结算。
-        const newMorale = Math.max(
-          0,
-          Math.min(GAME_BALANCE.MORALE_MAX, state.fleet.morale + profile.moraleDelta),
-        )
+        /*
+         * 折算走 effectiveDelta：总账（SegmentDecision / VoyagePlanModal 的
+         * 「士气」一栏）用的是同一个函数，士气 2 时两边都是 −2 而不是 −3。
+         */
+        const dMorale = effectiveDelta(state.fleet.morale, profile.moraleDelta, { min: 0, max: GAME_BALANCE.MORALE_MAX })
+        const newMorale = state.fleet.morale + dMorale
         const nextFleet = { ...state.fleet, morale: newMorale }
 
         // 段末兑现反馈：让玩家看见自己选了什么

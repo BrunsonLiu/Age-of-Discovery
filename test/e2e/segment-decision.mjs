@@ -196,6 +196,45 @@ for (const vp of VIEWPORTS) {
   await sleep(300)
 }
 
+/*
+ * ── 细账里的「士气」一栏必须写"到账的那个数" ──
+ *
+ * `chooseStance` 结算时把士气夹在 0~100，而总账原来直接印 `stance.moraleDelta`：
+ * 士气 2 时屏上「−3」实际只掉 2；满士气时「+3」实际是 0。
+ * 判据只改当前士气、不动别的，看那一栏跟不跟着变。
+ */
+{
+  await openSegment({ width: 1024, height: 768, name: '1024x768', mobile: false })
+  await page.evaluate(() => {
+    const b = [...document.querySelectorAll('button[aria-expanded]')].find(x => /细账/.test(x.textContent || ''))
+    b?.click()
+  })
+  await sleep(350)
+  const readLedgerMorale = () => page.evaluate(() => {
+    const head = [...document.querySelectorAll('span')].find(s => s.textContent.trim() === '士气' && s.parentElement?.className.includes('grid'))
+    const grid = head?.parentElement
+    const rows = grid ? [...grid.parentElement.querySelectorAll('.grid')].slice(1) : []
+    return Object.fromEntries(rows.map(r => {
+      const cells = [...r.children].map(c => (c.textContent || '').trim())
+      return [cells[0], cells[5]]
+    }))
+  })
+  const setMorale = (m) => page.evaluate((v) => {
+    const s = window.__gameStore.getState()
+    window.__gameStore.setState({ fleet: { ...s.fleet, morale: v } })
+  }, m)
+  await setMorale(2)
+  await sleep(250)
+  const low = await readLedgerMorale()
+  check(low['抢行'] === '-2', `士气 2：细账「抢行」只写 −2（实得 ${low['抢行']}）`)
+  check(low['谨慎'] === '+3', `士气 2：「谨慎」+3 不受上限影响（实得 ${low['谨慎']}）`)
+  await setMorale(100)
+  await sleep(250)
+  const full = await readLedgerMorale()
+  check(full['谨慎'] === '0', `士气满：细账「谨慎」写 0（实得 ${full['谨慎']}）`)
+  check(full['抢行'] === '-3', `士气满：「抢行」照常 −3（实得 ${full['抢行']}）`)
+}
+
 check(errors.length === 0, `全程运行时错误 0 条${errors.length ? ' → ' + errors.slice(0, 3).join(' | ') : ''}`)
 console.log(`\n结果：${pass} 通过 / ${fail} 失败`)
 await browser.close()

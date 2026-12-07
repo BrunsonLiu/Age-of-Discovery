@@ -249,6 +249,8 @@ export default function SegmentDecision() {
       dailyWater: consumption.water,
       dailyEventProb,
       durabilityCarry: fleet.durabilityCarry,
+      /* 当前士气传进去：士气 2 时「抢行 −3」实际只掉 2（与 chooseStance 同一个函数） */
+      moraleNow: fleet.morale,
     })
   }, [pending, fleet, officers, weather, currentRoute])
 

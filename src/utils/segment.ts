@@ -1,4 +1,6 @@
 import type { WeatherKind } from '@/types'
+import { GAME_BALANCE } from '@/data/gameConfig'
+import { effectiveDelta } from '@/utils/effects'
 
 /**
  * 航段抉择系统。
@@ -354,6 +356,18 @@ export interface LedgerInput {
   dailyEventProb: number
   /** 当前磨损累进余数（0 ≤ x < 1） */
   durabilityCarry?: number
+  /**
+   * 当前士气。给了就把每个方针的士气代价按 0~moraleMax 折算 ——
+   * 士气 2 时「抢行 −3」实际只掉 2，满士气时「谨慎 +3」实际是 0。
+   * 不给时印名义值（脚本/旧调用点行为不变）。
+   *
+   * 【为什么必须在这里折算】`chooseStance` 结算时夹在 0~MORALE_MAX，
+   * 而总账直接印 `stance.moraleDelta`。两处各算一遍，屏幕上的数就会在
+   * 边界上骗人 —— 与休整/盛宴/朝贡同一条规矩：结算与显示同一个函数。
+   */
+  moraleNow?: number
+  /** 士气上限（默认 GAME_BALANCE.MORALE_MAX） */
+  moraleMax?: number
 }
 
 export interface StanceLedger {
@@ -417,7 +431,13 @@ export function stanceLedgers(input: LedgerInput): StanceLedger[] {
       water: f.water,
       wear: f.wear,
       events: f.events,
-      morale: stance.moraleDelta,
+      /* 给了当前士气就印"到账的那个数"（见 LedgerInput.moraleNow） */
+      morale: input.moraleNow === undefined
+        ? stance.moraleDelta
+        : effectiveDelta(input.moraleNow, stance.moraleDelta, {
+            min: 0,
+            max: input.moraleMax ?? GAME_BALANCE.MORALE_MAX,
+          }),
       delta: {
         days: f.days - base.days,
         food: f.food - base.food,
