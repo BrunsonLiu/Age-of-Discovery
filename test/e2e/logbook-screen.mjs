@@ -420,7 +420,7 @@ console.log('=== 可接的委托卡：目的地 + 航程 + 天数 ===')
  */
 {
   const card = await page.evaluate(() => {
-    const el = document.querySelector('[data-testid="task-leg-12"]')
+    const el = document.querySelector('[data-testid="task-leg-23"]')
     return {
       nm: el?.dataset.nm ?? '',
       days: el?.dataset.days ?? '',
@@ -475,6 +475,68 @@ console.log('=== 可接的委托卡：目的地 + 航程 + 天数 ===')
 }
 
 /*
+ * ───── 「手上这单」：接单之后还差多远 ─────
+ *
+ * 接单之后册子原来只写「目的地：马六甲」。玩家跑到一半想看"还差几天、补给够不够撑到"，
+ * 得自己开一遍出航计划。现在与可接的卡共用同一行（同一个 routeFacts + voyageDays）。
+ * 两个判据：在**别的港**报真值；到了目的港**不报** ——
+ * 同港到同港会算出「0 海里 / 约 1 天」，那个"1 天"是取整下限，会让人以为还要再走一天。
+ */
+console.log('=== 手上这单：还差多远 ===')
+{
+  await page.evaluate(async () => {
+    const { tasks } = await import('/Age-of-Discovery/src/data/tasks.ts')
+    const t23 = tasks.find(t => t.id === 23)
+    const s = window.__gameStore.getState()
+    // 澳门（18）不是接单港（广州 21）也不是目的地（马六甲 12）—— 正是"跑到半路"那一档。
+    // 注意 id：9 是**埃尔米纳**（西非），不是澳门 —— 写错成 9 时这里报出 8443 海里 / 32 天，
+    // 那是埃尔米纳绕好望角到马六甲的真值，判据照样绿，但注释在撒谎。
+    window.__gameStore.setState({
+      activeTasks: [{ ...t23, status: 'active' }],
+      fleet: { ...s.fleet, currentPortId: 18, isSailing: false },
+    })
+  })
+  await sleep(700)
+  {
+    const r = await page.evaluate(() => {
+      const el = document.querySelector('[data-testid="task-leg-23"]')
+      return {
+        nm: el?.dataset.nm ?? '',
+        days: el?.dataset.days ?? '',
+        text: el?.textContent?.replace(/\s+/g, ' ').trim() ?? '',
+      }
+    })
+    check(Number(r.nm) > 0 && Number(r.days) > 0,
+      `在别港：报出到目的地的航程与天数（澳门→马六甲 ${r.nm} 海里 / 约 ${r.days} 天）`)
+    check(r.text.includes('马六甲'), `并写明目的地（原文「${r.text}」）`)
+  }
+  await page.evaluate(() => {
+    const s = window.__gameStore.getState()
+    window.__gameStore.setState({ fleet: { ...s.fleet, currentPortId: 12, isSailing: false } })
+  })
+  await sleep(600)
+  {
+    const r = await page.evaluate(() => {
+      const el = document.querySelector('[data-testid="task-leg-23"]')
+      return {
+        exists: !!el,
+        nm: el?.dataset.nm ?? '',
+        text: el?.textContent?.replace(/\s+/g, ' ').trim() ?? '',
+      }
+    })
+    check(r.exists, '到了目的港：这一行还在（少的是数字，不是整行）')
+    check(r.nm === '' && !/海里/.test(r.text) && !/\d+\s*天/.test(r.text),
+      `到了目的港：不报「0 海里 / 约 1 天」（原文「${r.text}」）`)
+  }
+  // 这一段改了 activeTasks，后面几页要干净
+  await page.evaluate(() => {
+    const s = window.__gameStore.getState()
+    window.__gameStore.setState({ activeTasks: [], fleet: { ...s.fleet, currentPortId: 21 } })
+  })
+  await sleep(400)
+}
+
+/*
  * ───── 海陆掩码没到位时，卡上一个数都不许报 ─────
  *
  * 【为什么非守不可】掩码是异步加载的，它到位之前 `getRouteGeometry` 退化成大圆直线：
@@ -514,7 +576,7 @@ console.log('=== 可接的委托卡：目的地 + 航程 + 天数 ===')
   await resetToGuangzhou()
   {
     const r = await page.evaluate(() => {
-      const el = document.querySelector('[data-testid="task-leg-12"]')
+      const el = document.querySelector('[data-testid="task-leg-23"]')
       return {
         exists: !!el,
         nm: el?.dataset.nm ?? '',

@@ -473,7 +473,7 @@ function TaskPage() {
                 <p className="t-body font-serif text-gold-500 mt-1 leading-relaxed">{t.description}</p>
                 {/* 目的地 + 航程 + 天数：说明之后、需货之前 —— 先看清"去哪、走多久"，再算"要花什么" */}
                 <div className="mt-1.5">
-                  <LegLine targetPortId={t.targetPortId ?? t.portId ?? 0} />
+                  <LegLine taskId={t.id} targetPortId={t.targetPortId ?? t.portId ?? 0} />
                 </div>
                 {/* 要自带的货写在赏金上面：先看到"要花什么"，再看到"能拿多少" */}
                 {t.requiredGoods?.length ? (
@@ -509,9 +509,10 @@ function TaskPage() {
                     {/* 同上：桌面补到 16，与 `.t-body` 的 14 保持 2px 级差 */}
                     <h3 className="min-w-0 font-serif text-[15px] md:text-base text-gold-200 leading-snug [text-wrap:balance]">{t.title}</h3>
                   </div>
-                  <p className="t-body font-serif text-gold-500 mt-1">
-                    目的地：{ports.find(p => p.id === (t.targetPortId ?? t.portId))?.nameCn ?? '—'}
-                  </p>
+                  {/* 与可接的卡同一行、同一个来源：接单之后"还差多远"不能变成空白 */}
+                  <div className="mt-1">
+                    <LegLine taskId={t.id} targetPortId={t.targetPortId ?? t.portId ?? 0} />
+                  </div>
                   {/* 需带的货逐件标出"现有 / 需要"：只写"需带 3 件火药"，
                       玩家还得自己去贸易面板数一遍 */}
                   {t.requiredGoods?.length ? (
@@ -1527,9 +1528,16 @@ function Reward({ gold, fame }: { gold: number; fame?: number }) {
  *
  * 【为什么从「这港」算，不是从接单港算】「眼下能接」本来就只列本港的委托
  * （筛选条件 `t.portId === fleet.currentPortId`），两个港此刻是同一个。
- * 从 `fleet.currentPortId` 取坐标，是为了让这一行在"人已经离港"时也不会报错港。
+ * 从 `fleet.currentPortId` 取坐标，是为了让这一行在"人已经离港"时也不会报错港 ——
+ * 而「手上这单」恰恰就是那个"已经离港"的场景：接了这一单跑到半路，册子里
+ * 原来只写「目的地：马六甲」，不说还差多远、还要几天。玩家想确认"补给够不够撑到"
+ * 只能自己开一遍出航计划。
+ *
+ * 【已经在目的港就不报数】同一港到同一港，routeFacts 会算出 0 海里 / 约 1 天。
+ * 「约 1 天」是取整的下限，不是真的还差一天 —— 那是一个会骗人的数。
+ * 到了就只剩地名，动作交给旁边那颗「交付领赏」。
  */
-function LegLine({ targetPortId }: { targetPortId: number }) {
+function LegLine({ taskId, targetPortId }: { taskId: number; targetPortId: number }) {
   const landDataReady = useMapStore(s => s.landDataReady)
   const fleet = useGameStore(s => s.fleet)
   const officers = useGameStore(s => s.officers)
@@ -1545,6 +1553,8 @@ function LegLine({ targetPortId }: { targetPortId: number }) {
    */
   const leg = useMemo(() => {
     if (!landDataReady || !to || !here) return null
+    // 人就在目的港：0 海里 / 约 1 天 没有信息量，还会让人以为还要再走一天
+    if (here.id === to.id) return null
     const facts = routeFacts(
       [here.latitude, here.longitude],
       [to.latitude, to.longitude],
@@ -1559,7 +1569,7 @@ function LegLine({ targetPortId }: { targetPortId: number }) {
 
   return (
     <p
-      data-testid={`task-leg-${targetPortId}`}
+      data-testid={`task-leg-${taskId}`}
       data-nm={leg?.nm ?? ''}
       data-days={leg?.days ?? ''}
       className="t-caption font-serif text-gold-600 flex items-center gap-1 flex-wrap"
