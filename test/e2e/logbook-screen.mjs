@@ -406,6 +406,137 @@ await page.evaluate(() => {
 })
 await sleep(200)
 
+/* ───────── 可接的委托卡：这一趟多远、要几天 ───────── */
+console.log('=== 可接的委托卡：目的地 + 航程 + 天数 ===')
+/*
+ * 【为什么要立这条】赏金 900 金去满剌加是 12 天，赏金 900 金去澳门是 27 天 ——
+ * 旧卡上这两张**长得一模一样**：标题、说明、赏金、接下。
+ * 而玩家此刻唯一的决策就是"值不值得为它跑一趟"，卡上没有一个数字能回答。
+ *
+ * 【判据落在"两个地方同一个数"上】卡上的里程与天数必须与出航计划面板逐字相等，
+ * 因为两处都走 utils/voyage 的 routeFacts + voyageDays（全项目唯一算法）。
+ * 各算一遍的后果第 33 轮已经踩过：掮客卡写 13 天、面板写 28 天。
+ * 所以这里不看卡上有没有字，而是把卡上的数与面板上的数**并排比**。
+ */
+{
+  const card = await page.evaluate(() => {
+    const el = document.querySelector('[data-testid="task-leg-12"]')
+    return {
+      nm: el?.dataset.nm ?? '',
+      days: el?.dataset.days ?? '',
+      text: el?.textContent?.replace(/\s+/g, ' ').trim() ?? '',
+    }
+  })
+  check(Number(card.nm) > 0 && Number(card.days) > 0,
+    `卡上报出航程与天数（${card.nm} 海里 / 约 ${card.days} 天）`)
+  check(card.text.includes('目的地 马六甲'),
+    `卡上写明目的地（原文「${card.text}」）`)
+  /*
+   * 这一条守的是 JSX 的空白陷阱，不是排版洁癖：`目的地 {名字}` 与后面那个 `{leg && …}`
+   * 之间只有换行与缩进，JSX 会把跨表达式边界的空白**整段 trim**。
+   * 实测第一版渲染出来是「目的地 马六甲· 1691 海里」—— 名字和数字粘在一起。
+   * 空一格读起来才是两段话，且这条能反向变红（把模板字符串换回 `· {n} 海里` 就红）。
+   */
+  check(/马六甲\s+\d/.test(card.text),
+    `港口名与数字之间有分隔（原文「${card.text}」）`)
+  /* 320 宽下这一行会折成两行：第二行不许以分隔点开头（「· 1691」看着像断了半句） */
+  check(!/·\s*1691/.test(card.text.replace(/马六甲\s+/, '')),
+    '数字前面没有多余的「·」（折行后第二行从数字起头）')
+  check(card.text.includes(`${card.nm} 海里`) && card.text.includes(`${card.days} 天`),
+    '屏幕上那串数就是 data 里那两个（一个数不许有两个来源）')
+
+  // 关册子 → 真的打开出航计划到同一个港 → 读面板上的两个数
+  await page.evaluate(() => window.__mapStore.getState().closeRecords())
+  await sleep(400)
+  await page.evaluate(async () => {
+    const { ports } = await import('/Age-of-Discovery/src/data/ports.ts')
+    const p = ports.find(x => x.id === 12)
+    window.__gameStore.getState().sailToWaypoint({ portId: 12, latitude: p.latitude, longitude: p.longitude })
+  })
+  const shown = await page.waitForFunction(
+    () => !!document.querySelector('[data-testid="voyage-route-distance"]'),
+    { timeout: 12000, polling: 100 },
+  ).then(() => true).catch(() => false)
+  check(shown, '出航计划面板打开了（否则下一条没有对照）')
+  const plan = await page.evaluate(() => {
+    const dist = (document.querySelector('[data-testid="voyage-route-distance"]')?.textContent || '').replace(/\s+/g, ' ')
+    const vd = (document.querySelector('[data-testid="voyage-verdict-text"]')?.textContent || '').replace(/\s+/g, ' ')
+    const nm = dist.match(/(\d+) 海里/)
+    // 结论句两种形态：够「补给充足 · 约 N 天可达」／不够「按部就班只够 N 天，这趟要 N 天」
+    const dy = vd.match(/约 (\d+) 天/) || vd.match(/这趟要 (\d+) 天/)
+    return { nm: nm ? Number(nm[1]) : null, dy: dy ? Number(dy[1]) : null, verdict: vd.trim() }
+  })
+  check(plan.nm === Number(card.nm), `卡与面板同一个里程（卡 ${card.nm} / 面板 ${plan.nm}）`)
+  check(plan.dy === Number(card.days), `卡与面板同一个天数（卡 ${card.days} / 面板 ${plan.dy}）—— 结论句「${plan.verdict}」`)
+  await page.evaluate(() => window.__gameStore.getState().cancelVoyage())
+  await sleep(300)
+  await page.evaluate(() => window.__mapStore.getState().openLogbook('task'))
+  await sleep(500)
+}
+
+/*
+ * ───── 海陆掩码没到位时，卡上一个数都不许报 ─────
+ *
+ * 【为什么非守不可】掩码是异步加载的，它到位之前 `getRouteGeometry` 退化成大圆直线：
+ * 广州 → 满剌加 会直接横穿中南半岛腹地，报出来的里程比绕海路的真值小一截。
+ * 玩家照着它备粮，到海上才发现要多走几天 —— 这正是掮客卡当年的 bug（2157 vs 2903）。
+ * 现在三处同一条规则：几何没就绪，宁可只剩「目的地 满剌加」。
+ *
+ * 【为什么掐请求而不是 sleep 赌一发】这个窗口只有一两秒，缓存命中时根本不出现。
+ * 把 sea-mask.bin 掐掉，这一档就是确定性可复现的。
+ * 只掐掩码，不掐 land.geojson —— 那是地图渲染要的，掐了整页报错、册子都打不开。
+ */
+{
+  /* 两次 reload 之后都要回到同一个局面（广州 / 第 120 天 / 册子任务页） */
+  const resetToGuangzhou = async () => {
+    await page.evaluate(() => {
+      window.__gameStore.setState({
+        gamePhase: 'playing', tutorialStep: -1, showHelp: false,
+        dialogueSeen: ['opening_pilot'], activePanel: null,
+        activeTasks: [], completedTasks: [], marketStock: {},
+      })
+      const s = window.__gameStore.getState()
+      window.__gameStore.setState({
+        fleet: { ...s.fleet, currentPortId: 21, isSailing: false, day: 120, cargo: [] },
+      })
+      window.__mapStore.getState().openLogbook('task')
+    })
+    await sleep(900)
+  }
+  const blockMask = (req) => {
+    if (/sea-mask\.bin/.test(req.url())) req.abort().catch(() => {})
+    else req.continue().catch(() => {})
+  }
+  await page.setRequestInterception(true)
+  page.on('request', blockMask)
+  await page.reload({ waitUntil: 'networkidle2', timeout: 60000 })
+  await page.waitForFunction(() => !!window.__gameStore && !!window.__mapStore, { timeout: 30000 })
+  await resetToGuangzhou()
+  {
+    const r = await page.evaluate(() => {
+      const el = document.querySelector('[data-testid="task-leg-12"]')
+      return {
+        exists: !!el,
+        nm: el?.dataset.nm ?? '',
+        days: el?.dataset.days ?? '',
+        text: el?.textContent?.replace(/\s+/g, ' ').trim() ?? '',
+        ready: window.__mapStore.getState().landDataReady,
+      }
+    })
+    check(r.exists, '掩码没到位：卡的这一行还在（少的是数字，不是整行）')
+    check(r.ready === false, `掩码确实没到位（landDataReady=${r.ready}）—— 否则下面两条没有区分力`)
+    check(r.nm === '' && r.days === '', `掩码没到位：不报里程与天数（data 全空）`)
+    check(!/海里/.test(r.text) && !/\d+\s*天/.test(r.text),
+      `掩码没到位：屏幕上也没有那个数（原文「${r.text}」）`)
+  }
+  // 恢复：不拦了，reload 回正常页面，后面的段落还要用
+  page.off('request', blockMask)
+  await page.setRequestInterception(false)
+  await page.reload({ waitUntil: 'networkidle2', timeout: 60000 })
+  await page.waitForFunction(() => !!window.__gameStore && !!window.__mapStore, { timeout: 30000 })
+  await resetToGuangzhou()
+}
+
 /* ───────────────── 每页都有内容（不是空壳） ───────────────── */
 console.log('=== 五个页签都有内容 ===')
 /*

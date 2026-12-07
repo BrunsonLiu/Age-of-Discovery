@@ -21,6 +21,7 @@ import type { Rival, Achievement, Task } from '@/types'
 import type { LucideIcon } from 'lucide-react'
 import { groupJournal, heaviestEntry } from '@/utils/captainLog'
 import { splitLockedTasks } from '@/utils/taskOrdering'
+import { routeFacts, voyageDays } from '@/utils/voyage'
 import { standings } from '@/utils/rivalRank'
 import { TITLES, currentTitle, dominantAxis } from '@/data/titles'
 import { titleArt } from '@/data/artImages'
@@ -470,6 +471,10 @@ function TaskPage() {
                   <h3 className="min-w-0 font-serif text-[15px] md:text-base text-gold-200 leading-snug [text-wrap:balance]">{t.title}</h3>
                 </div>
                 <p className="t-body font-serif text-gold-500 mt-1 leading-relaxed">{t.description}</p>
+                {/* 目的地 + 航程 + 天数：说明之后、需货之前 —— 先看清"去哪、走多久"，再算"要花什么" */}
+                <div className="mt-1.5">
+                  <LegLine targetPortId={t.targetPortId ?? t.portId ?? 0} />
+                </div>
                 {/* 要自带的货写在赏金上面：先看到"要花什么"，再看到"能拿多少" */}
                 {t.requiredGoods?.length ? (
                   <div className="mt-1 space-y-0.5">
@@ -1495,6 +1500,86 @@ function Reward({ gold, fame }: { gold: number; fame?: number }) {
       <span className="font-mono tabular-nums">{gold} 金</span>
       {!!fame && <span className="font-mono tabular-nums">+{fame} 声望</span>}
     </div>
+  )
+}
+
+/**
+ * 「这一趟要跑多远、要几天」—— 可接的委托卡专用。
+ *
+ * 【为什么非报不可】赏金 900 金去马六甲是 12 天，赏金 900 金去澳门是 27 天，
+ * 而在卡上这两张长得**一模一样**：标题、说明、赏金、接下。
+ * 于是"值不值得为它跑一趟"这个唯一的决策，卡上没有任何一个数字能回答 ——
+ * 玩家要么背下 21 个港的距离，要么瞎点。同一条页面上，「第 N 天 · 在X接」
+ * 已经在帮他排"哪趟能顺路接"，却没有一处告诉他"接了要走多久"。
+ *
+ * 【为什么必须是这两个函数】航程与天数在全项目只有一处算法：
+ * `routeFacts`（避陆后的真实弧长）与 `voyageDays`（含天候与军官）。
+ * 出航计划面板的「航程 2903 海里 · 约 17 天可达」就是它们算的。
+ * 卡上另算一个数，必然出现"卡上写 12 天、点进面板写 17 天"——
+ * 这正是第 33 轮掮客卡抓到的那个 bug（当时卡片用不含天候的 calculateSailingDays）。
+ *
+ * 【几何没就绪时一个数都不报】海陆掩码是异步加载的，它到位之前 `getRouteGeometry`
+ * 退化成大圆直线：埃尔米纳 → 里斯本 会报 2157 海里（横穿撒哈拉），
+ * 真值是绕开陆地的 2903 海里，差 35%。宁可让这一行只剩「目的地 马六甲」，
+ * 也不报一个少 35% 的里程 —— 否则玩家照它备粮，到海上才发现要多走三分之一的日子。
+ * 就绪后 `landDataReady` 翻真、依赖变了，自动补上真值。
+ * 主屏常驻条与掮客卡是同一条规则（见 hooks/useVoyageNext、components/map/BrokerTip）。
+ *
+ * 【为什么从「这港」算，不是从接单港算】「眼下能接」本来就只列本港的委托
+ * （筛选条件 `t.portId === fleet.currentPortId`），两个港此刻是同一个。
+ * 从 `fleet.currentPortId` 取坐标，是为了让这一行在"人已经离港"时也不会报错港。
+ */
+function LegLine({ targetPortId }: { targetPortId: number }) {
+  const landDataReady = useMapStore(s => s.landDataReady)
+  const fleet = useGameStore(s => s.fleet)
+  const officers = useGameStore(s => s.officers)
+  const weather = useGameStore(s => s.weather)
+  const knownPassages = useGameStore(s => s.knownPassages)
+  const to = ports.find(p => p.id === targetPortId)
+  const here = ports.find(p => p.id === fleet.currentPortId)
+  /*
+   * 依赖里给 `fleet` 整个对象而不是 `fleet.day`：天数也吃船速，而船速随载重变
+   * （玩家在贸易面板买一船货回来，同一趟就要多走几天）。
+   * 每帧重算的风险不用担心：航行中打开册子会让主循环暂停（recordsOpen ∈ uiOpen），
+   * 那时 fleet 引用本来就不再变；而且可接的委托通常只有 1~4 条。
+   */
+  const leg = useMemo(() => {
+    if (!landDataReady || !to || !here) return null
+    const facts = routeFacts(
+      [here.latitude, here.longitude],
+      [to.latitude, to.longitude],
+      fleet.day,
+      knownPassages,
+    )
+    return {
+      nm: facts.distanceNm,
+      days: voyageDays({ ...facts, fleet, officers, weather }),
+    }
+  }, [landDataReady, to, here, fleet, officers, weather, knownPassages])
+
+  return (
+    <p
+      data-testid={`task-leg-${targetPortId}`}
+      data-nm={leg?.nm ?? ''}
+      data-days={leg?.days ?? ''}
+      className="t-caption font-serif text-gold-600 flex items-center gap-1 flex-wrap"
+    >
+      <Compass size={11} aria-hidden="true" />
+      目的地 {to?.nameCn ?? '—'}
+      {/*
+        用模板字符串，不用 `· {n} 海里` 那种写法：
+        ① JSX 会把**跨行表达式边界**上的空白整段 trim 掉，于是「马六甲」直接贴上「·」，
+           屏幕上成了「目的地 马六甲· 1691 海里」。字面量里的前导空格才留得住。
+        ② 前导的 `·` 换行时很难看：320 宽下这一行会折成
+           「目的地 马六甲 / · 1691 海里 · 约 11 天」—— 一行以分隔点开头，像断了半句。
+           现在改用**空白**分隔（前导空格 + flex 的 gap），折行后第二行从数字起头：
+           「1691 海里 · 约 11 天」。
+        数字用 tabular-nums（多位数并排时不跳字）。
+      */}
+      {leg && (
+        <span className="text-gold-500 tabular-nums">{` ${leg.nm} 海里 · 约 ${leg.days} 天`}</span>
+      )}
+    </p>
   )
 }
 
