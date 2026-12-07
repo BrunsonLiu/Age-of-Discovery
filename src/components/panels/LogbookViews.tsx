@@ -709,7 +709,10 @@ export function AtlasView() {
                   <span className="text-gold-500">已点亮</span>
                   <span className="tabular-nums">
                     <span className={lit > 0 ? 'text-gold-200' : 'text-gold-400'}>{lit}</span>
-                    <span className="text-gold-700"> / </span>
+                    {/* 分隔符降到 gold-600：gold-700(#8a6c2a) 在深底上只有 3.7:1，
+                        撞对比度 AA 4.5（对照度审计实测 3.68 / 3.75 两段）。
+                        gold-600 实测 5.8:1，仍比「已点亮」(gold-500) 暗一档。 */}
+                    <span className="text-gold-600"> / </span>
                     <span className="text-gold-400">{all.length}</span>
                   </span>
                 </p>
