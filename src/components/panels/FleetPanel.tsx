@@ -9,6 +9,7 @@ import { OFFICER_MAP } from '@/data/officers'
 import { CREW_CHAR_MAP } from '@/data/crewChars'
 import ScrollFade from '@/components/ui/ScrollFade'
 import { crewPortrait } from '@/data/portraits'
+import { portThumb } from '@/data/portImages'
 import { FACTIONS, factionAttitude, nextPerks, ownedPerks } from '@/data/factions'
 import { sortCrewByRisk } from '@/utils/crewPerks'
 import { currentTitle } from '@/data/titles'
@@ -580,6 +581,17 @@ export default function FleetPanel() {
                       )
                       const days = daysForDistance(route.distance, nmPerDay)
                       const isSelected = selectedRouteId === route.id
+                      /*
+                       * 【目的港的那张画】
+                       * 这两行原来只有一枚 9~11px 的线性图标 + 港名 —— 而项目里
+                       * 21 个港一港一张画（`portImages`，缩略图 400×225 共 512KB）。
+                       * 图鉴那边早就把这条写进注释了：「只写「⚓ 马六甲 / 东方」，
+                       * 21 个格子排下来就是一本通讯录」。推荐航线是同一个问题：
+                       * 玩家在这一屏做的决定是"往哪儿开"，而"那边是座什么样的城"
+                       * 恰恰是这个决定里唯一有画面的部分。
+                       * 用缩略图不用原图：原图 150~390KB，两条航线就是 0.7MB。
+                       */
+                      const routeThumb = portThumb(route.toPortId)
                       return (
                         <button
                           key={route.id}
@@ -618,21 +630,40 @@ export default function FleetPanel() {
                               }}
                             />
                           )}
-                          <div className="flex items-center justify-between">
-                            <span className="text-gold-200 font-serif flex items-center gap-1">
-                              <Map size={11} /> {toPort?.nameCn}
+                          <div className="flex items-center gap-2.5">
+                            <span className="relative block h-[52px] w-[92px] shrink-0 overflow-hidden rounded border border-gold-700/50 bg-black/40">
+                              {routeThumb && (
+                                <img
+                                  src={routeThumb}
+                                  alt=""
+                                  aria-hidden="true"
+                                  loading="lazy"
+                                  decoding="async"
+                                  data-testid={`route-thumb-${route.id}`}
+                                  data-route-id={route.id}
+                                  className="h-full w-full object-cover"
+                                  onError={(e) => { e.currentTarget.style.visibility = 'hidden' }}
+                                />
+                              )}
                             </span>
-                            <span className={`t-body ${
-                              route.dangerLevel >= 4 ? 'text-danger-400' :
-                              route.dangerLevel >= 3 ? 'text-gold-400' : 'text-safe-400'
-                            }`}>
-                              {dangerLabels[route.dangerLevel - 1]}
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-3 text-gold-500 mt-0.5">
-                            <span className="flex items-center gap-0.5"><Wind size={9} /> {route.distance}海里</span>
-                            <span>约{days}天</span>
-                            <span className="flex items-center gap-0.5"><Skull size={9} /> Lv.{route.dangerLevel}</span>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center justify-between">
+                                <span className="text-gold-200 font-serif flex items-center gap-1">
+                                  <Map size={11} /> {toPort?.nameCn}
+                                </span>
+                                <span className={`t-body ${
+                                  route.dangerLevel >= 4 ? 'text-danger-400' :
+                                  route.dangerLevel >= 3 ? 'text-gold-400' : 'text-safe-400'
+                                }`}>
+                                  {dangerLabels[route.dangerLevel - 1]}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-3 text-gold-500 mt-0.5">
+                                <span className="flex items-center gap-0.5"><Wind size={9} /> {route.distance}海里</span>
+                                <span>约{days}天</span>
+                                <span className="flex items-center gap-0.5"><Skull size={9} /> Lv.{route.dangerLevel}</span>
+                              </div>
+                            </div>
                           </div>
                           {isSelected && (
                             <div className="mt-1 flex items-center justify-end gap-1 t-caption font-serif text-gold-200">

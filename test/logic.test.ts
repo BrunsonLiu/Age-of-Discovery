@@ -10632,6 +10632,32 @@ console.log('\n== 天数口径守卫 ==')
   }
 
   /*
+   * ---- 舰队面板：推荐航线的每一行要有目的港的画 (2026-12-08) ----
+   *
+   * 这两行原来只有一枚 9~11px 的线性图标 + 港名，而项目里 21 个港一港一张画。
+   * 图鉴那边早就写过同一条理由：「只写「⚓ 马六甲 / 东方」，21 个格子排下来
+   * 就是一本通讯录」。舰队面板是同一个问题——这一屏的决定就是"往哪儿开"。
+   *
+   * e2e（fleet-route-art：26 条）量的是解码、可见、不溢出、不共用、
+   * **图文对位**（反向验证：把两行的图对调 → 2 条红）。这里守源码侧三件事：
+   * 取数走 portThumb（缩略图）、图跟着这一行的目的港、不是写死一张。
+   */
+  {
+    const fp = readFileSync(join(process.cwd(), 'src', 'components', 'panels', 'FleetPanel.tsx'), 'utf8')
+    assert(/const routeThumb = portThumb\(route\.toPortId\)/.test(fp),
+      '航线行的图取自**这一行的目的港**（route.toPortId），不是写死的一张')
+    assert(/data-testid=\{`route-thumb-\$\{route\.id\}`\}/.test(fp),
+      '每张图带 route id 锚点（否则图文对位没法量）')
+    /*
+     * 只许用缩略图：`portImage` 是 150~390KB 的原图，两条航线就是 0.7MB。
+     * 这条同时挡住"以后有人图省事换成原图"。
+     */
+    assert(/from '@\/data\/portImages'/.test(fp) && !/import \{[^}]*portImage[^}]*\}/.test(fp),
+      '舰队面板只引 portThumb，不引原图 portImage')
+    assert(/loading="lazy"/.test(fp), '航线图懒加载（整屏面板打开时不该阻塞首帧）')
+  }
+
+  /*
    * ---- 钱只有一种写法：`N 金` ----
    *
    * 2026-11-18 在同一块港口面板里同时出现四种：

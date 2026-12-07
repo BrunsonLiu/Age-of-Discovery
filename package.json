@@ -63,6 +63,7 @@
     "test:e2e:harbor": "node test/e2e/harbor-view.mjs",
     "test:e2e:harbordock": "node test/e2e/harbor-dock.mjs",
     "test:e2e:shipyardcompare": "node test/e2e/shipyard-compare.mjs",
+    "test:e2e:fleetroute": "node test/e2e/fleet-route-art.mjs",
     "test:e2e:phenomspeed": "node test/e2e/phenomenon-speed.mjs",
     "test:e2e:panelclick": "node test/e2e/panel-clickable.mjs",
     "audit:lanes": "esbuild scripts/audit_trade_lanes.ts --bundle --platform=node --format=esm --outfile=node_modules/.cache/audit-lanes.mjs --log-level=warning && node node_modules/.cache/audit-lanes.mjs",
