@@ -63,8 +63,13 @@ interface HarborService {
 
 /**
  * 门牌手绘图：`src/assets/services/<key>.webp`。构建期收，缺文件得到 `{}`，不 404。
- * 2026-12-06 交付的 5 张里只有 4 张对得上五块门牌（商行/港务/造船厂/酒馆），
- * **航海日志没有对应素材**（没有册子、羽毛笔那一类），继续用线稿书；
+ *
+ * 【2026-12-07 更正一条过期注释】这里原来写着「5 张里只有 4 张对得上五块门牌，
+ * 航海日志没有对应素材」—— 那是**第一批交付当天**的实况。现在 `services/` 下
+ * 是 trade / port / shipyard / tavern / logbook **五张齐全**，五块门牌一一对应，
+ * 一个线稿都不剩。审计脚本 `scripts/audit-src-assets.mjs` 会逐张核对
+ * "有没有被 glob 接进来"，缺一张就会掉回线稿（不报错），所以别只信这段注释。
+ *
  * 那把单独的 `svc_shipwright-hammer`（锤子）与船体图同义但信息少，一个门牌一幅图，
  * 取信息更多的船体图。详见 `scripts/service_icons_to_webp.mjs` 文件头。
  */
