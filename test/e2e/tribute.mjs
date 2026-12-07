@@ -70,7 +70,7 @@ const entry = await page.evaluate(() => {
 })
 check(/香料 ×6（船上 8）/.test(entry.text), `入口报得出"要什么、船上有多少"（${entry.text.slice(0, 40)}…）`)
 check(entry.disabled === false, '货够、没在冷却里 → 按钮可点')
-check(/回赐：名号\+26 · 士气\+8/.test(entry.text), '按钮上方先写清回赐（不是点完才知道）')
+check(/回赐：名号 \+26 · 士气 \+8/.test(entry.text), '按钮上方先写清回赐（不是点完才知道）')
 
 // ---- 2. 真鼠标点一下 ----
 const before = await page.evaluate(() => {
@@ -139,6 +139,39 @@ const after2 = await page.evaluate(() => {
   return { tributes: s.tributes, pages: s.logbook.length }
 })
 check(after2.tributes === 1 && after2.pages === 1, '冷却里再点也不成交、也不写第二页')
+
+/*
+ * ---- 5. 士气封顶：写多少，就是多少 ----
+ *
+ * 【为什么要这一条】面板原来写的是 `tribute.rule.gain.morale`（名义值），
+ * store 却夹在 100 —— 士气 95 时屏上「士气+8」、实际 +5。
+ * 休整 / 盛宴 / 操舵结算屏都改成了「结算与显示共用 utils/effects.effectiveDelta」，
+ * 朝贡这条漏了，横幅也漏了（它同样印名义值）。
+ */
+await page.evaluate(() => {
+  const st = window.__gameStore
+  const s = st.getState()
+  st.setState({
+    lastTributeDay: -99,
+    fleet: { ...s.fleet, morale: 95, cargo: [{ goodId: 9, quantity: 8 }] },
+  })
+  st.getState().setActivePanel('port')
+})
+check(await until('document.querySelector(\'[data-testid="tribute-gain"]\')'), '回赐那一行有稳定的取数钩子')
+{
+  const shown = await page.evaluate(() =>
+    (document.querySelector('[data-testid="tribute-gain"]').textContent || '').replace(/\s+/g, ' ').trim())
+  check(/士气 \+5/.test(shown), `士气 95 时回赐只写 +5（实得「${shown}」）`)
+  check(!/士气 \+8/.test(shown), '不再写名义的 +8')
+  await page.click('[data-testid="tribute-submit"]')
+  await new Promise(r => setTimeout(r, 500))
+  const res = await page.evaluate(() => ({
+    morale: window.__gameStore.getState().fleet.morale,
+    banner: (document.querySelector('[data-testid="fx-banner-rack"]')?.innerText || '').replace(/\n+/g, ' | '),
+  }))
+  check(res.morale === 100, `士气 95 → ${res.morale}（+5，与屏上同一个数）`)
+  check(/士气 \+5/.test(res.banner), `横幅也写 +5（实得「${res.banner}」）`)
+}
 
 check(errors.length === 0, `全程 0 运行时错误${errors.length ? '（' + errors.slice(0, 2).join(' | ') + '）' : ''}`)
 

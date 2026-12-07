@@ -2002,10 +2002,15 @@ export const useGameStore = create<GameStore>()(
         if (pendingLegend && herePos
           && haversineNm(herePos[0], herePos[1], pendingLegend.lat, pendingLegend.lng) <= pendingLegend.radiusNm) {
           newCollectedLegends = [...state.collectedLegends, pendingLegend.id]
+          /*
+           * 士气同样走 effectiveDelta：横幅上写「士气 +N」，士气 95 时只能给 5。
+           * 这里原来直接加、横幅直接印名义值 —— 与休整/盛宴/操舵同一条规矩。
+           */
+          const legendMorale = effectiveDelta(newFleet.morale, pendingLegend.gain.morale, { min: 0, max: GAME_BALANCE.MORALE_MAX })
           newFleet = {
             ...newFleet,
             fame: newFleet.fame + pendingLegend.gain.fame,
-            morale: Math.max(0, Math.min(100, newFleet.morale + pendingLegend.gain.morale)),
+            morale: newFleet.morale + legendMorale,
           }
           /* 兑现的那一刻写进册子：通知会消失、横幅三秒就走，
              而"这一趟带回了什么"里必须有它（见 makeLegendEntry 的理由） */
@@ -2021,7 +2026,7 @@ export const useGameStore = create<GameStore>()(
             {
               kind: 'banner', tone: 'gold',
               text: `传说 · ${pendingLegend.name}`,
-              sub: `名号 +${pendingLegend.gain.fame} · 士气 +${pendingLegend.gain.morale}`,
+              sub: `名号 +${pendingLegend.gain.fame} · 士气 +${legendMorale}`,
             },
             'milestone',
           )
@@ -2767,11 +2772,17 @@ export const useGameStore = create<GameStore>()(
         if (!st || !st.ready) return state
         let cargo = state.fleet.cargo
         for (const g of st.rule.goods) cargo = updateCargo(cargo, g.goodId, -g.qty)
+        /*
+         * 士气走 effectiveDelta：面板上「回赐：名号+26 · 士气+8」那一行用的是同一个函数
+         * （见 PortDetail 的 tributeMorale）。士气 95 时回赐只能给到 5，
+         * 写 +8 就是"屏幕数字 ≠ 实际变化"——休整/盛宴/操舵都已经这么改了，这里漏了。
+         */
+        const dMorale = effectiveDelta(state.fleet.morale, st.rule.gain.morale, { min: 0, max: GAME_BALANCE.MORALE_MAX })
         const newFleet = syncUsedCapacity({
           ...state.fleet,
           cargo,
           fame: state.fleet.fame + st.rule.gain.fame,
-          morale: Math.min(GAME_BALANCE.MORALE_MAX, state.fleet.morale + st.rule.gain.morale),
+          morale: state.fleet.morale + dMorale,
         })
         const factionRep = Object.entries(st.rule.gain.faction).reduce(
           (acc, [k, v]) => ({ ...acc, [k]: Math.max(-100, Math.min(100, (acc[k as FactionId] ?? 0) + (v ?? 0))) }),
@@ -2793,7 +2804,7 @@ export const useGameStore = create<GameStore>()(
             text: titleClaim ? `称号 · ${titleClaim.name}` : `进贡 · ${st.rule.label}`,
             sub: titleClaim
               ? `第 ${tributes} 次朝贡 · 册子里多了一页`
-              : `名号 +${st.rule.gain.fame} · 士气 +${st.rule.gain.morale} · 第 ${tributes} 次`,
+              : `名号 +${st.rule.gain.fame} · 士气 +${dMorale} · 第 ${tributes} 次`,
           },
           'milestone',
         )

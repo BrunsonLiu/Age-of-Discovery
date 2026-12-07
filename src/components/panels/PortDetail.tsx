@@ -636,7 +636,14 @@ export default function PortDetail() {
             </div>
           )}
 
-          {isAtPort && tribute && port.id === tribute.rule.portId && (
+          {isAtPort && tribute && port.id === tribute.rule.portId && (() => {
+            /*
+             * 回赐的士气要按当前士气折算 —— 士气 95 时「士气+8」实际只加 5。
+             * store 的 payTribute 用的是同一个 `effectiveDelta`，所以这行写的
+             * 就是到账的（与休整/盛宴/操舵那条规矩一致：结算与显示同一个函数）。
+             */
+            const tribMorale = effectiveDelta(fleet.morale, tribute.rule.gain.morale, { min: 0, max: GAME_BALANCE.MORALE_MAX })
+            return (
             <div data-service-anchor="tribute" className="border-t border-gold-700/60 pt-3">
               <h4 className="text-gold-400 font-serif t-body tracking-[0.16em] mb-2 flex items-center gap-1">
                 <ScrollText size={12} /> {tribute.rule.label}
@@ -655,8 +662,8 @@ export default function PortDetail() {
                   })}
                 </div>
                 <div className="flex items-center justify-between t-body">
-                  <span className="text-gold-400 font-serif">
-                    回赐：名号+{tribute.rule.gain.fame} · 士气+{tribute.rule.gain.morale}
+                  <span className="text-gold-400 font-serif" data-testid="tribute-gain">
+                    回赐：名号 +{tribute.rule.gain.fame} · 士气 {tribMorale >= 0 ? '+' : ''}{tribMorale}
                   </span>
                   {/* data-testid：e2e 要点的是**这颗**按钮（面板里还有别的次级按钮） */}
                   <ActionButton
@@ -686,7 +693,8 @@ export default function PortDetail() {
                 </p>
               </div>
             </div>
-          )}
+            )
+          })()}
 
           {isAtPort && port.services.includes('repair') && (
             <div data-service-anchor="repair" className="border-t border-gold-700/60 pt-3">
