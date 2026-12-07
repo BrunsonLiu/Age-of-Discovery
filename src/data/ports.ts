@@ -36,8 +36,9 @@ export const ports: Port[] = [
    * 那时珠江口的市舶司在**广州**，朝贡贸易与丝绸出海都从这儿走。
    * 用澳门当大明的母港是把一百年后的事挪到开局，这属于"地图在说谎"。
    *
-   * 坐标用真实的广州城（23.13N / 113.26E），`region: 'asia'` 会自动继承
-   * 东南亚那张场景图（见 data/portImages 的区域映射），不需要新素材。
+   * 坐标用真实的广州城（23.13N / 113.26E）。取图见 data/portImages：
+   * 2026-12-07 起一个港只认它自己那张全景（`harbor_guangzhou`），
+   * 不再靠 `region: 'asia'` 继承一张共用的区域图。
    */
   { id: 21, name: 'Guangzhou', nameCn: '广州', latitude: 23.1291, longitude: 113.2644, region: 'asia', description: '大明广东的市舶司所在，丝绸与瓷器的出海口；朝贡船队从这里南下满剌加', services: ['repair', 'supply', 'recruit', 'trade', 'shipyard'] },
 ]

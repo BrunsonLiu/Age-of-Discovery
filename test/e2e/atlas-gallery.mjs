@@ -223,6 +223,39 @@ const allCards = await page2.evaluate(() => ({
 check(allCards.cards === 21, `21 港全在画廊里（实际 ${allCards.cards}）`)
 check(allCards.imgs === 21, `21 张图都在（实际 ${allCards.imgs}）`)
 check(!allCards.hasUnfoundGroup, '全部点亮后不再出现"还没靠过的岸"那一组')
+
+/*
+ * 【21 格必须是 21 张不同的画，而且就是岸上那张】
+ *
+ * 2026-12-07 之前这里分两套取图：图鉴走"区域共用"的 `port_*`
+ * （塞维利亚/里斯本/加的斯 三港一张、伦敦/阿姆斯特丹 一张、马六甲/巴达维亚 一张、
+ * 蒙巴萨/桑给巴尔 一张、托尔图加/圣胡安 一张 → 21 格只有 15 张），
+ * 岸上整屏走 21 张 `harbor_*` 全景。同一个港，册子里一个样、开过去另一个样。
+ *
+ * 两条判据（数量 + 同源）缺一不可：
+ *   · 只查"张数 = 21"：换成另一套 21 张图照样绿；
+ *   · 只查"文件名对得上"：截两张一样的也可能绿。
+ * 所以既数去重后的 src，又把 src 与 `harborBackdrop()` 的返回值逐个比文件名 ——
+ * 后者正是岸上整屏用的那一个。
+ */
+const allSrcs = await page2.evaluate(async () => {
+  const imgs = [...document.querySelectorAll('[data-testid^="atlas-port-img-"]')]
+  const rows = imgs.map(im => ({
+    id: Number(im.getAttribute('data-testid').replace('atlas-port-img-', '')),
+    file: decodeURIComponent(im.getAttribute('src') || '').split('/').pop(),
+  }))
+  const mod = await import('/Age-of-Discovery/src/data/portImages.ts')
+  const same = rows.filter(r => {
+    const back = decodeURIComponent(mod.harborBackdrop(r.id) || '').split('/').pop()
+    return back === r.file
+  }).length
+  return { files: rows.map(r => r.file), distinct: new Set(rows.map(r => r.file)).size, same }
+})
+check(allSrcs.distinct === 21, `21 格是 21 张不同的画（实际 ${allSrcs.distinct} 张）`)
+check(allSrcs.files.every(f => /^harbor_[a-z_]+\.webp$/.test(f || '')),
+  `图鉴用的就是全景那套（${allSrcs.files.slice(0, 2).join(' / ')} …）`)
+check(allSrcs.same === 21, `21 格都与岸上那张同源（实际 ${allSrcs.same} / 21）`)
+
 await page2.screenshot({ path: `${SHOTS}/atlas-gallery-21.png` })
 
 /* ───────────── 三、窄屏 1024 ───────────── */

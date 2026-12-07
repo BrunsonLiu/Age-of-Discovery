@@ -3272,85 +3272,43 @@ console.log('== 29. 环境资产：海面/港口/天气层/结局背景 ==')
     assert(w === 512 && h === 512, `海面 ${file} 为 512×512（实际 ${w}×${h}）`)
     assert(buf[24] === 8 && buf[25] === 2, `海面 ${file} 为 8bit RGB`)
   }
-  /*
-   * C 组港口：五张 1600×900 场景图 —— **只保留 WebP 版**。
-   * 原来这里断言的是同名 .png（每张 2MB+，合计 11.3MB），而代码引用的一直是 .webp；
-   * 那批 PNG 已移进 `unused-assets/legacy/`（产物因此从 34MB 降到 19MB）。
-   * 现在断言的必须是**真正被加载的那个文件**，否则守卫在守一个没人用的东西。
-   */
-  const PORT_FILES = ['port_caribbean', 'port_northern_europe', 'port_seville', 'port_southeast_asia', 'port_west_africa']
-  for (const stem of PORT_FILES) {
-    for (const ext of ['webp']) {
-      const file = `${stem}.${ext}`
-      const p = join(pubDir, 'public', 'assets', 'ports', file)
-      assert(existsSync(p), `港口 ${file} 存在`)
-      const buf = readFileSync(p)
-      // WebP 三种容器的尺寸位置不同，与上面 harbor_europe 的解析保持同一套
-      const tag = buf.subarray(12, 16).toString('ascii')
-      let w = 0, h = 0
-      if (tag === 'VP8X') { w = buf.readUIntLE(24, 3) + 1; h = buf.readUIntLE(27, 3) + 1 }
-      else if (tag === 'VP8 ') { w = buf.readUInt16LE(26) & 0x3fff; h = buf.readUInt16LE(28) & 0x3fff }
-      else if (tag === 'VP8L') { const bits = buf.readUInt32LE(21); w = (bits & 0x3fff) + 1; h = ((bits >> 14) & 0x3fff) + 1 }
-      assert(w === 1600 && h === 900, `港口 ${file} 为 1600×900（实际 ${w}×${h}）`)
-      const kb = Math.round(buf.length / 1024)
-      assert(kb <= 400, `港口 ${file} ≤400KB（实际 ${kb}KB；PNG 原图是 2MB+）`)
-    }
-  }
   // 20 个港口全部有图，且抽样式对位正确
   for (const port of ports) {
     assert(!!portImage(port.id), `港口 ${port.nameCn}(${port.id}) 有场景图`)
   }
-  assert(portImage(6).endsWith('port_seville.webp'), '塞维利亚用专属图')
-  assert(portImage(7).endsWith('port_seville.webp'), '里斯本（伊比利亚）共用塞维利亚图')
-  assert(portImage(8).endsWith('port_northern_europe.webp'), '伦敦（北欧）用北欧图')
-  // 第四批：8 个港口有了专属立绘（此前加勒比 7 港共用一张）
-  assert(portImage(1).endsWith('port_havana.webp'), '哈瓦那用专属图')
-  assert(portImage(2).endsWith('port_port_royal.webp'), '皇家港用专属图')
-  assert(portImage(3).endsWith('port_nassau.webp'), '拿骚用专属图')
-  assert(portImage(10).endsWith('port_cape_town.webp'), '开普敦用专属图')
-  assert(portImage(11).endsWith('port_goa.webp'), '果阿用专属图')
   /*
-   * 广州必须是**自己的**图：它原来落到东南亚通用图，而那张画的是泰式佛塔 ——
-   * 大明母港被画成暹罗。这条断言钉的是"不能悄悄回落到区域图"。
-   */
-  assert(portImage(21).endsWith('port_guangzhou.webp'), '广州（大明母港）用专属图')
-  assert(portImage(21) !== portImage(12) && portImage(21) !== portImage(19),
-    '广州不再与马六甲/巴达维亚共用那张泰式港口的图')
-  /*
-   * 马六甲/巴达维亚也不能再落回泰式通用图：它们共用一张**马来河港**
-   * （高脚屋 + 直脊茅顶），比金顶佛寺接近得多。
-   */
-  assert(portImage(12).endsWith('port_malay_river.webp'), '马六甲用马来河港图')
-  assert(portImage(19) === portImage(12), '巴达维亚与马六甲共用（同一片海的可视化，且都不再是泰式）')
-  assert(portImage(12) !== portImage(11), '马六甲不再落到果阿那张区域图')
-  assert(portImage(13).endsWith('port_cartagena.webp'), '卡塔赫纳用专属图')
-  assert(portImage(14).endsWith('port_veracruz.webp'), '韦拉克鲁斯用专属图')
-  assert(portImage(18).endsWith('port_macau.webp'), '澳门用专属图')
-  // 没做专属图的港口仍退回区域图（不能让它们变成空图）
-  assert(portImage(4).endsWith('port_caribbean.webp'), '托尔图加仍用加勒比区域图')
-  assert(portImage(9).endsWith('port_west_africa.webp'), '埃尔米纳仍用西非城堡图（它本来就是那座城堡）')
-  /*
-   * 东非海岸不是西非：蒙巴萨/桑给巴尔是白石珊瑚城 + 宣礼塔 + 三角帆船，
-   * 而 `port_west_africa` 画的是带雉堞的沙漠堡垒。
-   */
-  assert(portImage(16).endsWith('port_swahili_coast.webp'), '蒙巴萨用斯瓦希里海岸图')
-  assert(portImage(17) === portImage(16), '桑给巴尔与蒙巴萨共用同一张（同一片海岸）')
-  assert(portImage(16) !== portImage(9), '东非不再与西非共用那张沙漠城堡')
-  /* 马六甲改成马来河港专属图（原来落回东南亚通用图，而那张画的是泰式寺庙） */
-  assert(portImage(12).endsWith('port_malay_river.webp'), '马六甲用马来河港图')
-  /*
-   * 【专属图不得互相撞车】这是这一批素材的意义所在：
-   * 之前 7 个港口共用一张画，跑一圈只看过 5 张图。
-   * 判据用**去重后的张数**，不是逐个 if——后者漏掉一个新港口也不会报错。
+   * 【一个港只有一张画】2026-12-07 之前这里分两套：面板/图鉴走"区域共用"的
+   * `port_*`，岸上整屏走 21 张 `harbor_*` 全景。实测后果有两条：
+   *   · 图鉴 21 个格子只出现 15 张不同的画（塞维利亚/里斯本/加的斯 三港一张、
+   *     伦敦/阿姆斯特丹、马六甲/巴达维亚、蒙巴萨/桑给巴尔、托尔图加/圣胡安 各一张）；
+   *   · 21/21 个港，册子里那张与靠岸后整屏那张**不是同一个文件**。
+   * 同一个港在册子里是一个样、开过去是另一个样，这不是素材不够，是两副面孔。
+   * 现在只剩一套映射，下面五条钉的都是"再也回不去"：
    */
   {
     const ids = ports.map(p => p.id)
     const covers = ids.map(id => portImage(id)!)
-    const distinct = new Set(covers).size
-    // 改造前是 5 张（加勒比 7 港共用一张）。专属 8 张进来后是 13 张。
-    // 断言写"至少 13"而不是"等于 20"：剩下的 12 港本来就该共用区域图，
-    // 要求 20 张等于要求这 12 港也各有专属图——那是还没做的内容，不是 bug。
-    assert(distinct >= 13, `20 个港口用 ${distinct} 张不同的图（改造前只有 5 张）`)
+    // ① 每个港都有图（不靠"区域图"兜底了 —— 兜底等于画成别的城）
+    for (const port of ports) {
+      assert(!!portImage(port.id), `港口 ${port.nameCn}(${port.id}) 有图`)
+    }
+    // ② 两两不同：21 港 21 张（原来 15 张）
+    const files = covers.map(u => u.split('/').pop()!)
+    assert(new Set(files).size === ids.length,
+      `21 个港用 21 张不同的图（实际 ${new Set(files).size} 张）`)
+    // ③ 名字必须是这个港自己的全景（不是拿邻港顶上）
+    for (const port of ports) {
+      const f = portImage(port.id)!.split('/').pop()!
+      assert(/^harbor_[a-z_]+\.webp$/.test(f), `${port.nameCn} 取的是全景图（${f}）`)
+    }
+    // ④ 抽几对"曾经共用"的港，钉住它们不再撞车（塞维利亚/里斯本/加的斯 等）
+    const pairs: [number, number][] = [[6, 7], [7, 20], [6, 20], [8, 15], [12, 19], [16, 17], [4, 5]]
+    for (const [x, y] of pairs) {
+      assert(portImage(x) !== portImage(y),
+        `${ports.find(p => p.id === x)?.nameCn} 与 ${ports.find(p => p.id === y)?.nameCn} 不再是同一张画`)
+    }
+    // ⑤ 广州不能回落到任何一张"泰式港口"的旧图（那条史实错误已经删图了）
+    assert(portImage(21)!.endsWith('/harbor_guangzhou.webp'), '广州用的是自己那张明代广州')
   }
   /*
    * 【岸上整屏背景：必须是全景图，不能拿 96px 缩略图放大】
@@ -3361,7 +3319,7 @@ console.log('== 29. 环境资产：海面/港口/天气层/结局背景 ==')
    * 2026-12-06：18 张全景到位，20 个港口里只剩伦敦还是回落（交付单明确缺图、
    * 且不许拿别的港口替代）。所以判据从"伊比利亚三港指向 harbor_europe"
    * 改成**逐港**验，并逐个文件解 WebP 头量原生尺寸与体积：
-   *   ① 除伦敦外每港的 backdrop 都是 harbor_* 全景，且与面板缩略图不是同一张；
+   *   ① 每港的 backdrop 都是 harbor_* 全景，**且与面板/图鉴那张是同一个文件**；
    *   ② 文件真实存在，原生宽 ≥1670、高 ≥940（交付的都是 1670~1672×941，
    *      没有插值放大——这条挡的是"拿小图放大后替换"）；
    *   ③ 单张 ≤600KB（岸上整屏是进图才下的资源，2.7MB 无损原图不能塞回来）；
@@ -3373,7 +3331,7 @@ console.log('== 29. 环境资产：海面/港口/天气层/结局背景 ==')
       const u = harborBackdrop(id)
       const name = ports.find(p => p.id === id)?.nameCn ?? String(id)
       assert(!!u && /\/harbor_[a-z_]+\.webp$/.test(u), `${name}(${id}) 的岸上背景是全景图（${u}）`)
-      assert(u !== portImage(id), `${name}(${id}) 的全景图与面板缩略图是两张（不是同一文件）`)
+      assert(u === portImage(id), `${name}(${id}) 的岸上背景与面板/图鉴是同一张（同一个文件）`)
     }
     /*
      * 伦敦 2026-12-06 补图后，原来那条「伦敦缺全景、仍回落缩略图」的例外**必须删掉**
@@ -3382,7 +3340,7 @@ console.log('== 29. 环境资产：海面/港口/天气层/结局背景 ==')
      *   ② 与面板缩略图不是同一张（不能把 96px 那张放大冒充全景）。
      */
     assert(/\/harbor_london\.webp$/.test(harborBackdrop(8) ?? ''), `伦敦有了自己的全景（${harborBackdrop(8)}）`)
-    assert(harborBackdrop(8) !== portImage(8), '伦敦的全景与面板缩略图是两张（不是把小图放大）')
+    assert(harborBackdrop(8) === portImage(8), '伦敦的岸上背景与面板是同一张（不再两副面孔）')
 
     /*
      * 【2026-12-06 第二批：最后两处共用也取消了】
@@ -3469,10 +3427,16 @@ console.log('== 29. 环境资产：海面/港口/天气层/结局背景 ==')
       thumbTotal += buf.length
       thumbCount++
     }
-    // 全库总量：21 个格子最多就是这些字节，别悄悄长成第二套大图
+    /*
+     * 全库总量：21 个格子最多就是这些字节，别悄悄长成第二套大图。
+     *
+     * 【阈值从 400 提到 560】2026-12-07 缩略图改成从 21 张全景重出（原来是区域共用那套）：
+     * 实测 293KB → 496KB。多出来的 200KB 买到的是"21 格 21 张不同的画"，
+     * 一页册子多 200KB，比"五个港口看着同一张画"划算。再往上就说明有人拿大图塞进 thumb/。
+     */
     const totalKb = Math.round(thumbTotal / 1024)
-    assert(thumbCount === ports.length && totalKb <= 400,
-      `${thumbCount} 张小图合计 ${totalKb}KB（大图那套是 3.6MB）`)
+    assert(thumbCount === ports.length && totalKb <= 560,
+      `${thumbCount} 张小图合计 ${totalKb}KB（大图那套是 6.3MB）`)
   }
   // G 组天气层：四张 1024² 带透明通道（雨/雾/飞沫/云）—— alpha 是硬需求，丢了会出黑框
   for (const [key, url] of Object.entries(FX_ASSETS)) {
