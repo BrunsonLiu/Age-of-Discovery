@@ -54,11 +54,11 @@ import { goods } from '@/data/goods'
 import { calculateDailyConsumption, dangerLevelFromDistance, effectiveFleetSpeed, prevailingWindBearing, calculateSailingDays, dailyDistanceNm, haversineNm } from '@/utils/navigation'
 import { getRouteGeometry } from '@/utils/routePath'
 import { routeFacts, voyageDays, windFavorForRoute, LOW_MORALE } from '@/utils/voyage'
-import { getRandomEvents, consumeEventFlags, RECENT_EVENT_WINDOW, isPirateRepelled, factionShiftForOutcome } from '@/utils/eventEngine'
+import { getRandomEvents, consumeEventFlags, RECENT_EVENT_WINDOW, isPirateRepelled } from '@/utils/eventEngine'
 import { pickVoyageMod } from '@/data/voyageModifiers'
 import { moonEventMul } from '@/utils/moon'
 import { STANCES, segmentCountFor, nextSegmentBoundary, hazardLabel, dailyFoodUse, dailyWaterUse, dailyWearRate, settleWear } from '@/utils/segment'
-import { repairCost, taskGold, supplyCost, supplyAmounts, intelCost, portServiceMul, escortRewardMul, INTERPRETER_FACTION_MUL, recruitOffer } from '@/utils/crewPerks'
+import { repairCost, taskGold, supplyCost, supplyAmounts, intelCost, portServiceMul, escortRewardMul, recruitOffer } from '@/utils/crewPerks'
 import { donatableRelics, donateFame } from '@/utils/donation'
 import { rollSeaOmen } from '@/utils/seaOmen'
 import { canAfford, hasCargoSpace } from '@/utils/trade'
@@ -2434,20 +2434,17 @@ export const useGameStore = create<GameStore>()(
         const newFactionRep = { ...state.factionRep }
         if (quartered.factionChange) {
           /*
-           * 翻译官：「事件里的派系好感 +50%」。
+           * 这里只剩「夹在 ±100」。
            *
-           * 只放大**正的**变化。负的变化（走私被王室记账）不动——把惩罚也放大，
-           * 这条 perk 就变成了 debuff，那是"看起来在加成、其实在扣分"的假实现。
-           * 同一课在炮手（缴获 +50%）那儿已经吃过一次了。
+           * 增量本身（击退海盗王室赏识、走私兄弟会引为知己）与翻译官的 +50%
+           * 都已经在 `utils/outcomeAdjust` 里做完了 —— 那条流水线是预览芯片、
+           * 结算屏、结算三处共用的。翻译官原来写在这里，结果是**账本乘了 1.5、
+           * 屏上印的还是原值**（写着 +6，实际 +9）：玩家看的那一侧全是假数字，
+           * 而测试直接调这个函数读 factionRep，一直是绿的。
            */
-          const hasInterpreter = state.crewRoster.some(m => m.id === 'interpreter')
           for (const [fid, delta] of Object.entries(quartered.factionChange)) {
             const key = fid as FactionId
-            const raw = delta ?? 0
-            const gain = raw > 0 && hasInterpreter
-              ? Math.round(raw * INTERPRETER_FACTION_MUL)
-              : raw
-            newFactionRep[key] = Math.max(-100, Math.min(100, newFactionRep[key] + gain))
+            newFactionRep[key] = Math.max(-100, Math.min(100, newFactionRep[key] + (delta ?? 0)))
           }
         }
         // 身份取向结算（第二条线）：残酷/仁慈/贪婪/鲁猛/守秘
@@ -2530,26 +2527,15 @@ export const useGameStore = create<GameStore>()(
           goldChange: slim.outcome.goldChange,
         })
         /*
-         * 第二条线：击退海盗赢得王室赏识、在兄弟会结下梁子；走私反过来 ——
-         * 兄弟会引为知己、王室记你一笔。**规则只在 `factionShiftForOutcome` 一处**，
-         * 这里只负责把增量加上去并夹在 ±100。
+         * 第二条线：击退海盗赢得王室赏识、在兄弟会结下梁子；走私反过来。
+         *
+         * 【这里不再改声望】规则仍在 `utils/eventEngine.factionShiftForOutcome`，
+         * 但**调用点搬到了 `utils/outcomeAdjust` 的流水线里**（`withFactionShift`）。
+         * 原来在这里加：一个「记日志」的函数偷偷改声望，而结算屏读的
+         * `outcome.factionChange` 里根本没有这两条 —— 屏上「四方态度」整块
+         * 不出现，账上王室 −6、兄弟会 +10。写日志的函数不许有副作用。
          */
-        const shift = factionShiftForOutcome({
-          eventType: slim.event.type,
-          choiceMiniGame: chosenChoice?.miniGame,
-          goldChange: slim.outcome.goldChange,
-        })
-        const factionPatch = (shift.crown !== 0 || shift.brethren !== 0)
-          ? {
-              factionRep: {
-                ...state.factionRep,
-                crown: Math.max(-100, Math.min(100, state.factionRep.crown + shift.crown)),
-                brethren: Math.max(-100, Math.min(100, state.factionRep.brethren + shift.brethren)),
-              },
-            }
-          : {}
         return withAchievements(state, {
-          ...factionPatch,
           eventLog: [...state.eventLog, slim],
           stats: pirateWin
             ? { ...state.stats, pirateWins: state.stats.pirateWins + 1 }

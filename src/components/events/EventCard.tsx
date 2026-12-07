@@ -42,6 +42,8 @@ export default function EventCard() {
    * 是这类机制最难查的错。
    */
   const notoriety = useGameStore(s => s.notoriety)
+  /* 四方好感：结算屏的 ± 要按"离 100 还剩多少"截断，否则屏上 +10 实际 +4 */
+  const factionRep = useGameStore(s => s.factionRep)
   const applyEventOutcome = useGameStore(s => s.applyEventOutcome)
   const addEventLog = useGameStore(s => s.addEventLog)
   const clearCurrentEvent = useGameStore(s => s.clearCurrentEvent)
@@ -153,8 +155,8 @@ export default function EventCard() {
       crewIds: crewRoster.map(m => m.id),
       eventType: currentEvent?.type,
     }
-    return choices.map(c => summarizeChoice(c, ctx, fleet, GAME_BALANCE.MORALE_MAX))
-  }, [choices, currentEvent, stance, fleet, officers, crewRoster])
+    return choices.map(c => summarizeChoice(c, ctx, fleet, GAME_BALANCE.MORALE_MAX, factionRep))
+  }, [choices, currentEvent, stance, fleet, officers, crewRoster, factionRep])
 
   /**
    * 结果页的「继续」是否钉到视口底部。
@@ -198,11 +200,11 @@ export default function EventCard() {
       setMiniGame({ id: choice.miniGame, choice: index, enemyShip: choice.enemyShip })
       return
     }
-    resolveOutcome(choice.outcomes, undefined)
+    resolveOutcome(choice.outcomes, undefined, choice.miniGame)
   }
 
   /** 掷出最终结果；给了performance 就按操作表现修正概率 */
-  const resolveOutcome = (outcomes: EventOutcome[], perf: number | undefined) => {
+  const resolveOutcome = (outcomes: EventOutcome[], perf: number | undefined, miniGameId?: MiniGameId) => {
     const raw = selectOutcome(outcomes, perf)
 
     // 「什么」由随机数决定，「有多惨」由玩家的航段姿态决定。
@@ -214,6 +216,8 @@ export default function EventCard() {
       hasQuartermaster: officers.includes('quartermaster'),
       crewIds: crewRoster.map(m => m.id),
       eventType: currentEvent?.type,
+      /* 「击退海盗」与「掉头跑掉」都是 pirate，靠这个字段分 */
+      choiceMiniGame: miniGameId,
     }
     const adjusted = adjustOutcome(raw, adjustCtx)
 
@@ -224,8 +228,12 @@ export default function EventCard() {
      * 差值算出来再 clamp 会失真，所以这里用未 clamp 的 adjustOutcome 结果比对。
      */
     setTraitNote(traitEffect(raw, adjustCtx)?.text ?? null)
-    // 库存不足时按实际能扣的量显示（例如只剩 3 罐水，事件要 10 罐 → 显示 -3）
-    const effective = clampOutcomeToFleet(adjusted, fleet, GAME_BALANCE.MORALE_MAX)
+    /*
+     * 库存不足时按实际能扣的量显示（例如只剩 3 罐水，事件要 10 罐 → 显示 -3）；
+     * 四方好感同理按「离 ±100 还剩多少」截断 —— 结算侧也有那两个夹取，
+     * 两侧必须用同一组边界，否则屏上 +10、账上 +4。
+     */
+    const effective = clampOutcomeToFleet(adjusted, fleet, GAME_BALANCE.MORALE_MAX, factionRep)
 
     setOutcome(effective)
 
@@ -260,7 +268,7 @@ export default function EventCard() {
     const choice = choices[miniGame.choice]
     setPerformance(perf)
     setMiniGame(null)
-    if (choice) resolveOutcome(choice.outcomes, perf)
+    if (choice) resolveOutcome(choice.outcomes, perf, choice.miniGame)
   }
 
   /** 放弃挑战：回到同一张事件卡，不掷结果、不写日志、不扣资源 */

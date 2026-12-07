@@ -89,10 +89,12 @@ export function adjustedOutcomes(
   ctx: OutcomeAdjustContext,
   fleet: Fleet,
   moraleMax: number,
+  factionRep?: Partial<Record<FactionId, number>>,
 ): AdjustedOutcome[] {
   return choice.outcomes.map((raw) => {
-    const adjusted = adjustOutcome(raw, ctx)
-    return { probability: raw.probability, outcome: clampOutcomeToFleet(adjusted, fleet, moraleMax) }
+    /* choiceMiniGame 逐条给：一个选项挂没挂小游戏，决定海盗那条派系规则命不命中 */
+    const adjusted = adjustOutcome(raw, { ...ctx, choiceMiniGame: choice.miniGame })
+    return { probability: raw.probability, outcome: clampOutcomeToFleet(adjusted, fleet, moraleMax, factionRep) }
   })
 }
 
@@ -211,13 +213,14 @@ export function summarizeChoice(
   ctx: OutcomeAdjustContext,
   fleet: Fleet,
   moraleMax: number,
+  factionRep?: Partial<Record<FactionId, number>>,
 ): ChoiceSummary {
   if (choice.miniGame) {
     // risk 只是个占位：小游戏选项的 UI 不渲染风险档（见 EventChoice 的守卫），
     // 因为这里的概率会被操作表现改写，任何"稳/搏/险"的断言都是编造的。
     return { chips: [], factions: [], risk: 'gamble', plain: true }
   }
-  const outs = adjustedOutcomes(choice, ctx, fleet, moraleMax)
+  const outs = adjustedOutcomes(choice, ctx, fleet, moraleMax, factionRep)
   const ev = expectedDeltas(outs)
   const chips: ChoiceChip[] = RESOURCE_KEYS
     .map(k => ({ key: k, ev: Math.round(ev[k]) }))

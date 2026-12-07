@@ -1,7 +1,8 @@
-import type { CrewCharId, EventOutcome, Fleet } from '@/types'
+import type { CrewCharId, EventOutcome, Fleet, FactionId } from '@/types'
 import { applyTraitToOutcome, getTrait } from '@/data/traits'
 import { scaleOutcomeMagnitude } from './segment'
-import { PATHFINDER_DISCOVERY_MUL } from './crewPerks'
+import { INTERPRETER_FACTION_MUL, PATHFINDER_DISCOVERY_MUL } from './crewPerks'
+import { factionShiftForOutcome } from './eventEngine'
 
 /**
  * 事件结果的最终调整。
@@ -40,6 +41,48 @@ export interface OutcomeAdjustContext {
    * 靠这个字段区分；不传时按"不适用"处理，不会误伤其他事件。
    */
   eventType?: string
+  /**
+   * 这个选项挂的是哪个小游戏（`EventChoice.miniGame`）。
+   *
+   * 【为什么 eventType 不够】「击退海盗」和「掉头跑掉」都是 pirate 事件，
+   * 靠 type 分不出赢没赢；`isPirateRepelled` 要的是 `choiceMiniGame === 'boarding'`。
+   * 少了这个字段，海盗那条派系规则一次都不会命中。
+   */
+  choiceMiniGame?: string
+}
+
+/**
+ * 把「这个行为让谁记了你一笔」并进结果。
+ *
+ * 【为什么必须在这里做】这条规则原来写在 store 的 `addEventLog` 里 ——
+ * 一个「写日志」的函数在偷偷改声望。而结算屏读的是 `outcome.factionChange`，
+ * 击退海盗 / 走私赚钱这两条的增减**从来没进过这个字段**：
+ * **屏上「四方态度」整块不出现，账上王室 −6、兄弟会 +10。**
+ * 「数字在骗我」里最狠的一种不是数字错，是根本没有数字。
+ *
+ * 规则本身仍只在 `eventEngine.factionShiftForOutcome` 一处，这里只做合并，
+ * 让**预览芯片 / 结算屏 / 实际结算**拿到的是同一个对象。
+ *
+ * 姿态倍率不缩放它（`scaleOutcomeMagnitude` 只动六个资源字段）：
+ * 「抢行会不会让王室更记恨你」不是幅度问题——记恨就是记恨。
+ */
+export function withFactionShift(outcome: EventOutcome, ctx: OutcomeAdjustContext): EventOutcome {
+  if (!ctx.eventType) return outcome
+  const shift = factionShiftForOutcome({
+    eventType: ctx.eventType,
+    choiceMiniGame: ctx.choiceMiniGame,
+    goldChange: outcome.goldChange,
+  })
+  if (shift.crown === 0 && shift.brethren === 0) return outcome
+  const prev = outcome.factionChange ?? {}
+  return {
+    ...outcome,
+    factionChange: {
+      ...prev,
+      crown: (prev.crown ?? 0) + shift.crown,
+      brethren: (prev.brethren ?? 0) + shift.brethren,
+    },
+  }
 }
 
 /**
@@ -50,8 +93,17 @@ export interface OutcomeAdjustContext {
  * 所以顺序不同结果会差 1 点——固定下来，别让后人乱改。
  */
 export function adjustOutcome(raw: EventOutcome, ctx: OutcomeAdjustContext): EventOutcome {
+  /*
+   * 0. 「谁记了你一笔」先并进来。
+   *
+   * 位置只要在**翻译官那一步之前**就成立（+50% 得作用到它）。
+   * 放在最前面是因为它不参与幅度缩放 —— `scaleOutcomeMagnitude` 只动六个资源字段，
+   * 抢行不会让王室更记恨你。
+   */
+  const raw2 = withFactionShift(raw, ctx)
+
   // 1. 姿态缩放：事件「是什么」由随机数决定，「有多惨」由玩家姿态决定
-  const scaled = scaleOutcomeMagnitude(raw, ctx.stanceMagnitudeMul)
+  const scaled = scaleOutcomeMagnitude(raw2, ctx.stanceMagnitudeMul)
 
   // 2. 特质修正：铁壁减耐久损、魅力增士气、医生减船员损
   let adjusted = applyTraitToOutcome(scaled, ctx.trait)
@@ -111,6 +163,28 @@ export function adjustOutcome(raw: EventOutcome, ctx: OutcomeAdjustContext): Eve
     if (fame > 0) {
       adjusted = { ...adjusted, fameChange: Math.round(fame * PATHFINDER_DISCOVERY_MUL) }
     }
+  }
+
+  /*
+   * 5. 翻译官：「事件里的派系好感 +50%」。
+   *
+   * 【为什么从 store 挪到这里】它原来写在 `applyEventOutcome` 的派系循环里 ——
+   * 也就是说**只有账本乘了 1.5，屏上印的还是原值**：
+   * 「四方态度」写 +6，实际加了 9。测试一直是绿的，因为那条测试直接调
+   * `applyEventOutcome` 读 `factionRep`，量的正是"账本那一侧"，
+   * 而玩家看的是另一侧。同一条 perk 必须在预览/结算屏/结算共用的那条流水线里。
+   *
+   * 只放大**正的**变化。负的变化（走私被王室记账）不动 —— 把惩罚也放大，
+   * 这条 perk 就成了 debuff，那是"看起来在加成、其实在扣分"的假实现。
+   * 同一课在炮手（缴获 +50%）那儿已经吃过一次了。
+   */
+  if (crew.includes('interpreter') && adjusted.factionChange) {
+    const boosted: Partial<Record<FactionId, number>> = { ...adjusted.factionChange }
+    for (const key of Object.keys(boosted) as FactionId[]) {
+      const v = boosted[key] ?? 0
+      if (v > 0) boosted[key] = Math.round(v * INTERPRETER_FACTION_MUL)
+    }
+    adjusted = { ...adjusted, factionChange: boosted }
   }
 
   return adjusted
@@ -197,13 +271,36 @@ export function effectiveShipDelta(
  * 结算屏显示 -3 才是诚实的；显示 -10 再在结算时被悄悄截断，
  * 是玩家最恨的那种「数字在骗我」。
  */
-export function clampOutcomeToFleet(outcome: EventOutcome, fleet: Fleet, moraleMax: number): EventOutcome {
+export function clampOutcomeToFleet(
+  outcome: EventOutcome,
+  fleet: Fleet,
+  moraleMax: number,
+  /**
+   * 当前四方好感。给了就按「离 ±100 还剩多少」截断 ——
+   * 王室已经 96 的时候，屏上写 +10 而实际只加 4，是同一类谎话，
+   * 只不过要玩很久才撞得到。不给时按"没有上限"处理（老调用点行为不变）。
+   */
+  factionRep?: Partial<Record<FactionId, number>>,
+): EventOutcome {
   const neg = (want: number, have: number) => (want < 0 ? Math.max(want, -have) : want)
   const pos = (want: number, have: number, cap: number) =>
     want > 0 ? Math.min(want, Math.max(0, cap - have)) : want
 
+  /* 阵营：上下限都是 ±100，按当前值截断 */
+  let factionChange = outcome.factionChange
+  if (factionChange && factionRep) {
+    const capped: Partial<Record<FactionId, number>> = {}
+    for (const key of Object.keys(factionChange) as FactionId[]) {
+      const want = factionChange[key] ?? 0
+      const have = factionRep[key] ?? 0
+      capped[key] = want < 0 ? Math.max(want, -100 - have) : Math.min(want, 100 - have)
+    }
+    factionChange = capped
+  }
+
   return {
     ...outcome,
+    factionChange,
     goldChange: neg(outcome.goldChange, fleet.gold),
     foodChange: neg(outcome.foodChange, fleet.food),
     waterChange: neg(outcome.waterChange, fleet.water),

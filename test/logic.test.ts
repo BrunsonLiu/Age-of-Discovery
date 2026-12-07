@@ -1628,11 +1628,25 @@ assert(/\$\{achievements\.length\} 项成就/.test(helpSrc), '帮助里的成就
   assert(smuggles.length >= 1, `走私事件 ${smuggles.length} 条`)
   const profitable = smuggles.flatMap(e => (e.choices ?? []).flatMap(c => (c.outcomes ?? []).filter(o => o.goldChange > 0)))
   assert(profitable.length >= 1, `走私事件里有 ${profitable.length} 条赚钱的结局 —— 上面那条规则才有触发机会`)
-  /* 接线：store 必须调它，否则只是一个没人用的纯函数 */
+  /* 接线：规则必须被**事件流水线**调用，否则只是一个没人用的纯函数 */
+  const adjustSrc = readFileSync(join(process.cwd(), 'src', 'utils', 'outcomeAdjust.ts'), 'utf8')
+  assert(/factionShiftForOutcome\(/.test(adjustSrc), '结算流水线里调用 factionShiftForOutcome')
   const storeSrc2 = readFileSync(join(process.cwd(), 'src', 'store', 'useGameStore.ts'), 'utf8')
-  assert(/factionShiftForOutcome\(/.test(storeSrc2), '结算时调用 factionShiftForOutcome')
+  /* 判据落"调用"不落"提及"：注释里点名它是应该的，调用它才是问题 */
+  const storeCode2 = storeSrc2.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+  assert(!/factionShiftForOutcome\(/.test(storeCode2),
+    'store 不再自己算阵营增量（否则屏上的「四方态度」里没有这一条）')
   assert(!/CROWN_PIRATE_WIN/.test(storeSrc2.replace(/\/\*[\s\S]*?\*\//g, '')),
     'store 里不再自己拼阵营增量（增量只有 factionShiftForOutcome 一个来源）')
+  /*
+   * 【写日志的函数不许改声望】`addEventLog` 里曾经藏着上面那条派系增量：
+   * 于是「记一条日志」这个动作本身会改 factionRep —— 一旦哪天它被调用两次、
+   * 或者被一个不结算的地方调用，声望就会在资源没变的情况下悄悄漂移。
+   */
+  const logBlock = storeSrc2.slice(storeSrc2.indexOf('addEventLog: (entry)'), storeSrc2.indexOf('discoverPort: (portId)'))
+  assert(logBlock.length > 0, '找得到 addEventLog 的实现')
+  assert(!/factionRep/.test(logBlock.replace(/\/\*[\s\S]*?\*\//g, '')),
+    'addEventLog 不碰 factionRep（记日志这个动作本身不许改声望）')
 }
 
 /* ============ 配置里不许留"没人读、又描述着一个不存在的机制"的常量 ============ */
@@ -8107,23 +8121,81 @@ console.log('\n== 第二批船员：7 条 perk 逐条对账 ==')
   }
 
   // —— 翻译官：派系好感 +50%，但惩罚不放大 ——
+  /*
+   * 【这条判据必须量"发出去的那一套"】
+   * 旧版直接调 `applyEventOutcome` 读 factionRep —— 只证明**账本**乘了 1.5。
+   * 而结算屏印的是 `outcome.factionChange`，那条路根本不经过 store 的那段代码：
+   * 屏上 +6、账上 +9，测试全绿，玩家被瞒着。
+   * 现在两侧都走 `adjustOutcome → clampOutcomeToFleet`（EventCard.resolveOutcome
+   * 用的同一套），判据是「屏上印的数 === 账上真变的数」。
+   */
   {
-    const run = (factionChange: Record<string, number>, crew: string[]) => {
+    const pipe = (factionChange: Record<string, number>, crew: string[]) => {
+      const raw = mk({ factionChange } as never)
       const s0 = useGameStore.getState()
+      const demoFleet = { ...s0.fleet, currentPortId: 6 }
+      const ctx = {
+        stanceMagnitudeMul: 1, trait: null, hasQuartermaster: false,
+        crewIds: crew, eventType: 'storm',
+      }
+      // 屏上印的就是这一个对象（EventResult 读 outcome.factionChange）
+      const shown = clampOutcomeToFleet(adjustOutcome(raw, ctx), demoFleet, GAME_BALANCE.MORALE_MAX)
       useGameStore.setState({
-        fleet: { ...s0.fleet, currentPortId: 6 },
+        fleet: demoFleet,
         crewRoster: crew.map(id => ({ id, loyalty: 60, hiredDay: 1 })) as never,
         factionRep: { crown: 0, brethren: 0, guild: 0, scholars: 0 } as never,
       })
-      useGameStore.getState().applyEventOutcome(mk({ factionChange: factionChange as never }))
-      return useGameStore.getState().factionRep.crown
+      useGameStore.getState().applyEventOutcome(shown)
+      return { shown: shown.factionChange?.crown ?? 0, actual: useGameStore.getState().factionRep.crown }
     }
-    assert(run({ crown: 6 }, []) === 6, '没有翻译官时派系好感就是 6')
-    assert(run({ crown: 6 }, ['interpreter']) === 6 * INTERPRETER_FACTION_MUL,
-      `翻译官把好感放大到 ${run({ crown: 6 }, ['interpreter'])}`)
+    const plain = pipe({ crown: 6 }, [])
+    assert(plain.shown === 6 && plain.actual === 6, `没有翻译官：屏上 +${plain.shown}、账上 +${plain.actual}`)
+    const withTr = pipe({ crown: 6 }, ['interpreter'])
+    assert(withTr.shown === plain.actual * INTERPRETER_FACTION_MUL,
+      `翻译官：屏上 +${withTr.shown}（应为 ${6 * INTERPRETER_FACTION_MUL}）`)
+    assert(withTr.shown === withTr.actual,
+      `翻译官：屏上 +${withTr.shown} 与账上 +${withTr.actual} 必须相等`)
     // 关键：负的不许放大 —— 放大了这条 perk 就成了 debuff
-    assert(run({ crown: -6 }, []) === -6 && run({ crown: -6 }, ['interpreter']) === -6,
-      '翻译官不放大惩罚（走私被记的账还是 -6）')
+    const minus = pipe({ crown: -6 }, ['interpreter'])
+    assert(minus.shown === -6 && minus.actual === -6,
+      `翻译官不放大惩罚（屏上 ${minus.shown} / 账上 ${minus.actual}）`)
+    /* 上限也要说真话：王室已经 96 时 +10 只能加 4 */
+    {
+      const raw = mk({ factionChange: { crown: 10 } } as never)
+      const s0 = useGameStore.getState()
+      const capped = clampOutcomeToFleet(
+        adjustOutcome(raw, { stanceMagnitudeMul: 1, trait: null, hasQuartermaster: false, crewIds: [], eventType: 'storm' }),
+        { ...s0.fleet, currentPortId: 6 }, GAME_BALANCE.MORALE_MAX, { crown: 96 },
+      )
+      assert(capped.factionChange?.crown === 4, `好感 96 时屏上只能写 +${capped.factionChange?.crown}（不是 +10）`)
+    }
+  }
+
+  // —— 帮助页承诺的「两副面孔」必须出现在结算屏上 ——
+  /*
+   * 【为什么钉】`factionShiftForOutcome` 原来只在 store 的 `addEventLog` 里被调用，
+   * 而结算屏读 `outcome.factionChange` —— 走私赚钱时屏上「四方态度」整块不出现，
+   * 账上兄弟会 +10、王室 −6。数字错还能解释，"根本没有数字"只能读作机制不存在。
+   */
+  {
+    const smuggleRaw = mk({ goldChange: 120 } as never) // 走私赚到钱
+    const ctx = { stanceMagnitudeMul: 1, trait: null, hasQuartermaster: false, crewIds: [], eventType: 'smuggle' }
+    const shown = adjustOutcome(smuggleRaw, ctx)
+    assert(shown.factionChange?.brethren === GAME_BALANCE.BRETHREN_SMUGGLE,
+      `走私赚钱：结算屏上要写 兄弟会 +${shown.factionChange?.brethren}`)
+    assert(shown.factionChange?.crown === GAME_BALANCE.CROWN_SMUGGLE,
+      `走私赚钱：结算屏上要写 王室 ${shown.factionChange?.crown}`)
+    // 反向：同一套流水线，把 eventType 换成风暴，这两条就必须消失
+    const storm = adjustOutcome(smuggleRaw, { ...ctx, eventType: 'storm' })
+    assert(!storm.factionChange?.brethren, '没赚钱的走私/别的事件不带派系变化')
+    // 海盗：迎战打退（boarding）才算，掉头跑掉不算
+    const win = adjustOutcome(mk({ goldChange: 30 } as never),
+      { ...ctx, eventType: 'pirate', choiceMiniGame: 'boarding' })
+    assert(win.factionChange?.crown === GAME_BALANCE.CROWN_PIRATE_WIN,
+      `击退海盗：屏上要写 王室 +${win.factionChange?.crown}`)
+    const flee = adjustOutcome(mk({ goldChange: 30 } as never),
+      { ...ctx, eventType: 'pirate', choiceMiniGame: 'cannon' })
+    assert(!flee.factionChange?.crown, '没接舷的 pirate 结局不记王室人情')
   }
 
   // —— 向导：高危航段不再掉忠诚，但低士气照扣 ——
