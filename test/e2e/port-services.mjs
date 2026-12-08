@@ -632,6 +632,31 @@ console.log('\n=== 招募：最后一批不满 5 人 ===')
   })
   check(footerDup === false,
     '脚注不再复述屏幕中央那五块铜牌的名字（那五个词本身就是按钮，脚注只留折线以下的事）')
+
+  /* ---- 「港口休整」这一节：两张平级卡并排，把两栏网格那个 162px 的洞收小 ---- */
+  const rest = await page.evaluate(() => {
+    const h = [...document.querySelectorAll('h4')].find(x => (x.innerText || '').includes('港口休整'))
+    const sec = h?.closest('div')
+    const cards = sec ? [...sec.querySelectorAll(':scope > div > div')] : []
+    if (!sec || cards.length < 2) return null
+    const a = cards[0].getBoundingClientRect()
+    const b = cards[1].getBoundingClientRect()
+    return {
+      secH: Math.round(sec.getBoundingClientRect().height),
+      sameTop: Math.abs(a.top - b.top) <= 2,
+      sideBySide: b.left > a.right - 2,
+      flushBottom: Math.abs(a.bottom - b.bottom) <= 2,
+      cardW: Math.round(a.width),
+    }
+  })
+  check(!!rest, '「港口休整」两张卡都量得到')
+  if (rest) {
+    check(rest.sideBySide && rest.sameTop,
+      `休整一日 / 甲板盛宴 并排（同顶 ${rest.sameTop}，左右分列 ${rest.sideBySide}，每张 ${rest.cardW}px）`)
+    check(rest.flushBottom, '两张平级卡底边齐平（高度差会读成"少画了一块"）')
+    check(rest.secH <= 210,
+      `这一节压到 210px 以内（实测 ${rest.secH}；竖排时更高 —— 它与只有 80 高的「补给物资」同排，左栏因此空 162px）`)
+  }
 }
 
 console.log(`\n结果：${pass} 通过 / ${fail} 失败`)

@@ -846,7 +846,18 @@ export default function PortDetail() {
                 而事件卡上早就是芯片形态（图标 + 士气 ~+8）——同一个游戏里
                 "一件事的得失"不该有两种读法。
               */}
-              <div className="space-y-2">
+              {/*
+                【xl 起两张卡并排（2026-12-08）】
+                这一块是两栏网格里最高的一节（1440 实测 230，768 时 274），
+                与它同排的「补给物资」只有 80 —— 于是左栏在它下面空出 162px
+                （768 时 206），页面中段凭空少一块，正是"没做完"的样子。
+                两栏网格是按行对齐的，短块没法往上挤（改成 multicol 就是列优先读，
+                任务那张 span-2 的卡也会散），唯一的杠杆是把这一节自己压矮。
+                两张卡本来就**平级**（都在港口花钱换士气），并排读也成立：
+                1440 每张 257 宽，四枚芯片各自一行或两行，块高 230 → 158。
+                1024 及以下不并排（每张 223，芯片会挤成三行，得不偿失）。
+              */}
+              <div className="space-y-2 xl:grid xl:grid-cols-2 xl:gap-2 xl:space-y-0">
                 <div className="rounded-sm border border-gold-700/30 bg-black/20 px-2.5 py-1.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="flex items-center gap-1.5 font-serif t-body text-gold-300">
@@ -888,7 +899,7 @@ export default function PortDetail() {
                     <EffectChip icon={Droplets} label="淡水" value={feastGain.water} />
                   </div>
                 </div>
-                <p className="text-gold-400 text-xs font-serif">士气低于 45 时，舰队可能爆发哗变——疲惫的船员比风暴更危险。</p>
+                <p className="text-gold-400 text-xs font-serif xl:col-span-2">士气低于 45 时，舰队可能爆发哗变——疲惫的船员比风暴更危险。</p>
               </div>
             </div>
           )}
