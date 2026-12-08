@@ -312,11 +312,19 @@ export default function ShipyardPanel() {
                       xl:grid-cols-1 xl:grid-rows-[auto_1fr_auto] xl:items-stretch xl:gap-y-2.5 xl:px-4 xl:py-3.5"
                     data-testid={`shipyard-offer-${key}`}
                   >
+                    {/*
+                      【xl 起把船放大到 144（2026-12-08）】
+                      这张图是三张卡里唯一"这是条什么船"的东西，原来只有 80×80 ——
+                      在 349×292 的卡里读作图标，而这一屏卖的是 800~5000 金的大件。
+                      素材是 320×320（实测 webp 头），80 是 4 倍下采样、144 是 2.2 倍，
+                      放大不糊。顺带把整页下半截那 208px 的空白收掉 64。
+                      sm 档（1024 及以下）不动：那里卡是横排一行，48px 的剪影配一行字正好。
+                    */}
                     <img
                       src={shipSprite(key)}
                       alt=""
                       aria-hidden="true"
-                      className="h-12 w-auto object-contain drop-shadow-md justify-self-center xl:h-20 xl:mt-1"
+                      className="h-12 w-auto object-contain drop-shadow-md justify-self-center xl:h-36 xl:mt-2"
                       onError={(e) => { e.currentTarget.style.visibility = 'hidden' }}
                     />
                     <div className="min-w-0">

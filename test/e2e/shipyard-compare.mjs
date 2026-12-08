@@ -304,6 +304,27 @@ const narrow = await page.evaluate(() => {
 check(narrow.cardRight <= narrow.panelRight + 1, `1024 下卡片不越界（${narrow.cardRight} ≤ ${narrow.panelRight}）`)
 check(narrow.cardW >= 320, `1024 下卡片仍有 ${narrow.cardW}px（两列属性排得开）`)
 
+/* ---- 船剪影：1440 下要"看得出是条船"，不是一枚图标 ----
+ * 原来 xl 只给到 80×80，卡却是 349×292 —— 读作图标，而这一屏卖的是 800~5000 金的大件。
+ * 素材是 320×320（webp 头实测），所以 144 仍是 2.2 倍下采样，放大不糊。
+ * 判据落在**屏上高度**和**素材/显示比**：前者防"又缩回去"，后者防"为了变大把图糊了"。
+ */
+await page.setViewport({ width: 1440, height: 900 })
+await sleep(500)
+const art = await page.evaluate(() => {
+  const img = document.querySelector('[data-testid="shipyard-offer-frigate"] img')
+  if (!img) return null
+  const r = img.getBoundingClientRect()
+  return { w: Math.round(r.width), h: Math.round(r.height), nw: img.naturalWidth, nh: img.naturalHeight }
+})
+check(!!art, '船卡里的剪影量得到')
+if (art) {
+  check(art.h >= 140,
+    `1440 下剪影高 ${art.h}px（原来 80；349×292 的卡里那点尺寸读作图标）`)
+  check(art.nw >= art.w * 2,
+    `素材 ${art.nw}px 宽 / 屏上 ${art.w}px —— 仍 ≥2 倍过采样（放大不糊）`)
+}
+
 check(errs.length === 0, `无 pageerror（${errs.slice(0, 2).join(' | ')}）`)
 
 console.log(`\n${pass} 通过 / ${fails.length} 失败`)
