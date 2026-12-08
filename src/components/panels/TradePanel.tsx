@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { TrendingUp, TrendingDown, Sprout, HandCoins, Package } from 'lucide-react'
-import { useGameStore, selectBuyPrice, selectSellPrice, selectPriceTone, selectBestDeal } from '@/store/useGameStore'
+import { useGameStore, selectBuyPrice, selectSellPrice, selectPriceTone, selectBestDeal, selectSaleLeads, selectImportLeads } from '@/store/useGameStore'
 import { useMapStore } from '@/store/useMapStore'
 import { ports, portGoods, localSpecialties, localDemands, localDemandDetail, demandBarPct } from '@/data/ports'
 import { goods } from '@/data/goods'
@@ -429,6 +429,33 @@ export default function TradePanel() {
     .sort((a, b) => Number(b.goodId === deal?.goodId) - Number(a.goodId === deal?.goodId))
   const totalCapacity = fleet.ships.reduce((s, sh) => s + sh.capacity, 0)
   const usedCapacity = fleet.cargo.reduce((s, c) => s + c.quantity, 0)
+
+  /*
+   * 底部那张比价表：买页看"这一港在卖的货"，卖页看"船舱里的货"。
+   *
+   * 【为什么要这张表】这一页在 1440 下只有 579px 高，可视 795 —— 表格底下
+   * 空着 216px（卖页空 344px）。而玩家在这页真正要回答的问题是
+   * "这几件里头，哪件运出去最值"，原来只有掮客那一行给出一件。
+   *
+   * 【掩码没就绪时整块不出现】天数会少报 20~35%（见上一段那条注释），
+   * 宁可少一块表，也不给一个错的"约 N 天"。
+   */
+  const leadIds = tab === 'buy'
+    ? currentPortGoods.map(pg => pg.goodId)
+    : fleet.cargo.filter(c => c.quantity > 0).map(c => c.goodId)
+  const saleLeads = landDataReady && leadIds.length > 0
+    ? selectSaleLeads(useGameStore.getState(), leadIds, tab)
+    : { leads: [], flat: [] }
+
+  /*
+   * 空舱的卖页：只有一行「货舱空空如也」，1440 底下空 459px。
+   * 补上「这一港缺什么」——它回答的是"买什么、从哪儿买、拉到这儿能多拿多少"，
+   * 也就是空舱玩家真正要算的那道账（不是"再说一遍请去购买"）。
+   */
+  const holdEmpty = tab === 'sell' && !fleet.cargo.some(c => c.quantity > 0)
+  const importLeads = landDataReady && holdEmpty
+    ? selectImportLeads(useGameStore.getState())
+    : []
 
   /*
    * 【整屏最低价：金币连最便宜的一件都买不起时，这条要单独说一句】
@@ -865,6 +892,104 @@ export default function TradePanel() {
             <span aria-hidden="true" className="text-gold-700">·</span>
             <span><span className="text-danger-400">红</span>＝全港最高价，别在这儿买</span>
           </p>
+        )}
+
+        {/*
+          【卖到哪最赚】表格底下的空白（买页 216px / 卖页 344px）填的不是装饰，
+          而是玩家在这页要算的那道题：这几件里头哪件运出去最值。
+          原来只有掮客那一行给出一件（那是"现在该买什么"，带平衡门槛）；
+          这张表是**逐件比价**——每一件货全图出价最高的那座港，以及差价与天数。
+          两个数都来自 selectBuyPrice / selectSellPrice，与真实结算同一个函数。
+        */}
+        {saleLeads.leads.length > 0 && (
+          <div className="mt-2" data-testid="trade-leads">
+            <p className="flex flex-wrap items-baseline gap-x-2.5 t-caption font-serif text-gold-600">
+              <span className="text-gold-500 tracking-[0.1em]">卖到哪最赚</span>
+              <span>
+                {tab === 'buy'
+                  ? '这一港的货，运到全图出价最高那座港'
+                  : '船上这几样，运到全图出价最高那座港'}
+              </span>
+              <span className="text-gold-600">行序按「每天 +」排</span>
+              {/*
+                【运出去不赚的货不许悄悄消失】原来这些货连一行都不占，
+                玩家会以为表里少算了几样；写一句"就地出手也行"，比空着诚实。
+                放在表头这一行而不是另起一段：1440 上另起一段正好把正文顶出
+                可视区 48px，最后一行要滚动才看得见。
+              */}
+              {saleLeads.flat.length > 0 && (
+                <span data-testid="trade-leads-flat" className="text-gold-600">
+                  {saleLeads.flat.join(' · ')}运出去不赚，就地出手也行
+                </span>
+              )}
+            </p>
+            <ul className="mt-1.5 divide-y divide-gold-700/15 rounded-sm border border-gold-700/25 bg-black/15">
+              {saleLeads.leads.map(l => (
+                <li
+                  key={l.goodId}
+                  data-testid={`sale-lead-${l.goodId}`}
+                  data-port-id={l.bestPortId}
+                  data-gain={l.gainPerUnit}
+                  data-per-day={Math.round(l.perDay)}
+                  data-days={l.days}
+                  className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 px-3 py-1 t-body font-serif"
+                >
+                  <span className="w-[4.2rem] shrink-0 text-gold-200">{l.goodName}</span>
+                  <span className="tabular-nums text-gold-500">
+                    本港 {l.here}
+                    <span aria-hidden="true" className="mx-1 text-gold-600">→</span>
+                  </span>
+                  <span className="min-w-0 truncate text-gold-300">
+                    {l.bestPortName}
+                    <span className="ml-1 tabular-nums text-gold-200">{l.best}</span>
+                  </span>
+                  <span className="ml-auto shrink-0 tabular-nums text-gold-300">每件 +{l.gainPerUnit}</span>
+                  <span className="shrink-0 tabular-nums text-safe-400">每天 +{Math.round(l.perDay)}</span>
+                  <span className="shrink-0 tabular-nums text-gold-600">约 {l.days} 天</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {/*
+          【空舱的卖页】原来只有一句「货舱空空如也 —— 先回到「购买」进一批货」，
+          1440 底下空出 459px。这张表把"空舱"这件事接下去：这一港肯收什么、
+          从哪座港买最便宜、拉回来每件能多拿多少。
+          收价走 selectSellPrice 且带起运港（hint），与真拉一趟的结算同口径。
+        */}
+        {importLeads.length > 0 && (
+          <div className="mt-3" data-testid="trade-imports">
+            <p className="flex flex-wrap items-baseline gap-x-2.5 t-caption font-serif text-gold-600">
+              <span className="text-gold-500 tracking-[0.1em]">这一港缺什么</span>
+              <span>本地肯收的货，全图哪儿买最便宜（按此刻行情）</span>
+              <span className="text-gold-600">行序按「每天 +」排</span>
+            </p>
+            <ul className="mt-1.5 divide-y divide-gold-700/15 rounded-sm border border-gold-700/25 bg-black/15">
+              {importLeads.map(l => (
+                <li
+                  key={l.goodId}
+                  data-testid={`import-lead-${l.goodId}`}
+                  data-port-id={l.fromPortId}
+                  data-gain={l.gainPerUnit}
+                  data-per-day={Math.round(l.perDay)}
+                  data-days={l.days}
+                  className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 px-3 py-1 t-body font-serif"
+                >
+                  <span className="w-[4.2rem] shrink-0 text-gold-200">{l.goodName}</span>
+                  <span className="min-w-0 truncate text-gold-300">
+                    去 {l.fromPortName}
+                    <span className="ml-1 tabular-nums text-gold-500">{l.from}</span>
+                    <span aria-hidden="true" className="mx-1 text-gold-600">→</span>
+                  </span>
+                  <span className="tabular-nums text-gold-300">本港收 {l.here}</span>
+                  <span className="ml-auto shrink-0 tabular-nums text-gold-300">每件 +{l.gainPerUnit}</span>
+                  <span className="shrink-0 tabular-nums text-safe-400">每天 +{Math.round(l.perDay)}</span>
+                  <span className="shrink-0 tabular-nums text-gold-600">约 {l.days} 天</span>
+                </li>
+              ))}
+            </ul>
+          </div>
         )}
       </div>
     </FullScreenPanel>

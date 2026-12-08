@@ -624,7 +624,13 @@ assert(/if \(version < 21\)/.test(storeSrc), '老存档有 v20→v21 迁移（�
 
   // ②③④⑤ 源码守卫：组件必须照上面做
   const lb = readFileSync(join(process.cwd(), 'src', 'components', 'logbook', 'LogbookScreen.tsx'), 'utf8')
-  const fn = /function LockedList\([\s\S]*?\n}\n/.exec(lb)?.[0] ?? ''
+  /*
+   * `\r?\n}\r?\n`：这个仓库里 core.autocrlf=true，工作区的换行随"谁最后写的"
+   * 而变（Edit 写 LF、git checkout / stash pop 写 CRLF）。原来写死 `\n}\n`，
+   * 于是任何一次 checkout 之后这 4 条守卫会一起假红 —— 2026-12-09 又碰到一次。
+   * 判据要锁"这个函数里有没有那几件事"，不该被换行符判死。
+   */
+  const fn = /function LockedList\([\s\S]*?\r?\n}\r?\n/.exec(lb)?.[0] ?? ''
   assert(fn.length > 500, '读得到 LockedList 的实现')
   assert(!/TYPE_LABEL/.test(fn),
     '锁定行不挂类型签（21 行里 18 行同值 = 噪声，且它抢的 48px 是标题的）')
@@ -15023,10 +15029,46 @@ console.log('\n== 天数口径守卫 ==')
     assert(/relative hidden sm:block shrink-0 overflow-hidden/.test(taskSrc),
       '手机不贴目的地的画（390 上它会把委托卡撑高 66px）')
   }
+  /*
+   * 【贸易面板底部那两张比价表】卖页在 1440×900 下空着 459px（空舱）/ 344px
+   * （有货），整页只剩一句「货舱空空如也」。补了两张表：
+   *   `trade-leads`  「卖到哪最赚」——本页这批货，全图谁出价最高
+   *   `trade-imports`「这一港缺什么」——空舱时，本地肯收的货去哪儿买最便宜
+   *
+   * 判据锁的是"一改就会悄悄骗人"的四处，DOM 上看不出来：
+   *   ① 行序按**每件每天**排，不是按绝对差价 —— 第一版按差价排，实测第一行
+   *      是「丝绸 +272 约 17 天」，而该先跑的是「+77 约 1 天」（77 金/天 对 16）；
+   *      每一格数字都对、只有顺序错，这种错只能靠读排序键抓
+   *      （`test/e2e/trade-leads.mjs` 里那条反向验证会红 4 条）。
+   *   ② 收价必须带起运港 hint（`selectSellPrice(state, hereId, good.id, p.id)`）：
+   *      少了它，面板会比入账低一档（历史上"面板写 120、入账 100"那条老账）。
+   *   ③ 两张表互斥：一个有货、一个空舱，不许叠着抢同一个位置。
+   *   ④ 天数走 routeFacts 但只给前三名算（21 座港各算一次会拖慢开面板）。
+   */
+  {
+    const tradeSrc = readFileSync(join(process.cwd(), 'src', 'components', 'panels', 'TradePanel.tsx'), 'utf8')
+    const gSrc = readFileSync(join(process.cwd(), 'src', 'store', 'useGameStore.ts'), 'utf8')
+    assert((gSrc.match(/out\.sort\(\(a, b\) => b\.perDay - a\.perDay\)/g) ?? []).length === 2,
+      '两张比价表的行序都按「每件每天」降序（selectSaleLeads / selectImportLeads 各一处）')
+    assert(!/out\.sort\(\(a, b\) => b\.gainPerUnit - a\.gainPerUnit\)/.test(gSrc),
+      '不许按绝对差价排行（差价最大的那趟往往是最远的那一趟）')
+    assert(/const perDay = \(c\.price - here\) \/ Math\.max\(1, days\)/.test(gSrc),
+      '排序键 = 屏上两格数字相除（每件 +N ÷ 约 N 天），没有藏在背后的第四个数')
+    assert(/const arrive = selectSellPrice\(state, hereId, good\.id, p\.id\)/.test(gSrc),
+      '「这一港缺什么」的收价带起运港 hint（与真拉一趟的结算同口径）')
+    assert(/cands\.slice\(0, 3\)/.test(gSrc),
+      '只给粗排前三名算真实航线（21 座港各算一次 routeFacts 会拖慢开面板）')
+    assert((tradeSrc.match(/data-testid="trade-leads"/g) ?? []).length === 1 &&
+      (tradeSrc.match(/data-testid="trade-imports"/g) ?? []).length === 1,
+    '两张表各只挂一处（不叠、不重复）')
+    assert(/const holdEmpty = tab === 'sell' && !fleet\.cargo\.some\(c => c\.quantity > 0\)/.test(tradeSrc),
+      '「这一港缺什么」只在空舱卖页出现（有货时该看的是「卖到哪最赚」）')
+    assert(/trade-leads-flat/.test(tradeSrc),
+      '运出去不赚的货写一句"就地出手也行"，不悄悄消失')
+  }
   const storeSrc3 = readFileSync(join(process.cwd(), 'src', 'store', 'useGameStore.ts'), 'utf8')
   assert(/makeTitleEntry\(finaleClaim/.test(storeSrc3), '名号走的是与其它称号同一条写入路径（写进册子）')
 }
-
 
 /*
  * ---- 朝贡（交勘合）：大明的非金钱杠杆 ----
