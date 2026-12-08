@@ -16,6 +16,7 @@ import { portImage, harborBackdrop } from '@/data/portImages'
 import { portServiceMul, escortRewardMul } from '@/utils/crewPerks'
 import { repairCost, taskGold, supplyCost, supplyAmounts, recruitOffer } from '@/utils/crewPerks'
 import { effectiveDelta } from '@/utils/effects'
+import { portAvailableTasks } from '@/utils/portTasks'
 import { FACTIONS, portFaction, factionAttitude } from '@/data/factions'
 import { donatableRelics, donateFame, DONATE_DOUBLE_REP, DONATE_FAME } from '@/utils/donation'
 import Badge from '@/components/ui/Badge'
@@ -202,12 +203,9 @@ export default function PortDetail() {
   const canDonate = donatableRelics(collectedRelics, donatedRelics)
   const donateGain = donateFame(scholarsRep)
   const portImg = portImage(port)
-  const portTasks = tasks.filter(t => {
-    if (t.portId !== port.id || t.status !== 'available') return false
-    if (activeTasks.some(at => at.id === t.id)) return false
-    if (completedTasks.includes(t.id)) return false
-    if (t.minDay !== undefined && fleet.day < t.minDay) return false
-    return true
+  // 筛选口径只有一处（utils/portTasks）：到港预取算的是同一批委托的航段
+  const portTasks = portAvailableTasks({
+    portId: port.id, activeTasks, completedTasks, day: fleet.day,
   })
   /** 刚在这个港接下的那一单（渲染成一枚回执，见 acceptedId 的注释） */
   const acceptedTask = acceptedId != null ? tasks.find(t => t.id === acceptedId) : undefined

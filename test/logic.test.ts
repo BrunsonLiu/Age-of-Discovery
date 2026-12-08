@@ -17387,9 +17387,18 @@ console.log('== 冷启动：不该为「一个按钮」下载三个视角 ==')
    * 预取要等**地图真的画出来**再开始。
    * 原来 rIC 一有空就发 13 个块（约 150KB），正好和 land.geojson 抢同一条管子；
    * 实测让玩家多等约 0.2~0.4 秒才看见地图。
+   *
+   * 2026-12-08：判据搬进 `utils/mapReady.whenMapDrawn`（"到港预取航段"也要等同一个时刻，
+   * 一处改成 >200、另一处还是 >100 就是两种"可以开始干活了"）。所以这里查两件事：
+   *   ① 判据本身还在地图多边形上、还有 8 秒兜底（在 utils/mapReady.ts 里）；
+   *   ② MainMap 必须**用那个函数**，不许再自己写一遍 rAF 轮询。
    */
-  assert(/leaflet-overlay-pane path/.test(main), '预取以"陆地多边形画出来"为起点')
-  assert(/setTimeout\(arm, 8000\)/.test(main), '预取有 8 秒兜底（地图异常时也不能永远不预取）')
+  const mapReady = readFileSync(join(process.cwd(), 'src', 'utils', 'mapReady.ts'), 'utf8')
+  assert(/leaflet-overlay-pane path/.test(mapReady), '预取以"陆地多边形画出来"为起点')
+  assert(/setTimeout\(fire, fallbackMs\)/.test(mapReady), '预取有兜底（地图异常时也不能永远不预取）')
+  assert(/fallbackMs = 8000/.test(mapReady), '兜底是 8 秒')
+  assert(/whenMapDrawn\(/.test(main), 'MainMap 用 utils/mapReady 的判据，不自己写轮询')
+  assert(!/leaflet-overlay-pane path/.test(main), 'MainMap 里不许再出现第二份"陆地画出来"的轮询')
 
   /* 地图块只许有一处预取，且必须带 PROD 判断（dev 里拉它会连带编译一堆模块） */
   const mapImports = main.match(/void import\('@\/components\/map\/MapView'\)/g) ?? []

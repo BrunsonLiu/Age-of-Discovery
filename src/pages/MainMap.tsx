@@ -40,6 +40,9 @@ import { pickDialogue } from '@/utils/dialogueTriggers'
 import { skyAt } from '@/utils/skyClock'
 import { DURATION, EASE_STANDARD, prefersReducedMotion } from '@/utils/motion'
 import { ports } from '@/data/ports'
+import { portAvailableTasks } from '@/utils/portTasks'
+import { prefetchLegGeometry, type LegPair } from '@/utils/routePrefetch'
+import { whenMapDrawn } from '@/utils/mapReady'
 
 /*
  * 【懒加载：把「地图 + 面板 + 浮层」移出首屏】
@@ -262,34 +265,73 @@ export default function MainMap() {
      * 预取在和地图数据抢同一条 400KB/s 的管子，等于让玩家多等 0.4 秒才看见地图。
      *
      * 现在等**陆地真的画出来**再预取：那时玩家已经能看、能点，才算真空闲。
-     * 8 秒兜底 —— 地图因为异常没画出来时，也不能永远不预取。
+     * 判据只有一份（`utils/mapReady.whenMapDrawn`），下面那段"到港预取航段"用的是同一个。
      */
-    let raf = 0
-    let timer = 0
-    let done = false
-    const arm = () => {
-      if (done) return
-      done = true
-      cancelAnimationFrame(raf)
-      window.clearTimeout(timer)
+    return whenMapDrawn(() => {
       const ric = (window as unknown as {
         requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number
       }).requestIdleCallback
       if (ric) ric(() => prefetchSurface(), { timeout: 2000 })
       else window.setTimeout(prefetchSurface, 300)
-    }
-    const tick = () => {
-      // 陆地多边形画出来 = 地图可看（与 e2e 的"可看"判据同一口径）
-      if (document.querySelectorAll('.leaflet-overlay-pane path').length > 100) arm()
-      else raf = requestAnimationFrame(tick)
-    }
-    raf = requestAnimationFrame(tick)
-    timer = window.setTimeout(arm, 8000)
-    return () => {
-      cancelAnimationFrame(raf)
-      window.clearTimeout(timer)
-    }
+    })
   }, [])
+
+  /**
+   * 靠岸之后、空闲的时候，把「这一港的委托」要用的航段几何先算出来。
+   *
+   * 【要解决什么 —— 2026-12-08 实测，生产构建 1440×900、CPU ×1】
+   *   点开港口面板（塞维利亚，3 条可接委托）  shell 391ms   longtask 305ms
+   *   点开港口面板（里斯本，1 条可接委托）    shell 113ms   longtask 112ms
+   *   同一屏第二次打开（几何已缓存）          shell  47ms   longtask 0
+   * 冷/热差 344ms，而两次渲染的 DOM 一模一样。CDP 调用树把这段指到一个地方：
+   * `we`(React flush) → … → `TaskLines` 的 useMemo 回调 → 312ms，
+   * 里面正是 `routeFacts → getRouteGeometry → A*`（单条实测 ~100ms）。
+   * 所以不是"渲染贵"，是 **A\* 跑在玩家点击那一下的主线程上**。
+   *
+   * 这里不改任何数字：同一个 `getRouteGeometry`、同一份 `geomCache`，
+   * 只把时机从"点开时才算"挪到"靠岸后空闲时算"，一次一条。
+   * 详见 utils/routePrefetch 的文件头（那里记着反向实验：先把横幅大图 decode 完再冷开，仍是 391ms）。
+   *
+   * 【为什么必须等 `landDataReady`】掩码没到位时 `buildRouteGeometry` 会退化成
+   * 穿陆的直线，而掩码到位那一刻 `invalidateRouteGeometryCache()` 会把整张表清掉 ——
+   * 提前算等于白算，还让缓存里短暂躺着一条错线。
+   *
+   * 【为什么还要再等"地图画出来"】`landDataReady` 只是一句"掩码到位"，
+   * 那一刻 MapView 才刚挂载、陆地还没进 DOM。而一条航段要占主线程 ~100ms（A*），
+   * 压在首帧上就是"玩家多等一截才看见地图"，换来的只是"面板以后快一点"。
+   * 所以排到 `whenMapDrawn` 之后 —— 与上面那段 chunk 预取用**同一个**判据
+   * （同一件事不该有两种"可以开始干活了"的定义）。
+   *
+   * 【为什么依赖里有天数】"能接哪些"要过 `minDay`（塞维利亚那三条是第 1/10/25 天）。
+   * 在港里休整到第 10 天时，第二条单才浮出来 —— 若只在"换港"时才预取，
+   * 那一条要等玩家点开面板才现算。而算这一次几乎不要钱：过滤 23 条 + 每条查一次缓存。
+   * 真的漏了也只是"这一条没提前算"，面板照样现算 —— 预取是提前付的钱，不是新链路。
+   */
+  const landDataReady = useMapStore(s => s.landDataReady)
+  const dockedPortId = fleet.currentPortId
+  const dockedDay = fleet.day
+  useEffect(() => {
+    if (!landDataReady || dockedPortId == null) return
+    const here = ports.find(p => p.id === dockedPortId)
+    if (!here) return
+    const st = useGameStore.getState()
+    const legs: LegPair[] = []
+    for (const t of portAvailableTasks({
+      portId: dockedPortId,
+      activeTasks: st.activeTasks,
+      completedTasks: st.completedTasks,
+      day: st.fleet.day,
+    })) {
+      const to = t.targetPortId == null ? undefined : ports.find(p => p.id === t.targetPortId)
+      if (!to) continue
+      legs.push({
+        from: [here.latitude, here.longitude],
+        to: [to.latitude, to.longitude],
+      })
+    }
+    if (legs.length === 0) return
+    return whenMapDrawn(() => prefetchLegGeometry(legs))
+  }, [landDataReady, dockedPortId, dockedDay])
 
   // 刷新页面时 dialogueSeen 已存档，不重播。后续触发点（rival 遭遇等）照此模式加。
   //

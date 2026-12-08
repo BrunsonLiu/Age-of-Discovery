@@ -359,6 +359,18 @@ export function invalidateRouteGeometryCache(): void {
   geomCache.clear()
 }
 
+/**
+ * 这条航段的几何**算过了吗**（同一个 `geomCache`，不另建账本）。
+ *
+ * 【为什么需要它】`utils/routePrefetch` 要在空闲时把"这一港的委托"的航段先算出来。
+ * 判"还要不要算"必须问这份缓存本身 —— 若另存一个 `Set<key>`，两本账就会分开漂：
+ * 玩家自己打开过一次那一屏（`getRouteGeometry` 落了缓存），另一本账却还以为没算过，
+ * 于是空闲里白跑一次 100ms 的 A*。缓存就是唯一真相。
+ */
+export function hasRouteGeometry(from: [number, number], to: [number, number]): boolean {
+  return geomCache.has(geomKey(from, to))
+}
+
 /** 度数位移换算成海里 */
 export function degToNm(deg: number): number {
   return Math.abs(deg) * NM_PER_DEG_LAT

@@ -21,6 +21,7 @@ import type { Rival, Achievement, Task } from '@/types'
 import type { LucideIcon } from 'lucide-react'
 import { groupJournal, heaviestEntry } from '@/utils/captainLog'
 import { splitLockedTasks } from '@/utils/taskOrdering'
+import { portAvailableTasks } from '@/utils/portTasks'
 import { LegLine, NeedsLine } from '@/components/ui/TaskLines'
 import { standings } from '@/utils/rivalRank'
 import { TITLES, currentTitle, dominantAxis } from '@/data/titles'
@@ -396,14 +397,12 @@ function TaskPage() {
   const gold = (g: number, type: string) => taskGold(g, hasMerchant, escortRewardMul(type, crownRep))
   const cargoOf = (goodId: number) => fleet.cargo.find(c => c.goodId === goodId)?.quantity ?? 0
 
-  const available = tasks.filter(t => {
-    if (t.status !== 'available') return false
-    if (activeTasks.some(at => at.id === t.id)) return false
-    if (completedTasks.includes(t.id)) return false
-    if (t.minDay !== undefined && fleet.day < t.minDay) return false
-    if (t.portId !== null && t.portId !== undefined && fleet.currentPortId !== t.portId) return false
-    return true
-  })
+  // 筛选口径只有一处（utils/portTasks）：与港口面板、到港预取同一批委托
+  const available = fleet.currentPortId == null
+    ? []
+    : portAvailableTasks({
+        portId: fleet.currentPortId, activeTasks, completedTasks, day: fleet.day,
+      })
   const locked = tasks.filter(t => {
     if (t.status !== 'available') return false
     if (activeTasks.some(at => at.id === t.id)) return false
