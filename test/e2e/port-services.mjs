@@ -582,6 +582,58 @@ console.log('\n=== 招募：最后一批不满 5 人 ===')
     `满员时没有按钮、写「满员」（原文「${r2?.text}」）`)
 }
 
+/* ============ 头部卡：卡高由左边的画定，右边那段字不许只在卡顶堆一坨 ============ */
+/*
+ * 旧实现（2026-12-08 之前）：图 336×189 + 垂下的旗幔 100 = 左列 288，
+ * 右列（港名 / 简介 / 势力条 / 「上岸走走」）只有 174 —— 按钮下面空 114px，
+ * 而卡片的底边还画在那儿，读作"这里没做完"。
+ * 这条判据故意量**两端的底边**，不量"有没有 mt-auto"：判据要能对旧实现变红。
+ */
+{
+  await page.evaluate(() => {
+    const s = window.__gameStore.getState()
+    window.__gameStore.setState({ activePanel: null, fleet: { ...s.fleet, isSailing: false, currentPortId: 6 } })
+  })
+  await sleep(300)
+  await page.evaluate(() => window.__gameStore.setState({ activePanel: 'port' }))
+  await page.waitForFunction(
+    () => !!document.querySelector('[data-testid="harbor-enter"]'),
+    { timeout: 15000, polling: 100 },
+  ).catch(() => {})
+  await sleep(350)
+
+  const g = await page.evaluate(() => {
+    const btn = document.querySelector('[data-testid="harbor-enter"]')
+    const right = btn?.parentElement
+    const grid = right?.parentElement
+    const left = grid?.children?.[0]
+    if (!btn || !right || !grid || !left) return null
+    const rb = btn.getBoundingClientRect()
+    const lb = left.getBoundingClientRect()
+    const cb = right.getBoundingClientRect()
+    return {
+      btnBottom: Math.round(rb.bottom), leftBottom: Math.round(lb.bottom),
+      colBottom: Math.round(cb.bottom), leftW: Math.round(lb.width),
+      cardH: Math.round(cb.height),
+    }
+  })
+  check(!!g, '头部卡量得到（左列是画 + 旗幔，右列末尾是「上岸走走」）')
+  if (g) {
+    check(Math.abs(g.btnBottom - g.leftBottom) <= 2,
+      `「上岸走走」底边与左列底边齐平：${g.btnBottom} vs ${g.leftBottom}（旧实现差 114px）`)
+    check(Math.abs(g.colBottom - g.btnBottom) <= 2,
+      `按钮钉在卡底，卡内不留"按钮下面还空一截"（右列底 ${g.colBottom} / 卡高 ${g.cardH}）`)
+    check(g.leftW <= 300, `左列已收窄（实测 ${g.leftW}px；21rem=336 时右列只用到 174/288）`)
+  }
+
+  const footerDup = await page.evaluate(() => {
+    const pane = document.querySelector('[data-testid="port-panel"]')
+    return (pane?.innerText || '').includes('修理 · 补给 · 招募')
+  })
+  check(footerDup === false,
+    '脚注不再复述屏幕中央那五块铜牌的名字（那五个词本身就是按钮，脚注只留折线以下的事）')
+}
+
 console.log(`\n结果：${pass} 通过 / ${fail} 失败`)
 await browser.close()
 process.exit(fail === 0 ? 0 : 1)

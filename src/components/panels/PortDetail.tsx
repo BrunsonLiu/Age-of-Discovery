@@ -300,6 +300,13 @@ export default function PortDetail() {
   /*
    * 「上岸走走」：常规视口是整宽两行大按钮；短视口压成名称行右端的小按钮。
    * 一份定义、两个落点，不各写一遍 —— 否则"点它进岸上"这件事会有两个实现。
+   *
+   * 【mt-auto：卡片高度由左边的画定，不是由右边的字定】
+   * 左列 = 图 336×189 + 垂下的旗幔 100 = 288；右列四段（港名 / 简介 / 势力 / 按钮）
+   * 只有 174。原来按钮跟在简介后面，于是按钮下方空出 114px —— 卡片的底边还画在
+   * 那里，读作"这里没做完"。让右列撑满行高、把按钮钉在卡底，它与旗幔下沿对齐，
+   * 那 114px 就变成两段之间的留白，而不是卡片底部的一个洞。
+   * （短视口走 compact 分支，本来就是右栏内联的小按钮，不吃这条。）
    */
   const ashoreBtn = (compact: boolean) => (
     <button
@@ -307,7 +314,7 @@ export default function PortDetail() {
       data-testid="harbor-enter"
       className={compact
         ? 'shrink-0 min-h-8 px-2.5 py-1 rounded border border-gold-500/60 bg-gold-700/25 hover:bg-gold-700/45 press transition-colors'
-        : 'w-full px-3 py-2.5 rounded border border-gold-500/60 bg-gold-700/25 hover:bg-gold-700/45 press transition-colors text-left'}
+        : 'mt-auto w-full px-3 py-2.5 rounded border border-gold-500/60 bg-gold-700/25 hover:bg-gold-700/45 press transition-colors text-left'}
     >
       <span className="flex items-center gap-1.5 text-gold-100 font-serif text-[14px]">
         <Map size={14} aria-hidden="true" />
@@ -331,15 +338,14 @@ export default function PortDetail() {
       title={port.nameCn}
       subtitle={`第 ${fleet.day} 天 · ${fleet.isSailing ? '在海上' : '已靠岸'}`}
       /* "都是真按钮"是写给自己的辩解，不是给玩家的信息：脚注要说清这里有什么 */
-      footer={<>
-        <span>修理 · 补给 · 招募 · 贸易 · 造船厂</span>
-        {/*
-          * 【320 换行后行首会剩一个孤零零的「·」】这段脚注是两截：手机折成两行，
-          * 第二行开头就是「· 军官与船员在下面」—— 一个没有前项的间隔号。
-          * 分隔号只在桌面并排时显示；手机另起一行时直接写字。
-          */}
-        <span className="block md:inline"><span className="hidden md:inline">· </span>军官与船员在下面</span>
-      </>}
+      /*
+       * 【脚注原来在说假话】旧文案是「修理 · 补给 · 招募 · 贸易 · 造船厂 · 军官与船员在下面」，
+       * 两个问题：
+       *   ① 前五个名字就是屏幕正中间那五块铜牌（y≈332，一眼可见），复述一遍不提供任何信息；
+       *   ② 「在下面」语法上挂在整串后面，读起来是"这五件事在下面"—— 假的。
+       * 真正在折线以下、玩家自己看不见的只有「军官 / 船员」两组。脚注只留这一句。
+       */
+      footer={<span>军官与船员在下面</span>}
       onClose={() => setActivePanel(null)}
     >
         {/*
@@ -351,9 +357,18 @@ export default function PortDetail() {
           现在图钉在左列 320，文字在右列：图有它的框，信息有它的栏，
           两者顶边对齐，右边再也不会空出一条 448 宽的死区。
         */}
+        {/*
+          * 【左列 21rem → 18rem（2026-12-08）】
+          * 21rem 时图 336×189、旗幔 100 = 左列 288；右列四段只有 174 —— 空 114。
+          * 把按钮钉到卡底以后那 114 变成卡内留白，可是整张卡仍然有 43% 是空的。
+          * 卡高是**左边的画**定的，右边的字定不了它；所以只有两个方向：
+          * 删掉装饰（宁缺毋滥），或者把画收小让两边接近。选了后者 ——
+          * 图是"认路"用的，不是贴纸，能留就留；旗幔也只是垂在画底下的一排彩旗。
+          * 18rem：图 288×162 + 旗幔 86 = 248，右列 174，留白 74（原来是 114）。
+          */}
         <div className={`grid items-start ${short
           ? 'gap-3 md:grid-cols-[9rem_minmax(0,1fr)]'
-          : 'gap-4 md:gap-6 md:grid-cols-[minmax(0,21rem)_minmax(0,1fr)]'}`}>
+          : 'gap-4 md:gap-6 md:grid-cols-[minmax(0,18rem)_minmax(0,1fr)]'}`}>
           <div className="min-w-0">
             {/* 港口场景插图（C 组）：到港第一眼——按区域/建筑风格选图 */}
             {portImg && (
@@ -406,7 +421,7 @@ export default function PortDetail() {
             )}
           </div>
 
-          <div className={`min-w-0 ${short ? 'space-y-2' : 'space-y-2.5'}`}>
+          <div className={`min-w-0 ${short ? 'space-y-2' : 'flex flex-col gap-2.5 self-stretch'}`}>
             <div className="flex items-center gap-2 flex-wrap">
               <span className="text-gold-400 font-serif text-sm">{port.name}</span>
               <span className="t-caption bg-black/30 text-gold-300 px-2 py-0.5 rounded font-serif">
