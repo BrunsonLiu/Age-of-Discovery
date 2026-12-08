@@ -627,7 +627,7 @@ assert(/if \(version < 21\)/.test(storeSrc), '老存档有 v20→v21 迁移（�
   /*
    * `\r?\n}\r?\n`：这个仓库里 core.autocrlf=true，工作区的换行随"谁最后写的"
    * 而变（Edit 写 LF、git checkout / stash pop 写 CRLF）。原来写死 `\n}\n`，
-   * 于是任何一次 checkout 之后这 4 条守卫会一起假红 —— 2026-12-09 又碰到一次。
+   * 于是任何一次 checkout 之后这 4 条守卫会一起假红 —— 2026-12-08 又碰到一次。
    * 判据要锁"这个函数里有没有那几件事"，不该被换行符判死。
    */
   const fn = /function LockedList\([\s\S]*?\r?\n}\r?\n/.exec(lb)?.[0] ?? ''
