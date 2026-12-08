@@ -3815,7 +3815,6 @@ export interface SaleLeads {
 export function selectSaleLeads(
   state: GameState,
   goodIds: readonly number[],
-  mode: 'buy' | 'sell',
   limit = 6,
 ): SaleLeads {
   const fromPortId = state.fleet.currentPortId
@@ -3828,9 +3827,8 @@ export function selectSaleLeads(
   for (const goodId of goodIds) {
     const good = goods.find(g => g.id === goodId)
     if (!good) continue
-    const here = mode === 'buy'
-      ? selectBuyPrice(state, fromPortId, goodId)
-      : selectSellPrice(state, fromPortId, goodId)
+    /* 这张表答的是"船上这几件卖到哪更赚"，所以本港那一格只能是**卖价** */
+    const here = selectSellPrice(state, fromPortId, goodId)
     if (here == null || here < 1) continue
 
     /*
@@ -3894,100 +3892,6 @@ export function selectSaleLeads(
   /* 每天赚得多的排前面：这张表是"先跑哪一趟"，不是按货号排、更不是按差价排 */
   out.sort((a, b) => b.perDay - a.perDay)
   return { leads: out.slice(0, limit), flat }
-}
-
-/**
- * 「这一港缺什么」—— 货舱空着时，卖页该说的话。
- *
- * 【为什么需要它】卖页在空舱时只有一行「货舱空空如也 —— 先回到「购买」进一批货」，
- * 1440×900 实测底下空出 **459px**（`probe-trade-empty.mjs`）。而"先回购买"
- * 只说了下一步点哪儿，没回答"买什么、往哪儿卖"——那才是这一页要算的账。
- *
- * 【和「卖到哪最赚」是镜像，不是同一张表】
- *   · `selectSaleLeads`：手里这件货（或这一港在卖的货）→ 全图谁出价最高
- *   · 这个：这一港肯收的货 → **全图哪儿买最便宜**，差价 ÷ 天数
- * 空舱时拿 `selectSaleLeads` 顶替是不行的：那张表的"本港 X"是买入价，
- * 印在卖页上会让玩家以为手里有货。
- *
- * 【为什么这里敢遍历 21 座港，而 ReturnLeg 明确不遍历】
- * ReturnLeg 拒的是"每次开面板算 21 条**航线**"。这里同样是两段式：
- * 21 座港只算 `买入价 − 本港收价`（纯查表，不要钱），
- * **只有冠军**才付一次 `getRouteGeometry`，与 `selectSaleLeads` 完全同构。
- *
- * 【收价必须带 hint】`selectSellPrice(state, 本港, 货, 买入港)` ——
- * 第 4 个参数是"这批货在哪儿买的"，带上它才是"真把这批货拉过来卖"的价
- * （少了这一档，面板会比实际入账低，见 selectSaleLeads 那条注释）。
- */
-export interface ImportLead {
-  goodId: number
-  goodName: string
-  /** 本港收价（把货拉到这儿卖，每件能拿多少） */
-  here: number
-  fromPortId: number
-  fromPortName: string
-  /** 那座港的买入价 */
-  from: number
-  /** 每件多赚多少（here − from），恒 > 0 */
-  gainPerUnit: number
-  days: number
-  perDay: number
-}
-
-export function selectImportLeads(state: GameState, limit = 5): ImportLead[] {
-  const hereId = state.fleet.currentPortId
-  if (!hereId) return []
-  const herePort = ports.find(p => p.id === hereId)
-  if (!herePort) return []
-
-  const out: ImportLead[] = []
-  for (const good of goods) {
-    type Cand = { port: Port; cost: number; arrive: number; est: number }
-    const cands: Cand[] = []
-    for (const p of ports) {
-      if (p.id === hereId) continue
-      const cost = selectBuyPrice(state, p.id, good.id)
-      if (cost == null || cost <= 0) continue
-      const arrive = selectSellPrice(state, hereId, good.id, p.id)
-      if (arrive == null || arrive <= cost) continue
-      const straight = haversineNm(p.latitude, p.longitude, herePort.latitude, herePort.longitude)
-      cands.push({ port: p, cost, arrive, est: (arrive - cost) / Math.max(1, straight) })
-    }
-    if (!cands.length) continue
-    cands.sort((a, b) => b.est - a.est)
-
-    /* 与「卖到哪最赚」同一个两段式：直线粗排，只给前三名算真实航线 */
-    let pick: { c: Cand; days: number; perDay: number } | null = null
-    for (const c of cands.slice(0, 3)) {
-      const from: [number, number] = [c.port.latitude, c.port.longitude]
-      const to: [number, number] = [herePort.latitude, herePort.longitude]
-      const geom = getRouteGeometry(from, to)
-      const days = voyageDays({
-        distanceNm: Math.round(geom.totalNm),
-        windFavor: windFavorForRoute(from, to, state.fleet.day, geom.points),
-        phenomenonFactor: routePhenomenonFactor(geom.points, state.fleet.day, state.knownPassages),
-        fleet: state.fleet,
-        officers: state.officers,
-        weather: state.weather,
-      })
-      const perDay = (c.arrive - c.cost) / Math.max(1, days)
-      if (!pick || perDay > pick.perDay) pick = { c, days, perDay }
-    }
-    if (!pick) continue
-
-    out.push({
-      goodId: good.id,
-      goodName: good.nameCn,
-      here: pick.c.arrive,
-      fromPortId: pick.c.port.id,
-      fromPortName: pick.c.port.nameCn,
-      from: pick.c.cost,
-      gainPerUnit: pick.c.arrive - pick.c.cost,
-      days: pick.days,
-      perDay: pick.perDay,
-    })
-  }
-  out.sort((a, b) => b.perDay - a.perDay)
-  return out.slice(0, limit)
 }
 
 /**

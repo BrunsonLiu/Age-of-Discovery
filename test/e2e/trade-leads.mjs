@@ -4,13 +4,17 @@
 //   GAME_URL=...  EDGE_PATH=...  SHOTS_DIR=...  可覆盖默认路径
 //
 // 【守的是什么】
-// 卖页在 1440×900 下曾经空着 459px（空舱）／344px（有货），整页只剩一句
-// 「货舱空空如也」。补了两张表之后，风险从"空"变成"算错"：
-//   · `trade-leads`  「卖到哪最赚」——本页这批货，全图谁出价最高
-//   · `trade-imports`「这一港缺什么」——空舱时，本地肯收的货去哪儿买最便宜
-// 两张表都印着"每件 +N / 每天 +P / 约 N 天"，玩家会照着它决定跑哪一趟。
-// 所以每一条判据都落在**同一个价格函数**上（`selectBuyPrice` /
-// `selectSellPrice`，就是结算用的那一个），而不是"看起来对"。
+// `trade-leads`「卖到哪最赚」是贸易面板底部**唯一**一张比价表，只在
+// "卖页 + 舱里有货"时出现。它印着"每件 +N / 每天 +P / 约 N 天"，
+// 玩家会照着它决定跑哪一趟 —— 所以每条判据都落在**同一个价格函数**上
+// （`window.__prices.sell`，就是结算用的那一个），而不是"看起来对"。
+//
+// 【宁缺毋滥：多余的那张已经删了，这条也要守住】
+// 上一版为了填满底部空白，在买页也放了一张（"这一港的货运到哪最值"）、
+// 在空舱卖页又放了一张（「这一港缺什么」）。前者是把掮客卡 + 单价绿红 +
+// "最多能买 N 件"这三处已经说过的话再说五遍；后者和面板顶部那三枚
+// 「收购 丝绸 火炮 火枪」芯片是同一件事，还长在了错误的页签上。
+// 两张都删。判据：「这张表只在卖页且有货时出现」，买页/空舱一律不许有。
 //
 // 【为什么行序也要判】
 // 第一版按"绝对差价"排，实测第一行是「丝绸 本港 89 → 哈瓦那 361 每件 +272
@@ -39,7 +43,8 @@ const EDGE = process.env.EDGE_PATH ?? 'C:/Program Files (x86)/Microsoft/Edge/App
 const BASE = process.env.GAME_URL ?? 'http://localhost:5174/Age-of-Discovery/'
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 
-const PORT = 1          // 哈瓦那：本地出产 1 件、收购 3 件，两张表都不会空
+const PORT = 1          // 哈瓦那：本地出产 1 件、收购 3 件
+const PORT6 = 6         // 货最多的一港，用来让"按差价排"和"按每天排"真的分叉
 
 const browser = await puppeteer.launch({ executablePath: EDGE, headless: true, args: ['--no-sandbox'] })
 const page = await browser.newPage()
@@ -127,36 +132,7 @@ const truth = (portId, pairs) => page.evaluate(({ here, items }) => {
 check(await page.evaluate(() => !!(window.__prices && window.__prices.buy)),
   '价格函数来自页面钩子 __prices（不 import store，避免孤儿实例）')
 
-console.log('\n===== 卖页空舱：这一港缺什么 =====')
-await clickTab('出售')
-
-const imp = await readRows('trade-imports')
-check(!!imp, '空舱卖页出现了「这一港缺什么」表')
-if (imp) {
-  check(imp.rows.length > 0 && imp.rows.length <= 5, `行数在 1~5 之间（实得 ${imp.rows.length}）`)
-  check(imp.rows.every(r => r.portId !== PORT), '每一行的买入港都不是本港（不会推荐"就地进货"）')
-  check(imp.rows.every(r => r.gain > 0), '每一行都是正的差价')
-  check(new Set(imp.rows.map(r => r.name)).size === imp.rows.length, '同一件货只出现一次')
-
-  const t = await truth(PORT, imp.rows.map(r => ({ goodId: Number(r.testid.replace('import-lead-', '')), portId: r.portId })))
-  check(t.every(x => x.sellHereHintThere != null && x.buyThere != null), '每一行的两个价都算得出来（不是 null）')
-  check(t.every((x, i) => x.sellHereHintThere - x.buyThere === imp.rows[i].gain),
-    '每行 data-gain === 本港收价（带起运港 hint）− 买入港买价')
-  check(t.every((x, i) => imp.rows[i].shownGain === imp.rows[i].gain),
-    '屏上印出的「每件 +N」= data-gain（属性与字没有分叉）')
-  /*
-   * 「每件 ÷ 天数 ≈ 每天」——玩家会自己拿这两个数相除，屏上三格必须自洽。
-   * 允许 1 的误差：每天是 Math.round 过的。
-   */
-  check(imp.rows.every(r =>
-    Math.abs(Math.round(r.gain / Math.max(1, r.days)) - r.perDay) <= 1 &&
-    r.shownPerDay === r.perDay && r.shownDays === r.days),
-  '三格数字自洽：每件 ÷ 约 N 天 ≈ 每天 +P（且字=属性）')
-  check(imp.rows.every((r, i) => i === 0 || imp.rows[i - 1].perDay >= r.perDay),
-    `行序按「每天 +」降序（实得 ${imp.rows.map(r => r.perDay).join(' / ')}）`)
-}
-
-console.log('\n===== 有货的卖页：卖到哪最赚 =====')
+console.log('\n===== 卖页有货：卖到哪最赚 =====')
 await page.evaluate((portId) => {
   const st = window.__gameStore.getState()
   const cargo = [1, 2, 3].map(g => ({ goodId: g, quantity: 6, fromPortId: portId }))
@@ -171,62 +147,73 @@ check(await page.evaluate(() => window.__gameStore.getState().fleet.cargo.length
 
 const sale = await readRows('trade-leads')
 check(!!sale, '有货的卖页出现了「卖到哪最赚」表')
-check(await page.evaluate(() => !document.querySelector('[data-testid="trade-imports"]')),
-  '有货时「这一港缺什么」不出现（两张表互斥，不叠着抢同一个位置）')
 if (sale) {
   check(sale.rows.every(r => r.portId !== PORT), '没有一行指向本港（自己卖给自己没有意义）')
   check(sale.rows.every(r => r.gain > 0), '每一行都是正的差价')
+  check(new Set(sale.rows.map(r => r.name)).size === sale.rows.length, '同一件货只出现一次')
 
   const t = await truth(PORT, sale.rows.map(r => ({ goodId: Number(r.testid.replace('sale-lead-', '')), portId: r.portId })))
   check(t.every((x, i) => x.sellThereHintHere - x.sellHere === sale.rows[i].gain),
-    '每行 data-gain === 那座港的卖出价 − 本港卖价（卖页口径，不是买入价）')
+    '每行 data-gain === 那座港的卖出价（带起运港 hint）− 本港卖价')
   check(t.every((x, i) => sale.rows[i].shownGain === sale.rows[i].gain),
     '屏上印出的「每件 +N」= data-gain')
   check(sale.rows.every(r =>
     Math.abs(Math.round(r.gain / Math.max(1, r.days)) - r.perDay) <= 1 &&
     r.shownPerDay === r.perDay && r.shownDays === r.days),
-  '三格数字自洽：每件 ÷ 约 N 天 ≈ 每天 +P')
+  '三格数字自洽：每件 ÷ 约 N 天 ≈ 每天 +P（且字=属性）')
   check(sale.rows.every((r, i) => i === 0 || sale.rows[i - 1].perDay >= r.perDay),
     `行序按「每天 +」降序（实得 ${sale.rows.map(r => r.perDay).join(' / ')}）`)
-
-  /*
-   * 【排序不能按差价】差价最大的那行走在最前面 = 骗人（见文件头）。
-   * 判据只在"两种排法真的不同"的那一局里成立 —— 否则它是恒真的假判据。
-   */
-  const byGain = [...sale.rows].sort((a, b) => b.gain - a.gain)
-  const splitOrder = byGain[0].testid !== sale.rows[0].testid
-  check(!splitOrder || byGain[0].gain > sale.rows[0].gain,
-    `两种排法不一致时，排第一的仍是"每天最多"那行（差价第一 +${byGain[0].gain} / 每天 +${byGain[0].perDay}）`)
-  console.log(`  · 这一局两种排法${splitOrder ? '不同（判据有区分力）' : '相同（此判据本局无区分力）'}`)
 }
 
-console.log('\n===== 买页：差价最大 ≠ 每天最多（这一局排序判据才有区分力） =====')
+console.log('\n===== 宁缺毋滥：买页与空舱卖页都不许有这张表 =====')
+await clickTab('购买')
+check(await page.evaluate(() => !document.querySelector('[data-testid="trade-leads"]')),
+  '买页没有这张表（"买什么"已由掮客卡 + 单价绿红 + 最多能买 N 件回答完，不再复述五遍）')
+check(await page.evaluate(() => document.querySelectorAll('[data-testid^="sale-lead-"]').length === 0),
+  '买页一行都没有（不是靠 CSS 藏起来）')
+
+await page.evaluate(() => {
+  const st = window.__gameStore.getState()
+  window.__gameStore.setState({ fleet: { ...st.fleet, cargo: [] } })
+})
+await sleep(600)
+await clickTab('出售')
+check(await page.evaluate(() => !document.querySelector('[data-testid="trade-leads"]')),
+  '空舱卖页没有这张表（没货可卖时，该做的是切到"购买"，不是一个空壳表头）')
+check(await page.evaluate(() => !document.querySelector('[data-testid="trade-imports"]')),
+  '空舱卖页也没有「这一港缺什么」（那是把顶部"收购"芯片换个位置再说一遍；已删）')
+check(await page.evaluate(() => /货舱空空如也/.test(document.querySelector('[data-testid="trade-panel"]').innerText)),
+  '空舱卖页就一句话 —— 页面短就短，不拿表格凑')
+
+console.log('\n===== 排序判据的区分力：差价最大 ≠ 每天最多 =====')
 /*
- * 上一段那局货太少，"按差价排"和"按每天排"恰好得到同一个顺序 —— 那条判据
- * 就退化成恒真。这一段专门换到一个货多的港（6 号），让两种排法真的分叉：
+ * 上一段那 3 件货太少，"按差价排"和"按每天排"恰好得到同一个顺序 —— 那条判据
+ * 就退化成恒真。这一段换到货多的 6 号港，让两种排法真的分叉：
  * 实测这里差价最大的是「火炮 +149 约 25 天」，而该先跑的是「丝绸 +77 约 1 天」。
  * 第一组判据若红，说明这个 fixture 不再分叉（换港口/货品），不是实现坏了。
  */
-await page.evaluate(() => {
+await page.evaluate((portId) => {
   const st = window.__gameStore.getState()
-  window.__gameStore.setState({ fleet: { ...st.fleet, currentPortId: 6, gold: 5000, cargo: [] } })
-})
-await sleep(700)
+  const cargo = [1, 2, 3, 4, 5, 6].map(g => ({ goodId: g, quantity: 8, fromPortId: portId }))
+  window.__gameStore.setState({ fleet: { ...st.fleet, currentPortId: portId, gold: 5000, cargo } })
+}, PORT6)
+await sleep(900)
 await clickTab('购买')
-const buy = await readRows('trade-leads')
-check(!!buy && buy.rows.length >= 3, `6 号港买页有比价表（${buy ? buy.rows.length : 0} 行）`)
-if (buy && buy.rows.length >= 3) {
-  const byGain = [...buy.rows].sort((a, b) => b.gain - a.gain)
-  const split = byGain[0].testid !== buy.rows[0].testid
-  check(split, `【区分力】这一局"差价最大"那行不是第一行（差价第一 +${byGain[0].gain}/${byGain[0].perDay} 天·每天，第一行 +${buy.rows[0].gain}/${buy.rows[0].perDay}）`)
-  check(buy.rows.every((r, i) => i === 0 || buy.rows[i - 1].perDay >= r.perDay),
-    `买页行序同样按「每天 +」降序（实得 ${buy.rows.map(r => r.perDay).join(' / ')}）`)
-  check(buy.rows[0].perDay >= byGain[0].perDay,
-    `第一行的"每天 +"不低于差价那一行（${buy.rows[0].perDay} ≥ ${byGain[0].perDay}）`)
+await clickTab('出售')
+const split = await readRows('trade-leads')
+check(!!split && split.rows.length >= 3, `6 号港卖页有比价表（${split ? split.rows.length : 0} 行）`)
+if (split && split.rows.length >= 3) {
+  const byGain = [...split.rows].sort((a, b) => b.gain - a.gain)
+  check(byGain[0].testid !== split.rows[0].testid,
+    `【区分力】这一局"差价最大"那行不是第一行（差价第一 +${byGain[0].gain} / 每天 +${byGain[0].perDay}；第一行 +${split.rows[0].gain} / 每天 +${split.rows[0].perDay}）`)
+  check(split.rows.every((r, i) => i === 0 || split.rows[i - 1].perDay >= r.perDay),
+    `行序仍按「每天 +」降序（实得 ${split.rows.map(r => r.perDay).join(' / ')}）`)
+  check(split.rows[0].perDay >= byGain[0].perDay,
+    `第一行的"每天 +"不低于差价那一行（${split.rows[0].perDay} ≥ ${byGain[0].perDay}）`)
 
-  const t = await truth(6, buy.rows.map(r => ({ goodId: Number(r.testid.replace('sale-lead-', '')), portId: r.portId })))
-  check(t.every((x, i) => x.sellThereHintHere - x.buyHere === buy.rows[i].gain),
-    '买页每一行的 +N 也等于"那座港卖价 − 本港单价"（与买入表同一列数字）')
+  const t = await truth(PORT6, split.rows.map(r => ({ goodId: Number(r.testid.replace('sale-lead-', '')), portId: r.portId })))
+  check(t.every((x, i) => x.sellThereHintHere - x.sellHere === split.rows[i].gain),
+    '6 号港每一行的 +N 也是"那座港卖价 − 本港卖价"')
 }
 
 console.log('\n===== 390 手机：两张表都得活着 =====')
