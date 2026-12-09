@@ -34,8 +34,19 @@ import { loadLandData, fetchLandGeojsonForRender } from '@/utils/landCheck'
 import { buildPaperSprite, landPaperPatternMarkup } from '@/utils/paperTexture'
 import { fetchBordersGeojson } from '@/utils/mapGeoJson'
 import { prefetch3D, prefetch3DLater } from '@/utils/prefetch3d'
+import { installVectorPerf } from '@/utils/leafletVectorPerf'
 import 'leaflet/dist/leaflet.css'
 import { Compass, Map as MapIcon, Sailboat } from 'lucide-react'
+
+/*
+ * 给 Leaflet 的折线/多边形图层装视口裁剪 + 投影记忆（细节与判据见 leafletVectorPerf.ts）。
+ *
+ * 【为什么放在模块顶层、而不是 useEffect】
+ * `<GeoJSON>` 在**渲染阶段**就把图层加进地图了，而 `moveend`/`viewreset` 触发的
+ * `_updatePaths` 可能在第一次 effect 之前就跑过（`setView` 在 MapContainer 挂载时发一次）。
+ * 补丁是**幂等**的（`installed` 只让第一次生效），放在 import 之后就一定早于任何图层。
+ */
+installVectorPerf()
 
 /*
  * 浅滩 12 层的透明度。
@@ -168,7 +179,24 @@ function MapHandleBridge() {
   const map = useMap()
   useEffect(() => {
     setMapHandle(map)
-    return () => setMapHandle(null)
+    /*
+     * 只读探针钩子（dev / VITE_PROBE 才有，生产 tree-shake）。
+     *
+     * 【为什么需要】"地图缩放/平移卡不卡"是玩家全程都在做的事，
+     * 但这一屏的流畅度**从来没量过**：Leaflet 实例只活在 `useMap()` 里，
+     * 外面拿不到，探针就没法真的驱动缩放与平移，只能靠人去拖鼠标。
+     * 与其他钩子（`__prices` / `__map3d` / `__routeApi`）同一类：
+     * 给脚本量数字，不是给业务代码用的。读者：`.workbuddy/probe-map-motion.mjs`。
+     */
+    if (import.meta.env.DEV || import.meta.env.VITE_PROBE === '1') {
+      ;(window as unknown as { __map2d?: unknown }).__map2d = map
+    }
+    return () => {
+      setMapHandle(null)
+      if (import.meta.env.DEV || import.meta.env.VITE_PROBE === '1') {
+        delete (window as unknown as { __map2d?: unknown }).__map2d
+      }
+    }
   }, [map])
   return null
 }

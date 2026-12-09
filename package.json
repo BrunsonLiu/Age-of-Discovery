@@ -18,7 +18,7 @@
     "test:e2e": "node test/e2e/voyage-smoke.mjs",
     "test:e2e:scenes": "node test/e2e/scene-survey.mjs && node test/e2e/scene-fallback-check.mjs && node test/e2e/scene-img-failed-reset.mjs",
     "test:e2e:audio": "node test/e2e/audio-live.mjs",
-    "test:e2e:map": "node test/e2e/map-legibility.mjs && node test/e2e/map-cursor.mjs",
+    "test:e2e:map": "node test/e2e/map-legibility.mjs && node test/e2e/map-cursor.mjs && node test/e2e/map-vector-cull.mjs",
     "test:e2e:map3dhud": "node test/e2e/map3d-hud.mjs",
     "test:e2e:map3d": "node test/e2e/map3d-check.mjs && node test/e2e/map3d-context-loss.mjs && node test/e2e/map-failure-recovery.mjs && node test/e2e/port-palette.mjs && node test/e2e/map3d-hud.mjs",
     "test:e2e:mapfailure": "node test/e2e/map-failure-recovery.mjs",

@@ -1,0 +1,162 @@
+// 2D 海图的矢量层裁剪/记忆补丁：**装上了没有 + 装对没有**（端到端）
+//
+// 跑法：先起 dev server，再 `node test/e2e/map-vector-cull.mjs`
+//   GAME_URL=...  EDGE_PATH=...  可覆盖默认路径
+//
+// 【守的是什么】
+// `src/utils/leafletVectorPerf.ts` 给 Leaflet 的 `Polyline/Polygon` 打了两个补丁：
+//   ① 视口裁剪：图层在裁剪框外且上一轮就没画出东西 → 跳过本次 `_update`；
+//   ② 投影记忆：同一 (zoom, pixelOrigin) 下 `_project` 只算一次。
+// 这类"改动渲染管线"的优化最容易出的不是崩溃，是**静悄悄地少画一块**——
+// 页面照常能看，只有把海图拖到某个特定位置才会发现海岸线缺一小截。
+//
+// 所以这里守四条：
+//   ① 补丁确实装上了（`window.__vecPerf` 只有 dev/剖析版才有；删掉 install 调用立刻红）；
+//   ② 一次 moveend 之后 `culled` 要 >2000，且远多于 `updated`
+//      —— 实测 3418 个 path 图层里 3076 个在视口外，比例约 89%；
+//      这条是"补丁真的在干活"的判据，不是"代码存在"的判据；
+//   ③ 缩放一级之后 `memoHit` > 0（投影记忆命中）；
+//   ④ **不许把几何画到几百像素之外**：有实际几何的 path，其 `d` 里的坐标
+//      必须落在视口附近（±200px）。投影记忆一旦记错，症状就是"整块陆地按旧视角画在别处"。
+//
+// 【怎么让它红】
+//   - 把 MapView.tsx 顶层的 `installVectorPerf()` 注释掉 → ① 立刻红，
+//     ②③ 因为拿不到计数器也一起记失败（`hasCounter` 闸门，不抛栈）；
+//   - 把裁剪条件里的 `weight` 膨胀去掉（用 `bounds.intersects(px)`）→
+//     ③ 之外的数字会变，但真正能抓住那条 1px 岸线碎片的是
+//     `.workbuddy/probe-map-path-hash.mjs` 的全量 `d` 哈希（逐字比对）。
+//     本脚本的定位是"回归时不至于悄悄失效"，像素级等价由那个探针负责。
+let puppeteer
+try {
+  puppeteer = (await import('puppeteer-core')).default
+} catch {
+  puppeteer = (await import('file:///C:/Users/Brunson/.workbuddy/binaries/node/workspace/node_modules/puppeteer-core/lib/puppeteer/puppeteer.js')).default
+}
+
+const EDGE = process.env.EDGE_PATH ?? 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
+const BASE = process.env.GAME_URL ?? 'http://localhost:5174/Age-of-Discovery/'
+const sleep = ms => new Promise(r => setTimeout(r, ms))
+
+const browser = await puppeteer.launch({ executablePath: EDGE, headless: true, args: ['--no-sandbox'] })
+const ctx = await browser.createBrowserContext()
+const page = await ctx.newPage()
+const errors = []
+page.on('pageerror', e => errors.push('PAGEERROR: ' + e.message))
+page.on('console', m => {
+  if (m.type() !== 'error') return
+  const t = m.text()
+  if (/favicon|AudioContext|net::ERR_/.test(t)) return
+  errors.push('CONSOLE: ' + t.slice(0, 160))
+})
+await page.setViewport({ width: 1440, height: 900 })
+
+let pass = 0, fail = 0
+const check = (ok, msg) => { if (ok) pass++; else { fail++; console.log('  ✗', msg) } }
+
+await page.goto(BASE, { waitUntil: 'domcontentloaded', timeout: 60000 })
+await page.evaluate(() => { localStorage.clear(); sessionStorage.clear() })
+await page.reload({ waitUntil: 'domcontentloaded', timeout: 60000 })
+
+const ready = await page.waitForFunction(() => !!(window.__gameStore && window.__map2d), { timeout: 40000, polling: 100 })
+  .then(() => true).catch(() => false)
+if (!ready) throw new Error('地图调试钩子没挂上（dev 编译失败，或 __map2d 钩子被删了）')
+
+// 进游戏（跳过开局遮罩/对白），等地图内容挂出来
+await page.evaluate(() => {
+  window.__gameStore.setState({
+    gamePhase: 'playing', gameMode: 'captain', tutorialStep: -1, showHelp: false,
+    currentEvent: null, activePanel: null, dialogueSeen: ['opening_pilot'],
+  })
+  window.__dialogueStore?.getState?.().skip?.()
+})
+
+const layerCount = await page.waitForFunction(
+  () => {
+    const r = window.__map2d?._renderer
+    if (!r || !r._rootGroup) return 0
+    const n = r._rootGroup.querySelectorAll('path').length
+    return n > 1000 ? n : 0
+  },
+  { timeout: 40000, polling: 200 },
+).then(h => h.jsonValue()).catch(() => 0)
+check(layerCount > 1000, `海图矢量图层挂上了（${layerCount} 条 path）`)
+
+console.log('=== ① 补丁装上了没有 ===')
+const hasCounter = await page.evaluate(() => !!window.__vecPerf)
+check(hasCounter, 'window.__vecPerf 存在（installVectorPerf 真的被调用过）')
+
+console.log('=== ② 一次 moveend：裁掉多少、真更新多少 ===')
+// 【为什么要 `hasCounter ?` 而不是直接 evaluate】
+// 演练"删掉 install 调用会不会红"时，`window.__vecPerf` 不存在 → `p.culled` 直接
+// 抛 TypeError 崩栈，报表一条不出、只剩一段 Node 栈。判据红了但不是"检查失败"。
+// 缺前置条件就该记一次失败然后继续，这样红的时候还看得见后面几条的量。
+const move = !hasCounter ? null : await page.evaluate(async () => {
+  const m = window.__map2d
+  const frame = () => new Promise(r => requestAnimationFrame(r))
+  for (let i = 0; i < 4; i++) await frame()
+  const p = window.__vecPerf
+  const before = { ...p }
+  m._rawPanBy({ x: 60, y: 40 })
+  m.fire('move')
+  for (let i = 0; i < 3; i++) await frame()
+  m.fire('moveend')
+  for (let i = 0; i < 3; i++) await frame()
+  return {
+    culled: p.culled - before.culled,
+    updated: p.updated - before.updated,
+  }
+})
+console.log(`  culled ${move?.culled ?? '—'} ／ updated ${move?.updated ?? '—'}`)
+check(!!move && move.culled > 2000, `一次 moveend 裁掉 >2000 个视口外图层（实测 ${move ? move.culled : '无计数器'}）`)
+check(!!move && move.culled > move.updated * 3, `裁掉的远多于真更新的（${move ? `${move.culled} vs ${move.updated}` : '无计数器'}）`)
+
+console.log('=== ③ 缩放一级：投影记忆命中 ===')
+const zoom = !hasCounter ? null : await page.evaluate(async () => {
+  const m = window.__map2d
+  const frame = () => new Promise(r => requestAnimationFrame(r))
+  const p = window.__vecPerf
+  const before = { ...p }
+  m.setZoom(m.getZoom() + 1, { animate: false })
+  for (let i = 0; i < 4; i++) await frame()
+  m.setZoom(m.getZoom() - 1, { animate: false })
+  for (let i = 0; i < 4; i++) await frame()
+  return { hit: p.memoHit - before.memoHit, projected: p.projected - before.projected }
+})
+console.log(`  记忆命中 ${zoom?.hit ?? '—'} ／ 真投影 ${zoom?.projected ?? '—'}`)
+check(!!zoom && zoom.hit > 0, `投影记忆命中过（${zoom ? zoom.hit + ' 次' : '无计数器'}）`)
+
+console.log('=== ④ 没有几何被画到几百像素之外 ===')
+const stray = await page.evaluate(() => {
+  const r = window.__map2d._renderer
+  const nodes = r._rootGroup.querySelectorAll('path')
+  // 视口尺寸（容器像素）作为参考系：d 里的坐标是 layer point，
+  // 与 _bounds（含 10% padding）同一套坐标，所以直接与它比。
+  const b = r._bounds
+  const slack = 200
+  let bad = 0, checkedReal = 0, sample = ''
+  const re = /(-?\d+(?:\.\d+)?)[ ,](-?\d+(?:\.\d+)?)/g
+  for (const n of nodes) {
+    const d = n.getAttribute('d')
+    if (!d || d === 'M0 0' || d.length < 12) continue
+    checkedReal++
+    let m2, worst = 0
+    re.lastIndex = 0
+    while ((m2 = re.exec(d))) {
+      const x = +m2[1], y = +m2[2]
+      const dx = Math.max(b.min.x - x, x - b.max.x, 0)
+      const dy = Math.max(b.min.y - y, y - b.max.y, 0)
+      worst = Math.max(worst, dx, dy)
+    }
+    if (worst > slack) { bad++; if (!sample) sample = d.slice(0, 60) }
+  }
+  return { bad, checkedReal, sample }
+})
+console.log(`  有几何的 path ${stray.checkedReal} 条，越界 >200px 的 ${stray.bad} 条`)
+check(stray.checkedReal > 200, `确实有足够多有几何的 path 可判（${stray.checkedReal}）`)
+check(stray.bad === 0, `没有整条几何被画到视口外 200px（越界 ${stray.bad} 条${stray.sample ? '，例：' + stray.sample : ''}）`)
+
+check(errors.length === 0, '没有页面报错' + (errors.length ? '：' + errors[0] : ''))
+
+await browser.close()
+console.log(`\n最终结果：${pass} 通过 / ${fail} 失败`)
+if (fail > 0) process.exit(1)

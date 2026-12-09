@@ -17939,6 +17939,9 @@ console.log('== 帧率撑不住时，画质预设是最后一道闸 ==')
   assert(orphans.length === 0, `会失败的巡检都有人跑（孤儿：${orphans.slice(0, 4).join(', ')}）`)
   assert(scripts.includes('map-cursor.mjs') && scripts.includes('port-palette.mjs') && scripts.includes('first-run-mobile.mjs'),
     '三条补挂的巡检确实在脚本里（不是只写进守卫）')
+  /* `map-vector-cull.mjs` 守的是 Leaflet 折线/多边形补丁"真的装了、真的在裁"。
+   * 它最容易的失效方式不是崩溃，是**没人跑** —— 补丁被摘掉也会一直绿。 */
+  assert(scripts.includes('map-vector-cull.mjs'), '矢量裁剪巡检挂在 test:e2e:map 上（补丁被删会红）')
 }
 
 /* ============ R4：出发窗口（等一等是不是更划算） ============ */
