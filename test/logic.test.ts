@@ -19612,5 +19612,36 @@ console.log('== 帧率撑不住时，画质预设是最后一道闸 ==')
     '导出文件名不再用 toISOString() 取日期（UTC 会把凌晨写成昨天）')
 }
 
+/*
+ * 卖页比价表：**候选粗排只许有一份**，且船靠岸后要把那几条航段提前算掉。
+ *
+ * 【为什么要这条】2026-12-09 实测（生产构建、1440×900、CPU ×1）：
+ *   贸易「购买 → 出售」首次  shell 168ms  长任务 1×167ms
+ *   同一个动作再切一次      shell   1ms  长任务 0
+ * 剖析窗口里 A* 未命中 4 条合计 **133ms**，占那 167ms 的 79.6% ——
+ * 所以卡的不是渲染，是"切到卖页那一下现算 4 条跨洋航路"。
+ *
+ * 修法是"靠岸后的空闲里先算"，而**要算哪几条必须与表上真用的那几条同源**。
+ * 若日后有人在 `selectSaleLeads` 里另写一遍候选循环，预取就会开始算另一批港：
+ * 表照旧现算、预取白算，两边都不报错，只有玩家又觉得"点了没反应"。
+ * 所以判据落在源码上：`cands.sort(` 在整个 store 里只许出现一次。
+ */
+{
+  const storeSrc = readFileSync(join(process.cwd(), 'src', 'store', 'useGameStore.ts'), 'utf8')
+  const sortSites = storeSrc.match(/cands\.sort\(/g)?.length ?? 0
+  assert(sortSites === 1, `卖页候选的粗排只许有一份（cands.sort 实际 ${sortSites} 处）`)
+  assert(/export function saleLeadLegs\(/.test(storeSrc), 'saleLeadLegs 必须导出（靠岸预取要用它）')
+  assert(/if \(!cands\.length\) \{ flat\.push\(cand\.nameCn\); continue \}/.test(storeSrc),
+    '卖页"一处都不比本港高"仍要落进 flat（不许悄悄消失）')
+
+  const mapSrc = readFileSync(join(process.cwd(), 'src', 'pages', 'MainMap.tsx'), 'utf8')
+  assert(/saleLeadLegs\(st, cargoIds\)/.test(mapSrc), 'MainMap 要到港预取里调用 saleLeadLegs（用当前快照与货舱里那几件）')
+  assert(/\[landDataReady, dockedPortId, dockedDay, cargoGoodKey\]/.test(mapSrc),
+    '预取依赖里要有货舱货种（否则买进新货后切卖页仍要现算）')
+  /* 件数不影响任何一格（候选按"每件差价 ÷ 直线海里"排），所以依赖用排好序的 id 串 */
+  assert(/\.map\(c => c\.goodId\)\s*\.sort\(\(a, b\) => a - b\)\s*\.join\(','\)/.test(mapSrc),
+    'cargoGoodKey 按 goodId 排序拼接（件数变化不该重排预取队列）')
+}
+
 console.log(`\n最终结果：${passed} 通过 / ${failed} 失败`)
 if (failed > 0) process.exit(1)

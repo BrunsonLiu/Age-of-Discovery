@@ -1,6 +1,6 @@
 import { useEffect, lazy, Suspense } from 'react'
 import { Ship, Anchor, Scroll, Flag, Package, HelpCircle, Trophy, Newspaper, Hammer, Skull, Tag } from 'lucide-react'
-import { useGameStore, isRecordPanel } from '@/store/useGameStore'
+import { useGameStore, isRecordPanel, saleLeadLegs } from '@/store/useGameStore'
 import { useMapStore } from '@/store/useMapStore'
 import HarborInvite from '@/components/harbor/HarborInvite'
 import { HARBOR_FALLBACK_BG } from '@/utils/harborBackdropCss'
@@ -310,6 +310,17 @@ export default function MainMap() {
   const landDataReady = useMapStore(s => s.landDataReady)
   const dockedPortId = fleet.currentPortId
   const dockedDay = fleet.day
+  /*
+   * 货舱里"有哪几件"才是卖页比价表的输入 —— **件数不影响任何一格**：
+   * 候选按"每件差价 ÷ 直线海里"粗排，天数与价格都是单位量的。
+   * 所以依赖用排好序的 id 串而不是 `fleet.cargo` 的引用：否则每买 1 件
+   * 都要重排一次预取队列，玩家在港里连点 +10 时后台会一直有事做。
+   */
+  const cargoGoodKey = fleet.cargo
+    .filter(c => c.quantity > 0)
+    .map(c => c.goodId)
+    .sort((a, b) => a - b)
+    .join(',')
   useEffect(() => {
     if (!landDataReady || dockedPortId == null) return
     const here = ports.find(p => p.id === dockedPortId)
@@ -329,9 +340,24 @@ export default function MainMap() {
         to: [to.latitude, to.longitude],
       })
     }
+    /*
+     * 贸易页切到「出售」时那张比价表要现算的几条航段，一并在这里提前付。
+     *
+     * 【实测】2026-12-09，生产构建 1440×900、CPU ×1：
+     *   「购买 → 出售」首次  shell 168ms  长任务 1×167ms
+     *   同一个动作再切一次    shell   1ms  长任务 0
+     * 剖析窗口里 A* 未命中 4 条合计 133ms —— 占那 167ms 的 79.6%，
+     * 所以卡的不是渲染，是"切到卖页那一下现算 4 条跨洋航路"（加的斯→蒙巴萨 64ms 等）。
+     *
+     * 航段几何只由 (from, to) 决定，与价格/件数/天数无关 → 提前算不改任何数字，
+     * 只是把同一份 geomCache 先填上。候选口径由 `saleLeadLegs` 出，
+     * 与表上真正用的那三个港是同一份粗排（见 useGameStore 里那条"只有这一份"）。
+     */
+    const cargoIds = cargoGoodKey ? cargoGoodKey.split(',').map(Number) : []
+    if (cargoIds.length > 0) legs.push(...saleLeadLegs(st, cargoIds))
     if (legs.length === 0) return
     return whenMapDrawn(() => prefetchLegGeometry(legs))
-  }, [landDataReady, dockedPortId, dockedDay])
+  }, [landDataReady, dockedPortId, dockedDay, cargoGoodKey])
 
   // 刷新页面时 dialogueSeen 已存档，不重播。后续触发点（rival 遭遇等）照此模式加。
   //

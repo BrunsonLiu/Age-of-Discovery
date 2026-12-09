@@ -3849,55 +3849,115 @@ export interface SaleLeads {
   flat: string[]
 }
 
+/**
+ * 「把这件货卖到哪」的候选港——**粗排口径只有这一份**。
+ *
+ * 【为什么必须是同一份】`selectSaleLeads`（画表）与 `saleLeadLegs`（靠岸后预取航段）
+ * 都要回答"哪些港值得算一次真实航线"。若各写一份，粗排一改两处就分叉：
+ * 预取算的是 A 三港、表上要的是 B 三港，于是预取白算、表照旧现算，
+ * 而且**两边都不报错、谁都发现不了**。多一份口径 = 多一个沉默的 bug 源。
+ *
+ * 【排序指标是"每件每天赚多少"，不是"差价最大"】
+ * 第一版按绝对差价挑港，1440 实测第一行是「丝绸 本港 89 → 哈瓦那 361
+ * 每件 +272 约 17 天」—— 而掮客推的是「丝绸 → 加的斯 +77 约 1 天」。
+ * 两条都对，但把 +272 排在最前是在骗人：77 金/天对 16 金/天，
+ * 真正该跑的是近的那一趟。项目里"值不值得 = 利润 ÷ 天数"写在掮客那条注释里，
+ * 这张表不能自己发明一个反向的指标。
+ *
+ * 【两段式：直线海里粗排，只给前三名算真实航线】
+ * 天数必须走 routeFacts（大圆≠航程，绕行最多 +49%），21 座港各算一次
+ * 是白烧 CPU、还会拖慢开面板；而直线海里是纯算术、几乎不要钱。
+ * 所以粗排一律用 `差价 ÷ 直线海里`，进前三名的才付得起那一次航线计算。
+ *
+ * @returns null = 这件货压根不该出现在表上（不在港 / 没这货 / 本港无卖价）
+ */
+function saleCandidatesFor(
+  state: GameState,
+  goodId: number,
+): { nameCn: string; here: number; from: [number, number]; cands: SaleCandidate[] } | null {
+  const fromPortId = state.fleet.currentPortId
+  if (!fromPortId) return null
+  const fromPort = ports.find(p => p.id === fromPortId)
+  if (!fromPort) return null
+  const good = goods.find(g => g.id === goodId)
+  if (!good) return null
+  /* 这张表答的是"船上这几件卖到哪更赚"，所以本港那一格只能是**卖价** */
+  const here = selectSellPrice(state, fromPortId, goodId)
+  if (here == null || here < 1) return null
+
+  const cands: SaleCandidate[] = []
+  for (const p of ports) {
+    if (p.id === fromPortId) continue
+    const price = selectSellPrice(state, p.id, goodId, fromPortId)
+    if (price == null || price <= 0) continue
+    const gain = price - here
+    if (gain <= 0) continue
+    const straight = haversineNm(fromPort.latitude, fromPort.longitude, p.latitude, p.longitude)
+    cands.push({ port: p, price, est: gain / Math.max(1, straight) })
+  }
+  cands.sort((a, b) => b.est - a.est)
+  return { nameCn: good.nameCn, here, from: [fromPort.latitude, fromPort.longitude], cands }
+}
+
+interface SaleCandidate {
+  port: Port
+  price: number
+  /** 差价 ÷ 直线海里 —— 只用于粗排，不上屏 */
+  est: number
+}
+
+/**
+ * 卖页比价表**会用到**的那几条航段（给 `utils/routePrefetch` 在靠岸空闲里提前算）。
+ *
+ * 【为什么不改任何数字】航段几何只由 (from, to) 决定，与价格、数量、天数都无关。
+ * 提前算就是把同一份 `geomCache` 先填上，表上读到的还是那一条线、那个海里数。
+ *
+ * 【为什么值得提前】2026-12-09 实测（生产构建、1440×900、CPU ×1）：
+ *   贸易「购买 → 出售」首次  shell 168ms  长任务 1×167ms
+ *   同一个动作再切一次      shell   1ms  长任务 0
+ * 剖析窗口里 A* 未命中 4 条合计 **133ms**（占 167ms 的 79.6%），都是本港出发的跨洋段。
+ * 所以卡的不是渲染，是"切到卖页那一下现算 4 条航路"。
+ */
+export function saleLeadLegs(
+  state: GameState,
+  goodIds: readonly number[],
+): { from: [number, number]; to: [number, number] }[] {
+  const out: { from: [number, number]; to: [number, number] }[] = []
+  const seen = new Set<string>()
+  for (const goodId of goodIds) {
+    const cand = saleCandidatesFor(state, goodId)
+    if (!cand) continue
+    for (const c of cand.cands.slice(0, 3)) {
+      const to: [number, number] = [c.port.latitude, c.port.longitude]
+      /* 同一件货排在前三的港可能重复出现（多件货同一条航段），只排一次 */
+      const key = `${cand.from[0].toFixed(4)},${cand.from[1].toFixed(4)}->${to[0].toFixed(4)},${to[1].toFixed(4)}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      out.push({ from: cand.from, to })
+    }
+  }
+  return out
+}
+
 export function selectSaleLeads(
   state: GameState,
   goodIds: readonly number[],
   limit = 6,
 ): SaleLeads {
-  const fromPortId = state.fleet.currentPortId
-  if (!fromPortId) return { leads: [], flat: [] }
-  const fromPort = ports.find(p => p.id === fromPortId)
-  if (!fromPort) return { leads: [], flat: [] }
+  /* 不在港就没有"卖到哪"这回事。候选与卖价一律由 saleCandidatesFor 查（唯一口径） */
+  if (!state.fleet.currentPortId) return { leads: [], flat: [] }
 
   const out: SaleLead[] = []
   const flat: string[] = []
   for (const goodId of goodIds) {
-    const good = goods.find(g => g.id === goodId)
-    if (!good) continue
-    /* 这张表答的是"船上这几件卖到哪更赚"，所以本港那一格只能是**卖价** */
-    const here = selectSellPrice(state, fromPortId, goodId)
-    if (here == null || here < 1) continue
-
-    /*
-     * 【排序指标是"每件每天赚多少"，不是"差价最大"】
-     * 第一版按绝对差价挑港，1440 实测第一行是「丝绸 本港 89 → 哈瓦那 361
-     * 每件 +272 约 17 天」—— 而掮客推的是「丝绸 → 加的斯 +77 约 1 天」。
-     * 两条都对，但把 +272 排在最前是在骗人：77 金/天对 16 金/天，
-     * 真正该跑的是近的那一趟。项目里"值不值得 = 利润 ÷ 天数"写在掮客那条注释里，
-     * 这张表不能自己发明一个反向的指标。
-     *
-     * 【两段式：直线海里粗排，只给前三名算真实航线】
-     * 天数必须走 routeFacts（大圆≠航程，绕行最多 +49%），21 座港各算一次
-     * 是白烧 CPU、还会拖慢开面板；而直线海里是纯算术、几乎不要钱。
-     * 所以粗排一律用 `差价 ÷ 直线海里`，进前三名的才付得起那一次航线计算。
-     */
-    const cands: { port: Port; price: number; est: number }[] = []
-    for (const p of ports) {
-      if (p.id === fromPortId) continue
-      const price = selectSellPrice(state, p.id, goodId, fromPortId)
-      if (price == null || price <= 0) continue
-      const gain = price - here
-      if (gain <= 0) continue
-      const straight = haversineNm(fromPort.latitude, fromPort.longitude, p.latitude, p.longitude)
-      cands.push({ port: p, price, est: gain / Math.max(1, straight) })
-    }
+    const cand = saleCandidatesFor(state, goodId)
+    if (!cand) continue
+    const { here, from, cands } = cand
     /* 一处都不比本港高 → 不占一行，但**也不许悄悄消失**（见 flat） */
-    if (!cands.length) { flat.push(good.nameCn); continue }
-    cands.sort((a, b) => b.est - a.est)
+    if (!cands.length) { flat.push(cand.nameCn); continue }
 
     let pick: { port: Port; price: number; days: number; perDay: number } | null = null
     for (const c of cands.slice(0, 3)) {
-      const from: [number, number] = [fromPort.latitude, fromPort.longitude]
       const to: [number, number] = [c.port.latitude, c.port.longitude]
       const geom = getRouteGeometry(from, to)
       const days = voyageDays({
@@ -3916,7 +3976,7 @@ export function selectSaleLeads(
 
     out.push({
       goodId,
-      goodName: good.nameCn,
+      goodName: cand.nameCn,
       here,
       bestPortId: pick.port.id,
       bestPortName: pick.port.nameCn,
