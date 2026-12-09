@@ -237,7 +237,7 @@ import type { EventOutcome, Fleet, GameEvent, MiniGameId, Route } from '../src/t
 import {
   greatCircleNm, greatCirclePoint, buildRouteGeometry, positionAtNm, traveledNmAt, pathTouchesLand,
 } from '../src/utils/routePath'
-import { findSeaPath, loadSeaMask, isSeaMaskLoaded, isLandAt } from '../src/utils/seaRoute'
+import { findSeaPath, loadSeaMask, isSeaMaskLoaded, isLandAt, greatCircleNm as seaGreatCircleNm, makeGreatCircleHeuristic } from '../src/utils/seaRoute'
 import { seasonAt, SEASON_DAYS, ALL_SEASONS, inMonsoonZone } from '../src/utils/season'
 import { prevailingWindBearingAt, prevailingWindBearing, computeWindFavor } from '../src/utils/navigation'
 import { snowPhaseOf } from '../src/components/map3d/mapPeaks3d'
@@ -19641,6 +19641,57 @@ console.log('== 帧率撑不住时，画质预设是最后一道闸 ==')
   /* 件数不影响任何一格（候选按"每件差价 ÷ 直线海里"排），所以依赖用排好序的 id 串 */
   assert(/\.map\(c => c\.goodId\)\s*\.sort\(\(a, b\) => a - b\)\s*\.join\(','\)/.test(mapSrc),
     'cargoGoodKey 按 goodId 排序拼接（件数变化不该重排预取队列）')
+}
+
+/*
+ * A\* 的启发式是「提取公因式」版的大圆距离，与 `greatCircleNm` 必须**逐位相同**。
+ *
+ * 【为什么这条守卫必须存在】航程天数是拿路径累计里程算的。启发式只要末位变一下，
+ * 就可能翻掉一次 `tentative <` 的比较、换一条等价路径、动一个天数 ——
+ * 那是**偷偷改游戏数值**，而且任何界面都不会报错，只有玩家觉得"这条线怎么多了一天"。
+ *
+ * 【为什么不能只扫源码】2026-12-09 就踩过：只把公式提成行/列表（看着完全等价），
+ * 但 `nx` 会取到 -1 与 `cols`（调用方没做经度环绕），裸表取到 undefined → `a` 变 NaN，
+ * **NaN 被当作优先级塞进最小堆**，而 NaN 的比较全是 false，堆序当场失效：
+ * 420 对航段里 40 对路径变了、最长的一条从 30ms 涨到 1.1s。
+ * 静态扫源码对这种事一个字都说不出来，只有逐位对账能抓到。
+ *
+ * 这里特意把**越界列**（-1 / cols）也算进去 —— 那正是上面那个坑的入口。
+ */
+{
+  const goals: [number, number][] = [
+    [37.39, -5.98], [1.35, 103.8], [4.6, -74.1], [35.68, 139.7],
+    [-33.93, 18.42], [61.2, -149.9], [-34.6, -58.4], [22.99, 120.2],
+  ]
+  let checked = 0
+  let mismatch = 0
+  let firstBad = ''
+  for (const [gLat, gLng] of goals) {
+    const h = makeGreatCircleHeuristic(0.1, 1800, 3600, gLat, gLng)
+    const cells: [number, number][] = []
+    // 固定种子的伪随机，别用 Math.random —— 红了要能复现
+    let seed = 20261209
+    for (let i = 0; i < 1200; i++) {
+      seed = (Math.imul(seed, 1103515245) + 12345) >>> 0
+      const cy = seed % 1800
+      const cx = (seed >>> 11) % 3600
+      cells.push([cy, cx])
+    }
+    // 越界列：-1 与 3600（调用方 nx 会取到这两个值）
+    for (const cx of [-1, 3600]) {
+      for (const cy of [0, 1, 899, 1799]) cells.push([cy, cx])
+    }
+    for (const [cy, cx] of cells) {
+      const oldVal = seaGreatCircleNm(-90 + (cy + 0.5) * 0.1, -180 + (cx + 0.5) * 0.1, gLat, gLng)
+      const newVal = h(cy, cx)
+      checked++
+      if (!Object.is(oldVal, newVal)) {
+        mismatch++
+        if (!firstBad) firstBad = `cell(${cy},${cx}) goal(${gLat},${gLng}) 旧=${oldVal} 新=${newVal}`
+      }
+    }
+  }
+  assert(mismatch === 0, `A* 表式启发式与 greatCircleNm 逐位相同（比 ${checked} 个格点，不等 ${mismatch} 个${firstBad ? ' —— ' + firstBad : ''}）`)
 }
 
 console.log(`\n最终结果：${passed} 通过 / ${failed} 失败`)

@@ -188,9 +188,108 @@ function cellCenter(gx: number, gy: number): [number, number] {
   return [-90 + (gy + 0.5) * MASK_STEP, -180 + (gx + 0.5) * MASK_STEP]
 }
 
-/** 粗格中心 → 经纬度 */
-function coarseCenter(cx: number, cy: number): [number, number] {
-  return [-90 + (cy + 0.5) * COARSE_STEP, -180 + (cx + 0.5) * COARSE_STEP]
+/**
+ * A\* 的大圆启发式，按**行/列预解**的版本。
+ *
+ * 【为什么要预解】`greatCircleNm` 一次是 2 个 sin + 2 个 cos + 2 个 sqrt +
+ * 1 个 atan2，而 A\* **每检查一个邻居**就要求一次（粗层还要再跑一遍）。
+ * 一条跨洋航段几十万次求值，实测单条 34ms（中位）/ 278ms（巴达维亚→韦拉克鲁斯），
+ * 占单条航段耗时的四成上下。
+ *
+ * 但终点在**一整次搜索里是固定的**，于是 haversine 里两半可以拆开：
+ *   · `sin²(Δlat/2)` 与 `cos(lat1)` 只跟**行**有关 → 开搜前建表（一次 1800 行）；
+ *   · `sin²(Δlng/2)` 只跟**列**有关 → 惰性建表，跨洋也只用到走廊里那几十列；
+ *   · `cos(lat2)` 只跟终点有关 → 提到闭包外算一次。
+ * 每个邻居只剩 2 个 sqrt + 1 个 atan2。
+ *
+ * 【为什么必须逐位相同，以及怎么保证】
+ * 航程天数是拿这条路径的累计里程算的（见 utils/routeFacts）。启发式末位一变，
+ * 就可能翻掉一次 `tentative <` 比较、换一条等价路径、动一个天数 ——
+ * 那是**偷偷改游戏数值**，比"没优化"坏得多。
+ * 所以这里只做提取公因式，一个加法/乘法顺序都不改：
+ *   `sLat2[gy] = Math.sin(dLat / 2) ** 2` 与 `greatCircleNm` 里那句字面一致，
+ *   `a` 仍是 `sin²lat + ((cos1 * cos2) * sin²lng)`，尾式仍原样抄过来。
+ * 判据：21 港 × 20 港 共 420 对航段的采样点哈希改前改后逐个相等
+ * （`.workbuddy/probe-astar-pairs.mjs`，按 1e-6 度量化，比记忆化键的 1e-4 更严）。
+ */
+/*
+ * 导出只为让自检能逐位对账（`test/logic.test.ts`："表式启发式 ≡ greatCircleNm"）。
+ * 不导出它的话，那条守卫只能扫源码字符串，而真正会出事的是**数值**，不是写法。
+ */
+export function makeGreatCircleHeuristic(
+  step: number,
+  rows: number,
+  cols: number,
+  goalLat: number,
+  goalLng: number,
+): (cy: number, cx: number) => number {
+  const sLat2 = new Float64Array(rows)
+  const cLat = new Float64Array(rows)
+  for (let gy = 0; gy < rows; gy++) {
+    const lat1 = -90 + (gy + 0.5) * step
+    const dLat = (goalLat - lat1) * toRad
+    sLat2[gy] = Math.sin(dLat / 2) ** 2
+    cLat[gy] = Math.cos(lat1 * toRad)
+  }
+  const cosGoalLat = Math.cos(goalLat * toRad)
+  /*
+   * 列表要比网格**多两格**（下标 +1 偏移），因为调用方的 `nx` 没有做经度环绕：
+   * `nx` 可能是 -1 或 `cols`（第 0 列往西、最后一列往东各多跨一格），
+   * 旧实现照算不误（`lng1 = -180 + (cx + 0.5) * step` 在 cx=-1 时是 -180.05），
+   * 换成表之后 `sLng2[-1]` 会取到 undefined → `a` 变 NaN → **NaN 被当成优先级塞进堆**，
+   * 而 NaN 参与的比较全是 false，堆序当场失效：路径会悄悄改掉、个别搜索从 30ms 涨到 1.1s。
+   * （这一条是实测踩出来的：先按"到位就省"写了裸表，420 对航段里 40 对的哈希变了。）
+   * 所以按 cx+1 存，覆盖 cx ∈ [-1, cols]。
+   */
+  const sLng2 = new Float64Array(cols + 2)
+  const lngDone = new Uint8Array(cols + 2)
+  const R = 6371
+  return (cy: number, cx: number): number => {
+    const li = cx + 1
+    if (lngDone[li] === 0) {
+      const lng1 = -180 + (cx + 0.5) * step
+      const dLon = (goalLng - lng1) * toRad
+      sLng2[li] = Math.sin(dLon / 2) ** 2
+      lngDone[li] = 1
+    }
+    const a = sLat2[cy] + cLat[cy] * cosGoalLat * sLng2[li]
+    return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)) * 0.539957
+  }
+}
+
+/**
+ * 逐行的经向缩短系数 `max(0.06, cos(lat))`。
+ *
+ * 与 `greatCircleHeuristic` 同因：原式在每个邻居上算一次 `Math.cos`，
+ * 但它只跟**行**有关。表达式原样抄，保证逐位相同。
+ */
+function makeLatFactorTable(step: number, rows: number): Float64Array {
+  const t = new Float64Array(rows)
+  for (let gy = 0; gy < rows; gy++) {
+    const latMid = Math.abs(-90 + (gy + 0.5) * step)
+    t[gy] = Math.max(0.06, Math.cos(latMid * toRad))
+  }
+  return t
+}
+
+/**
+ * 8 邻域的步长基值（海里）。
+ *
+ * `(dx * step) * NM_PER_DEG` —— 与原来 `dxNm = dx * STEP * NM_PER_DEG * latFactor`
+ * 的前半段**乘序完全一致**，之后只再乘一次 latFactor，所以结果逐位相同。
+ * 另外把 `[dx, dy]` 元组解构换成两个定长数组按下标取，省掉每次迭代的迭代器。
+ */
+const NB_DX = new Int8Array([1, -1, 0, 0, 1, 1, -1, -1])
+const NB_DY = new Int8Array([0, 0, 1, -1, 1, -1, 1, -1])
+
+function makeStepBase(step: number): { dxBase: Float64Array; dyBase: Float64Array } {
+  const dxBase = new Float64Array(NB_DX.length)
+  const dyBase = new Float64Array(NB_DY.length)
+  for (let k = 0; k < NB_DX.length; k++) {
+    dxBase[k] = (NB_DX[k] * step) * NM_PER_DEG
+    dyBase[k] = (NB_DY[k] * step) * NM_PER_DEG
+  }
+  return { dxBase, dyBase }
 }
 
 /** 经纬度 → 格子 */
@@ -301,17 +400,6 @@ class MinHeap {
     const tp = this.prio[a]; this.prio[a] = this.prio[b]; this.prio[b] = tp
   }
 }
-
-/**
- * 8 邻域，权重是**海里**。
- *
- * 横向（东西）步长按 cos(lat) 缩短——高纬度上经度一度比赤道短。
- * 权重单位统一为海里，与启发式同量纲。
- */
-const NEIGHBOR_DXY: [number, number][] = [
-  [1, 0], [-1, 0], [0, 1], [0, -1],
-  [1, 1], [1, -1], [-1, 1], [-1, -1],
-]
 
 /** 找到离给定坐标最近的海格（港口常在陆地/内河） */
 function nearestSeaCell(lat: number, lng: number): [number, number] | null {
@@ -437,10 +525,9 @@ function searchFine(
   const goalLat = to[0]
   const goalLng = to[1]
   /** 启发式：大圆距离（海里）——与步代价同量纲，可采纳且一致 */
-  const heuristic = (cy: number, cx: number): number => {
-    const [la, lo] = cellCenter(cx, cy)
-    return greatCircleNm(la, lo, goalLat, goalLng)
-  }
+  const heuristic = makeGreatCircleHeuristic(MASK_STEP, MASK_HEIGHT, MASK_WIDTH, goalLat, goalLng)
+  const latFactorAt = makeLatFactorTable(MASK_STEP, MASK_HEIGHT)
+  const { dxBase, dyBase } = makeStepBase(MASK_STEP)
 
   const gScore = new Map<number, number>()
   const cameFrom = new Map<number, number>()
@@ -464,7 +551,9 @@ function searchFine(
     const cx = cur % MASK_WIDTH
     const gCur = gScore.get(cur)!
 
-    for (const [dx, dy] of NEIGHBOR_DXY) {
+    for (let k = 0; k < NB_DX.length; k++) {
+      const dx = NB_DX[k]
+      const dy = NB_DY[k]
       const nx = cx + dx
       const ny = cy + dy
       if (ny < 0 || ny >= MASK_HEIGHT) continue
@@ -485,10 +574,8 @@ function searchFine(
       // 经向一步固定 60·STEP 海里；纬向一步按 cos(lat) 缩短。
       // 对角步取两者的欧氏组合——略大于真实弦长，
       // 方向是「高估」，因此不会破坏启发式的可采纳性。
-      const latMid = Math.abs(-90 + (ny + 0.5) * MASK_STEP)
-      const latFactor = Math.max(0.06, Math.cos(latMid * toRad))
-      const dyNm = dy * MASK_STEP * NM_PER_DEG
-      const dxNm = dx * MASK_STEP * NM_PER_DEG * latFactor
+      const dxNm = dxBase[k] * latFactorAt[ny]
+      const dyNm = dyBase[k]
       const cost = Math.sqrt(dxNm * dxNm + dyNm * dyNm)
 
       const tentative = gCur + cost
@@ -541,10 +628,9 @@ function searchCoarse(
 
   const goalLat = to[0]
   const goalLng = to[1]
-  const heuristic = (cy: number, cx: number): number => {
-    const [la, lo] = coarseCenter(cx, cy)
-    return greatCircleNm(la, lo, goalLat, goalLng)
-  }
+  const heuristic = makeGreatCircleHeuristic(COARSE_STEP, COARSE_HEIGHT, COARSE_WIDTH, goalLat, goalLng)
+  const latFactorAt = makeLatFactorTable(COARSE_STEP, COARSE_HEIGHT)
+  const { dxBase, dyBase } = makeStepBase(COARSE_STEP)
 
   const gScore = new Map<number, number>()
   const cameFrom = new Map<number, number>()
@@ -568,7 +654,9 @@ function searchCoarse(
     const cx = cur % COARSE_WIDTH
     const gCur = gScore.get(cur)!
 
-    for (const [dx, dy] of NEIGHBOR_DXY) {
+    for (let k = 0; k < NB_DX.length; k++) {
+      const dx = NB_DX[k]
+      const dy = NB_DY[k]
       const nx = cx + dx
       const ny = cy + dy
       if (ny < 0 || ny >= COARSE_HEIGHT) continue
@@ -579,10 +667,8 @@ function searchCoarse(
         if (coarseIsLand(cx + dx, cy) || coarseIsLand(cx, cy + dy)) continue
       }
 
-      const latMid = Math.abs(-90 + (ny + 0.5) * COARSE_STEP)
-      const latFactor = Math.max(0.06, Math.cos(latMid * toRad))
-      const dyNm = dy * COARSE_STEP * NM_PER_DEG
-      const dxNm = dx * COARSE_STEP * NM_PER_DEG * latFactor
+      const dxNm = dxBase[k] * latFactorAt[ny]
+      const dyNm = dyBase[k]
       const cost = Math.sqrt(dxNm * dxNm + dyNm * dyNm)
 
       const tentative = gCur + cost

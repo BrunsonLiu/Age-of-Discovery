@@ -28,7 +28,7 @@
  * 天数 = 累计里程 / 每日航程，进度 = 累计里程 / 总里程——同一个数。
  */
 
-import { findSeaPath, simplifyPath, greatCircleAt, isLandAt } from '@/utils/seaRoute'
+import { findSeaPath, simplifyPath, greatCircleAt, isLandAt, getPorts } from '@/utils/seaRoute'
 
 /** 路径采样点：纬度、经度，以及从起点到该点的累计里程（海里） */
 export interface RoutePoint {
@@ -382,6 +382,26 @@ export function getRouteGeometry(from: [number, number], to: [number, number]): 
 /** 掩码加载完成后需要清缓存——之前算的可能是退化的直线 */
 export function invalidateRouteGeometryCache(): void {
   geomCache.clear()
+}
+
+/*
+ * 对账钩子（同样只在 dev / VITE_PROBE=1 下存在）。
+ *
+ * 【为什么需要它】航程天数是拿路径长度算的，而 A\* 里的启发式只要末位变了，
+ * 就可能翻掉一次 `tentative <` 比较、换一条路径、动一个天数 ——
+ * 于是"优化搜索"这件事**不能靠眼睛看它快了没有**，必须能逐点对账：
+ * 同一对港口，改前改后产出的采样点必须**一模一样**。
+ *
+ * 这个钩子把「按坐标求几何」直接交给脚本，脚本对全部 21×20 对航段
+ * 求一遍、把每个点按 1e-6 度量化后滚一个哈希，改前改后两个哈希必须相等。
+ * 读者：`.workbuddy/probe-astar-pairs.mjs`。
+ */
+if (ROUTE_PROBE && typeof window !== 'undefined') {
+  ;(window as unknown as { __routeApi?: unknown }).__routeApi = {
+    route: getRouteGeometry,
+    invalidate: invalidateRouteGeometryCache,
+    ports: getPorts().map(p => ({ id: p.id, nameCn: p.nameCn, at: [p.latitude, p.longitude] })),
+  }
 }
 
 /**
