@@ -110,7 +110,7 @@ console.log(`  culled ${move?.culled ?? '—'} ／ updated ${move?.updated ?? '�
 check(!!move && move.culled > 2000, `一次 moveend 裁掉 >2000 个视口外图层（实测 ${move ? move.culled : '无计数器'}）`)
 check(!!move && move.culled > move.updated * 3, `裁掉的远多于真更新的（${move ? `${move.culled} vs ${move.updated}` : '无计数器'}）`)
 
-console.log('=== ③ 缩放一级：投影记忆命中 ===')
+console.log('=== ③ 缩放一级：投影记忆命中 + 远处图层先不投影 ===')
 const zoom = !hasCounter ? null : await page.evaluate(async () => {
   const m = window.__map2d
   const frame = () => new Promise(r => requestAnimationFrame(r))
@@ -120,10 +120,17 @@ const zoom = !hasCounter ? null : await page.evaluate(async () => {
   for (let i = 0; i < 4; i++) await frame()
   m.setZoom(m.getZoom() - 1, { animate: false })
   for (let i = 0; i < 4; i++) await frame()
-  return { hit: p.memoHit - before.memoHit, projected: p.projected - before.projected }
+  return {
+    hit: p.memoHit - before.memoHit,
+    projected: p.projected - before.projected,
+    deferred: p.deferred - before.deferred,
+  }
 })
-console.log(`  记忆命中 ${zoom?.hit ?? '—'} ／ 真投影 ${zoom?.projected ?? '—'}`)
+console.log(`  记忆命中 ${zoom?.hit ?? '—'} ／ 真投影 ${zoom?.projected ?? '—'} ／ 预筛跳过 ${zoom?.deferred ?? '—'}`)
 check(!!zoom && zoom.hit > 0, `投影记忆命中过（${zoom ? zoom.hit + ' 次' : '无计数器'}）`)
+// 预筛是"投影之前就判它看不见"。它一旦悄悄失效，画面不会变（少算的活白算回来了），
+// 只有耗时变长 —— 所以必须有一条判据盯着它真的在跳。
+check(!!zoom && zoom.deferred > 0, `视口外图层在投影前就被跳过了（${zoom ? zoom.deferred + ' 次' : '无计数器'}）`)
 
 console.log('=== ④ 没有几何被画到几百像素之外 ===')
 const stray = await page.evaluate(() => {
@@ -154,6 +161,64 @@ const stray = await page.evaluate(() => {
 console.log(`  有几何的 path ${stray.checkedReal} 条，越界 >200px 的 ${stray.bad} 条`)
 check(stray.checkedReal > 200, `确实有足够多有几何的 path 可判（${stray.checkedReal}）`)
 check(stray.bad === 0, `没有整条几何被画到视口外 200px（越界 ${stray.bad} 条${stray.sample ? '，例：' + stray.sample : ''}）`)
+
+/*
+ * ⑤ 专门盯"补丁三"的回头路：被预筛跳过的图层，**回到视口内必须自己画出来**。
+ *
+ * 这是整个补丁最危险的失效方式：判"它在视口外"→ 不投影 → 玩家拖回来 → 没人再投影它
+ * → 屏幕上永久缺一块。少一块的画面不会报错、不会崩，玩家只会看到"空洞"。
+ *
+ * 【金标准怎么取】先 zoom 一级（视口外的图层此刻全部被打票 DEFERRED），
+ * 再平移出去（把其中一批**带进视口**）—— 这一路只走 `moveend`，没有一次 `viewreset`，
+ * 正是"回头路"唯一能被用上的场景。**就在这一刻**取增量画面，然后 `fire('viewreset')`
+ * 强制全部重投影，再取一次：后者一定把该画的都画了，是"正确答案"。
+ * 判据：**增量画出来的 hash 必须与强制重投影后的 hash 逐字相同**，不需要第二份产物做 A/B。
+ *
+ * 【为什么必须在这一刻取】平移回原处之后再取，那批图层又到了视口外、本来就该是空的，
+ * 补丁坏没坏都看不出来（实测：去掉回头路的版本，在"平移回原处"处 3418 条与金标准逐字相同，
+ * 但平移途中那 11 条其实一直缺着）。
+ */
+console.log('=== ⑤ 打票之后还能不能画回来（以强制重投影为金标准）===')
+const back = await page.evaluate(async () => {
+  const m = window.__map2d
+  const frame = () => new Promise(r => requestAnimationFrame(r))
+  const snap = () => {
+    let h = 2166136261, real = 0
+    for (const node of m._renderer._rootGroup.querySelectorAll('path')) {
+      const d = node.getAttribute('d')
+      const s = d && d !== 'M0 0' ? d : '-'
+      if (s !== '-') real++
+      for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) }
+    }
+    return { hash: (h >>> 0).toString(16).padStart(8, '0'), real }
+  }
+  const step = async (x, y) => {
+    m._rawPanBy({ x, y })
+    m.fire('move')
+    for (let i = 0; i < 2; i++) await frame()
+    m.fire('moveend')
+    for (let i = 0; i < 2; i++) await frame()
+  }
+  const z0 = m.getZoom()
+  // ① 先 zoom 一级：视口外的一律被打票（这一刻才开始"欠账"）
+  m.setZoom(z0 + 1, { animate: false })
+  for (let i = 0; i < 5; i++) await frame()
+  // ② 平移出去：把一批打过票的图层带进视口（只有 moveend，没有 viewreset）
+  for (let k = 0; k < 3; k++) await step(420, 320)
+  const incremental = snap()
+  // ③ 金标准：强制全部重投影（viewreset → 每层 _reset = _project + _update）
+  m.fire('viewreset')
+  for (let i = 0; i < 6; i++) await frame()
+  const forced = snap()
+  for (let k = 0; k < 3; k++) await step(-420, -320)
+  m.setZoom(z0, { animate: false })
+  for (let i = 0; i < 4; i++) await frame()
+  return { incremental, forced }
+})
+console.log(`  增量画出 ${back.incremental.real} 条（${back.incremental.hash}）／ 强制重投影 ${back.forced.real} 条（${back.forced.hash}）`)
+check(back.forced.real > 20, `金标准那边确实有足够多的几何可判（${back.forced.real}）`)
+check(back.incremental.hash === back.forced.hash,
+  `打票过的图层靠 moveend 自己画回来（${back.incremental.hash} vs ${back.forced.hash}）`)
 
 check(errors.length === 0, '没有页面报错' + (errors.length ? '：' + errors[0] : ''))
 

@@ -1,5 +1,5 @@
 /**
- * 2D 海图的矢量层提速：**视口裁剪** + **投影记忆**。
+ * 2D 海图的矢量层提速：**视口裁剪** + **投影记忆** + **远处图层先不投影**。
  *
  * 【为什么要动 Leaflet 内部】
  * Leaflet 1.9 的 `SVG` 渲染器挂在 `moveend` 上：
@@ -32,30 +32,74 @@
  * 第二遍的输出逐位相同 —— 直接记下 (zoom, pixelOrigin) 三元组，命中就跳过。
  * 这不是"近似"，是同一个纯函数在同一入参下的重复计算。
  * 唯一要防的是**几何本身变了**：`_convertLatLngs` 是 `_setLatLngs` 与构造函数的必经之路，
- * 在那里把记忆清掉（`_projKey = null`），换数据后必然重投影。
+ * 在那里把记忆清掉（`_pkZ = undefined`），换数据后必然重投影。
  *
- * 【为什么不顺手裁掉 `_project`（按经纬度 bbox 预筛）】
- * 试过，不安全：跳过 `_project` 会让 `_rings` / `_pxBounds` 停在旧视角，
- * 而平移**不会**重新投影（Leaflet 靠 SVG 的 viewBox 平移整层，这正是拖拽能跑 82fps 的原因）。
- * 于是"被判定在视口外 → 玩家拖回来 → 没人再投影它"就成了一条**永久缺口**。
- * 要补这个缺口得让 `_update` 自己判断"投影过期了没"，那等于每次 `_update` 都多一次 bbox 测试 ——
- * 收益（266→133ms）不如风险大，**明确放弃**。
+ * 【补丁三：远处图层先不投影（`_project` 的预筛）】
+ * 裁剪做完之后，缩放一级还剩 121ms 全在 `_project` 上 —— 3418 层逐点投影，其中 89%
+ * 投影完立刻在 `_clipPoints` 里被整条丢掉。所以判"这一帧注定看不见"**应该发生在投影之前**。
+ *
+ * 判据来源是 LatLng 而不是像素：Leaflet 的 `Polyline._convertLatLngs` 顺手就把每条 path 的
+ * 经纬度 bbox 建好了（`this._bounds`，`_bounds.extend(latlng)`），**不花我们一分钱**；
+ * 视口那边每次视角变化只 unproject 两个角（缓存在 renderer 上）。于是预筛就是
+ * 8 次数值比较，比"投影一整条海岸线"便宜四个数量级。
+ *
+ * 与第一版"直接按经纬度裁掉 `_project`"的差别 —— 上一版被证伪的原因是**没有回头路**：
+ * 平移不会重新投影（Leaflet 靠 SVG viewBox 挪整层，这正是拖拽能跑 82fps 的原因），
+ * 一旦判错就成永久缺口。这一版补了回头路：
+ *   - 被预筛跳过的图层，`_pkZ` 记成哨兵 `DEFERRED`（不是真实 zoom 值）；
+ *   - `_update` 第一件事就是查这个哨兵：命中就**当场**用同一套 bbox 判据重新判一次，
+ *     还在外面 → 继续跳过（`_parts` 本来就是空的，DOM 仍是 `'M0 0'`）；
+ *     进了视口 → 立刻退回原版 `_project` 真投影，再走正常裁剪；
+ *   - 几何变更（`_convertLatLngs`）清掉 `_pkZ`，不会带着旧判定跑。
+ * 也就是说"跳过"只在**这一帧确实什么都不用画**时成立，下一帧随时可以推翻。
+ *
+ * 两条保守措施（宁可多算一帧，也不赌）：
+ *   - 视口跨过 180° 经线 / 出现越界经纬度时（`wrap`）**一律不预筛**；
+ *   - 判"外面"要求超出视口 **16px 等效**的余量（`_pxBounds` 按 `_clickTolerance`
+ *     最多膨胀 10px + weight/2，余量必须盖住它）。
+ *
+ * 【A/B 开关（只在 dev / 剖析版认）】`?vecperf=off|nocull|nomemo|nopre`
+ * 三个补丁可以单独关，出视觉差异时一眼看出是哪一半的责任。
  */
 import L from 'leaflet'
 
 type VecPath = {
   _map?: L.Map
-  _renderer?: { _bounds?: L.Bounds }
+  _renderer?: VecRenderer
   _pxBounds?: L.Bounds
   _parts?: L.Point[][]
+  /** Leaflet 自己在 `_convertLatLngs` 里建的经纬度 bbox（免费，见"补丁三"） */
+  _bounds?: L.LatLngBounds
   _pkZ?: number
   _pkX?: number
   _pkY?: number
-  options?: { weight?: number }
+  options?: { weight?: number; stroke?: boolean }
   _update: () => void
   _project: () => void
   _convertLatLngs: (latlngs: unknown) => unknown
 }
+
+/** 视口在经纬度上的包围盒（每次视角变化只算一遍，缓存在 renderer 上） */
+type Vp = {
+  z: number
+  ox: number
+  oy: number
+  bx0: number
+  by0: number
+  bx1: number
+  by1: number
+  latMin: number
+  latMax: number
+  lngMin: number
+  lngMax: number
+  /** 跨 180° 经线或经纬度越界 → 预筛一律不做 */
+  wrap: boolean
+}
+
+type VecRenderer = { _bounds?: L.Bounds; _vp?: Vp }
+
+/** 被预筛跳过的图层把 `_pkZ` 记成这个值（真实 zoom 不可能为负） */
+const DEFERRED = -1
 
 /**
  * 只在 dev / 剖析版暴露的计数器。
@@ -73,15 +117,16 @@ const PROBE = import.meta.env.DEV || import.meta.env.VITE_PROBE === '1'
  * 分块顺序）会混进结果里；而且基线一旦被覆盖就再也量不回来了。
  * 有了它，探针跑两遍同一个 URL（只差一个查询串）就能给出 before/after。
  *
- * `?vecperf=nocull` / `?vecperf=nomemo` 是诊断档：两个补丁分开上，
+ * `nocull` / `nomemo` / `nopre` 是诊断档：三个补丁分开上，
  * 出视觉差异时能一眼看出是哪一半的责任（写这个模块时就是这么定的责）。
  */
 const FLAG = PROBE && typeof location !== 'undefined'
-  ? (/[?&]vecperf=(off|nocull|nomemo)\b/.exec(location.search)?.[1] ?? '')
+  ? (/[?&]vecperf=(off|nocull|nomemo|nopre)\b/.exec(location.search)?.[1] ?? '')
   : ''
 const OFF = FLAG === 'off'
 const NO_CULL = OFF || FLAG === 'nocull'
 const NO_MEMO = OFF || FLAG === 'nomemo'
+const NO_PRE = OFF || FLAG === 'nopre'
 
 let installed = false
 
@@ -96,7 +141,7 @@ export function installVectorPerf(): void {
   const origProject = proto._project
   const origConvert = proto._convertLatLngs
 
-  const counters = { culled: 0, memoHit: 0, projected: 0, updated: 0 }
+  const counters = { culled: 0, memoHit: 0, projected: 0, deferred: 0, updated: 0 }
   if (PROBE && typeof window !== 'undefined') {
     ;(window as unknown as { __vecPerf?: typeof counters }).__vecPerf = counters
   }
@@ -106,15 +151,34 @@ export function installVectorPerf(): void {
     return origConvert.call(this, latlngs)
   }
 
-  if (!NO_MEMO) {
+  if (!NO_MEMO || !NO_PRE) {
     proto._project = function (this: VecPath) {
       const map = this._map
       const origin = map?.getPixelOrigin()
       if (!map || !origin) return origProject.call(this)
       const zoom = map.getZoom()
       if (this._pkZ === zoom && this._pkX === origin.x && this._pkY === origin.y) {
-        if (PROBE) counters.memoHit++
-        return
+        if (!NO_MEMO) {
+          if (PROBE) counters.memoHit++
+          return
+        }
+      }
+      /*
+       * 补丁三的预筛。只在"这一帧本来就什么都不用画"（`_parts` 为空）时生效：
+       * 上一帧画着东西的图层必须走完整路径，否则屏幕上会留一块按旧视角画出的幽灵。
+       */
+      if (!NO_PRE && (this._parts?.length ?? 0) === 0) {
+        const lb = this._bounds
+        if (lb && lb.isValid()) {
+          const vp = viewportLl(map, this._renderer, zoom, origin)
+          if (vp && !vp.wrap
+            && llOutside(vp, lb.getSouth(), lb.getNorth(), lb.getWest(), lb.getEast(),
+              degPerPx(zoom) * 16)) {
+            this._pkZ = DEFERRED
+            if (PROBE) counters.deferred++
+            return
+          }
+        }
       }
       this._pkZ = zoom
       this._pkX = origin.x
@@ -124,13 +188,33 @@ export function installVectorPerf(): void {
     }
   }
 
-  if (!NO_CULL) {
+  /*
+   * 三个补丁分开关的时候有一个坑要堵：`?vecperf=nocull`（只关裁剪）如果连"回头路"一起关掉，
+   * 那么被预筛打过票的图层就永远回不来了 —— 一个只用于诊断的开关会自己制造空洞，
+   * A/B 出来的差异就分不清是裁剪的责任还是这个洞的责任。所以这个包装在"裁剪或预筛
+   * 任一开启"时都装上，里面按开关各管各的。
+   */
+  if (!NO_CULL || !NO_PRE) {
     proto._update = function (this: VecPath) {
       if (!this._map) return
+      /*
+       * 上一帧被预筛跳过 → 先用同一套判据重新判一次（这是"回头路"，见文件头"补丁三"）。
+       * 还在视口外就继续跳过：DOM 上那条 path 本来就是 `'M0 0'`，什么都不会变。
+       * 进了视口就退回原版 `_project` 真投影，后面照常裁剪。
+       */
+      if (this._pkZ === DEFERRED) {
+        this._pkZ = undefined
+        this._project()
+        if (this._pkZ === DEFERRED) {
+          if (PROBE) counters.culled++
+          return
+        }
+      }
       const bounds = this._renderer?._bounds
       const px = this._pxBounds
       // 上一轮就没画出任何东西 + 这一轮仍在视口外 → 写下去也还是一条退化路径
-      if (bounds && px && (this._parts?.length ?? 0) === 0 && outsideClip(bounds, px, this.options?.weight)) {
+      if (!NO_CULL && bounds && px && (this._parts?.length ?? 0) === 0
+        && outsideClip(bounds, px, this.options?.weight)) {
         if (PROBE) counters.culled++
         return
       }
@@ -159,4 +243,42 @@ function outsideClip(bounds: L.Bounds, px: L.Bounds, weight: number | undefined)
   const w = weight ?? 0
   return px.min.x > bounds.max.x + w || px.max.x < bounds.min.x - w
     || px.min.y > bounds.max.y + w || px.max.y < bounds.min.y - w
+}
+
+/**
+ * 视口在经纬度上的包围盒。**每个视角只算一次**（缓存在 renderer 上，3418 层共用）。
+ *
+ * 键取了 7 个数（zoom + 像素原点 + 渲染器 `_bounds` 四个边），因为
+ * `_renderer._bounds` 会随容器尺寸/内边距变，而像素原点会随平移变 ——
+ * 只要其中一个动了，换算出来的经纬度包围盒就不一样。
+ */
+function viewportLl(map: L.Map, r: VecRenderer | undefined, zoom: number, origin: L.Point): Vp | null {
+  const b = r?._bounds
+  if (!r || !b) return null
+  const ox = origin.x, oy = origin.y
+  const bx0 = b.min.x, by0 = b.min.y, bx1 = b.max.x, by1 = b.max.y
+  const last = r._vp
+  if (last && last.z === zoom && last.ox === ox && last.oy === oy
+    && last.bx0 === bx0 && last.by0 === by0 && last.bx1 === bx1 && last.by1 === by1) return last
+  const tl = map.unproject(L.point(bx0 + ox, by0 + oy), zoom)
+  const br = map.unproject(L.point(bx1 + ox, by1 + oy), zoom)
+  const vp: Vp = {
+    z: zoom, ox, oy, bx0, by0, bx1, by1,
+    latMin: Math.min(tl.lat, br.lat), latMax: Math.max(tl.lat, br.lat),
+    lngMin: Math.min(tl.lng, br.lng), lngMax: Math.max(tl.lng, br.lng),
+    wrap: Math.abs(tl.lng) > 180 || Math.abs(br.lng) > 180 || Math.abs(tl.lng - br.lng) > 200,
+  }
+  r._vp = vp
+  return vp
+}
+
+/** 一度经度在这个 zoom 下等于多少像素的倒数（用经度差做余量，纬度量纲近似即可） */
+function degPerPx(zoom: number): number {
+  return 360 / (256 * Math.pow(2, zoom))
+}
+
+/** 图层的经纬度 bbox 与视口 bbox 一定不相交？余量 `m` 用度表示，见文件头"两条保守措施" */
+function llOutside(vp: Vp, latMin: number, latMax: number, lngMin: number, lngMax: number, m: number): boolean {
+  return latMax < vp.latMin - m || latMin > vp.latMax + m
+    || lngMax < vp.lngMin - m || lngMin > vp.lngMax + m
 }
