@@ -17407,6 +17407,42 @@ console.log('== 冷启动：不该为「一个按钮」下载三个视角 ==')
     '地图块预取带 PROD 判断')
 }
 
+console.log('== 出航计划「两段走」：点下去先开面板，A* 排到这一帧之后 ==')
+{
+  /*
+   * 【这条锁的是什么】2026-12-09 实测（生产构建 1440×900、Intel 核显、CPU ×1）：
+   * 点海面后 shell **167ms / 长任务 183ms** —— 将近 0.2 秒里主线程被一条 A* 占满，
+   * 连点击的按下态都画不出来。同一目标几何已缓存时是 46ms / 0ms，
+   * 证明这 183ms 就是那一条航段搜索（utils/seaRoute 两段式）。
+   *
+   * 改法是两段走：`sailToWaypoint` 先写 `{ waypoint, route: null }`（面板当帧就开），
+   * A* 排到绘制之后（rAF → 宏任务，另加 300ms 兜底）。
+   * 实测改为：点击内 **1ms** / 面板 **9ms** / 数字 **192ms**，数字与改前逐字相同
+   * （塞维利亚→印度洋 9220 海里、「粮水都不够——按部就班只够 12 天，这趟要 35 天」）。
+   *
+   * 三条判据各挡一种退步：
+   *   ① 类型与 store 里必须还有那个 null 中间态（否则又退回同步算）；
+   *   ② 面板必须画得出中间态，且参观模式不被它闪一下；
+   *   ③ "没算完的计划"不许起航、不许买情报 —— 否则会带着一条没有航程的航线出海。
+   */
+  const planStoreSrc = readFileSync(join(process.cwd(), 'src', 'store', 'useGameStore.ts'), 'utf8')
+  const planModalSrc = readFileSync(join(process.cwd(), 'src', 'components', 'map', 'VoyagePlanModal.tsx'), 'utf8')
+  const planTypesSrc = readFileSync(join(process.cwd(), 'src', 'types', 'index.ts'), 'utf8')
+  assert(/pendingVoyage: \{ waypoint: Waypoint; route: Route \| null \} \| null/.test(planTypesSrc),
+    'pendingVoyage 的类型允许 route 为 null（中间态在类型上是诚实的）')
+  assert(/const plan: \{ waypoint: Waypoint; route: Route \| null \} = \{ waypoint, route: null \}/.test(planStoreSrc),
+    'sailToWaypoint 先把目的地立起来（route: null），再算航线')
+  assert(/if \(get\(\)\.pendingVoyage !== plan\) return/.test(planStoreSrc),
+    '算完的账只贴回自己那份计划（取消/改点之后不许写回）')
+  assert(/if \(gameMode === 'visitor'\) return null/.test(planModalSrc),
+    '参观模式不被「测算航线」那一层闪一下')
+  assert(/voyage-plan-computing/.test(planModalSrc),
+    '面板画得出 route 未到的中间态（否则玩家点完还是什么都没有）')
+  const noRouteGuards = (planStoreSrc.match(/!pending\.route/g) ?? []).length
+  assert(noRouteGuards >= 2,
+    `confirmDeparture 与 buyRouteIntel 都要挡住没算完的计划（实际 ${noRouteGuards} 处）`)
+}
+
 console.log('== 商船船型：地图上四艘船不该长得一样 ==')
 {
   /*

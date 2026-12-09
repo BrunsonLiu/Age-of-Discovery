@@ -517,8 +517,16 @@ export interface GameState {
    */
   routeOrigin: [number, number] | null
   waypoint: Waypoint | null
-  /** 待确认的出航计划（点击地图后先计划、后起航） */
-  pendingVoyage: { waypoint: Waypoint; route: Route } | null
+  /**
+   * 待确认的出航计划（点击地图后先计划、后起航）。
+   *
+   * `route` 允许为 null，这是**两段走**留下的中间态：
+   * 点下去先把目的地立起来（面板当帧就开），A* 航段留到这一帧画完之后再算。
+   * 理由是一条跨洋航段的 A* 要 ~100ms，压在点击处理里就是"点下去 170ms 没反应"，
+   * 而这 170ms 里连按下态都画不出来。面板见到 null 就画「正在测算航线」。
+   * 见 `store/useGameStore.sailToWaypoint`。
+   */
+  pendingVoyage: { waypoint: Waypoint; route: Route | null } | null
   /**
    * 航段抉择系统（见 utils/segment.ts）。
    *

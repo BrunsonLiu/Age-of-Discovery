@@ -1084,8 +1084,30 @@ export const useGameStore = create<GameStore>()(
       setSimSpeed: (speed) => set({ simSpeed: speed }),
       setShipPosition: (pos) => set({ shipPosition: pos }),
 
-      sailToWaypoint: (waypoint) => set((state) => {
-        if (state.fleet.isSailing || state.pendingVoyage) return state
+      /*
+       * 【两段走：先把目的地立起来，再算航线】
+       *
+       * 原来这里是 `set((state) => {...routeFacts...})` 一路同步做完。
+       * 实测（生产构建 1440×900、Intel 核显、CPU ×1）：一次跨洋点击
+       * shell 167ms / 长任务 183ms —— 点下去将近 0.2 秒里主线程被占满，
+       * 连点击的按下态都画不出来；同一目标几何已缓存时是 46ms / 0ms，
+       * 证明这 183ms 就是那一条 A*（utils/seaRoute 两段式搜索）。
+       *
+       * 所以拆成两段：
+       *   ① 本函数立刻写 `{ waypoint, route: null }` —— 出航计划面板当帧就开，
+       *      玩家点下去马上有回应；
+       *   ② A* 排到"这一帧画完之后"再跑（rAF → setTimeout），算完把 route 填进去。
+       *
+       * 【为什么不是 setTimeout 而是 rAF→setTimeout】rAF 回调跑在**绘制之前**，
+       * 直接在里面算等于没让出绘制；套一层宏任务才会在绘制之后执行。
+       * 另有一条 300ms 兜底：后台标签页不跑 rAF，面板不能永远停在「正在测算」。
+       *
+       * **数字没变**：距离/风向/现象仍是 routeFacts 一次算出来的，
+       * 只是从"点击栈里"挪到"这一帧之后"。面板在 route 为 null 时不算任何账。
+       */
+      sailToWaypoint: (waypoint) => {
+        const state = get()
+        if (state.fleet.isSailing || state.pendingVoyage) return
 
         const originLat: number | null = state.fleet.currentPortId
           ? (ports.find(p => p.id === state.fleet.currentPortId))?.latitude ?? null
@@ -1094,51 +1116,63 @@ export const useGameStore = create<GameStore>()(
           ? (ports.find(p => p.id === state.fleet.currentPortId))?.longitude ?? null
           : state.shipPosition?.[1] ?? null
 
-        if (originLat == null || originLng == null) return state
+        if (originLat == null || originLng == null) return
 
-        // 航线距离用**实际路径长度**（大圆 + 避让陆地后的弧长），
-        // 而不是两点直线距离。
-        //
-        // 为什么：船真正走的就是这条路径。若预估按直线距离算、
-        // 实际按路径长度走，抵达时总会比预估多走一点——
-        // 玩家看到的「还剩 3 天」和实际差半天，这种偏差日积月累就成了
-        // 「数字在骗人」。现在预估与结算同源。
-        //
-        // 弧长与风向统一走 utils/voyage.routeFacts：主屏常驻的「下一站」
-        // 指引报的就是这个数，两处各算一遍必然对不上（实测塞维利亚→埃尔米纳
-        // 大圆 1956 海里 / 实际 2917 海里，差 49%）。
-        const { distanceNm, windFavor, phenomenonFactor } = routeFacts(
-          [originLat, originLng],
-          [waypoint.latitude, waypoint.longitude],
-          // 带当前游戏日：印度洋的风半年反向，这一趟顺不顺要看季风
-          state.fleet.day,
-          // 已识得的航路：拾到迪亚士的石十字之后，风暴带不再拖慢这一趟
-          state.knownPassages,
-        )
-        const dangerLevel = dangerLevelFromDistance(distanceNm)
-
-        const customRoute: Route = {
-          id: -(Date.now()),
-          fromPortId: state.fleet.currentPortId ?? 0,
-          toPortId: waypoint.portId ?? 0,
-          distance: distanceNm,
-          dangerLevel,
-          windFavor,
-          phenomenonFactor,
-        }
-
-        // 只生成计划——真正起航前玩家要评估补给、选航速、（可选）买情报
-        return {
-          pendingVoyage: { waypoint, route: customRoute },
+        // 这一份对象就是"本次计划"的身份：取消或改点别处之后，算完的账不会贴错地方
+        const plan: { waypoint: Waypoint; route: Route | null } = { waypoint, route: null }
+        set({
+          pendingVoyage: plan,
           shipPosition: state.shipPosition ?? [originLat, originLng],
+        })
+
+        const compute = () => {
+          // 玩家已经取消 / 改点了别处 —— 这次算出来的账不该贴到新目的地上
+          if (get().pendingVoyage !== plan) return
+          // 航线距离用**实际路径长度**（大圆 + 避让陆地后的弧长），而不是两点直线距离。
+          //
+          // 为什么：船真正走的就是这条路径。若预估按直线距离算、
+          // 实际按路径长度走，抵达时总会比预估多走一点——
+          // 玩家看到的「还剩 3 天」和实际差半天，这种偏差日积月累就成了
+          // 「数字在骗人」。现在预估与结算同源。
+          //
+          // 弧长与风向统一走 utils/voyage.routeFacts：主屏常驻的「下一站」
+          // 指引报的就是这个数，两处各算一遍必然对不上（实测塞维利亚→埃尔米纳
+          // 大圆 1956 海里 / 实际 2917 海里，差 49%）。
+          const now = get()
+          const { distanceNm, windFavor, phenomenonFactor } = routeFacts(
+            [originLat, originLng],
+            [waypoint.latitude, waypoint.longitude],
+            // 带当前游戏日：印度洋的风半年反向，这一趟顺不顺要看季风
+            now.fleet.day,
+            // 已识得的航路：拾到迪亚士的石十字之后，风暴带不再拖慢这一趟
+            now.knownPassages,
+          )
+          const customRoute: Route = {
+            id: -(Date.now()),
+            fromPortId: now.fleet.currentPortId ?? 0,
+            toPortId: waypoint.portId ?? 0,
+            distance: distanceNm,
+            dangerLevel: dangerLevelFromDistance(distanceNm),
+            windFavor,
+            phenomenonFactor,
+          }
+          // 只生成计划——真正起航前玩家要评估补给、选航速、（可选）买情报
+          set((s) => (s.pendingVoyage === plan ? { pendingVoyage: { waypoint, route: customRoute } } : s))
         }
-      }),
+
+        let fired = false
+        const fire = () => { if (fired) return; fired = true; compute() }
+        window.requestAnimationFrame(() => { window.setTimeout(fire, 0) })
+        window.setTimeout(fire, 300)
+      },
 
       confirmDeparture: () => set((state) => {
         // 出航是"要用事件表"的那一刻 —— 在这里预取，绝不早于首屏
         void preloadEventPool()
         const pending = state.pendingVoyage
-        if (!pending || state.fleet.isSailing) return state
+        // route 仍为 null = 那一条 A* 还没算完（见 sailToWaypoint 的两段走）。
+        // 此刻升起旗帜，currentRoute 会是一条没有航程的航线 —— 一律等它算完。
+        if (!pending || !pending.route || state.fleet.isSailing) return state
         // 航段数按「基准天数」算一次就固定——否则玩家一路抢行，
         // 总天数变了段数跟着变，底栏的「第 N 段」会跳。
         const baselineDays = calculateSailingDays(pending.route, state.fleet, state.officers)
@@ -1376,7 +1410,8 @@ export const useGameStore = create<GameStore>()(
         const hasScholar = state.crewRoster.some(m => m.id === 'scholar')
         // 显示与结算同源（utils/crewPerks.intelCost）——面板上的价钱就是这里扣的价钱
         const price = intelCost(hasScholar, state.factionRep.scholars ?? 0)
-        if (!pending || state.fleet.gold < price) return state
+        // route 为 null = 航段还在算（两段走的中间态），此刻没有可卖的情报
+        if (!pending || !pending.route || state.fleet.gold < price) return state
         const { route } = pending
         const key = `${route.fromPortId}-${route.toPortId}`
         const existing = state.routeIntel[key]
@@ -3506,7 +3541,9 @@ export const useGameStore = create<GameStore>()(
         recentEvents: state.recentEvents,
         stats: state.stats,
         achievements: state.achievements,
-        pendingVoyage: state.pendingVoyage,
+        // 只存算完了的计划：null 是本次会话里的中间态，存档不该把它带过去
+        // （读档后没有那条排队的 A*，面板会永远停在「正在测算航线」）
+        pendingVoyage: state.pendingVoyage?.route ? state.pendingVoyage : null,
         routeIntel: state.routeIntel,
         rivals: state.rivals,
         rivalNews: state.rivalNews,

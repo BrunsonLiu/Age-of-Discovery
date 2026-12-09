@@ -126,6 +126,8 @@ export default function VoyagePlanModal() {
   const weather = useGameStore(s => s.weather)
   const shipPos = useGameStore(s => s.shipPosition)
   const stance = useGameStore(s => s.stance)
+  /* 参观模式在"两段走"的中间态里要特殊处理（见下面 route 为 null 的分支） */
+  const gameMode = useGameStore(s => s.gameMode)
   /*
    * 情报价必须问一次"学者在不在、学者公会声望到没到"。
    * 原来这里直接印 GAME_BALANCE.INTEL_COST —— 学者在船时界面 80、实际扣 40，
@@ -163,6 +165,82 @@ export default function VoyagePlanModal() {
   }, [pendingVoyage, confirmDeparture])
 
   if (!pendingVoyage) return null
+
+  /*
+   * 【两段走的中间态：航线还在算】
+   *
+   * `sailToWaypoint` 现在先把 `{ waypoint, route: null }` 写进来，A* 排到这一帧
+   * 画完之后再跑（那条搜索 ~100ms，压在点击里就是"点下去 0.19 秒没反应"）。
+   * 于是这里必须能画一个"还没账可看"的面板——否则中间态直接 `return null`，
+   * 玩家点完还是什么都没有，等于没拆。
+   *
+   * 这一层**不许出现任何数字**（航程/天数/补给全按 route 推，此刻都没有），
+   * 也不许出现「出航」（confirmDeparture 在 route 为 null 时是空操作）。
+   * 外观与正式面板同一套外壳，所以面板"长出来"而不是"换了一张脸"。
+   */
+  if (!pendingVoyage.route) {
+    /*
+     * 参观模式本来就不看这一屏（下面那个 effect 会自动按确认键），
+     * 而确认要等 route 算完 —— 这里返回 null，别让"只想看看世界"的人
+     * 被闪一下「测算航线」。
+     */
+    if (gameMode === 'visitor') return null
+    const pendingDest = ports.find(p => p.id === pendingVoyage.waypoint.portId)?.nameCn
+      ?? pendingVoyage.waypoint.name
+      ?? '无名海域'
+    return (
+      <div
+        ref={panelRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-label="出航计划"
+        className="fixed inset-0 flex items-start justify-center bg-black/70 backdrop-blur-sm p-3 md:p-4 overflow-y-auto outline-none"
+        style={{ zIndex: 80 }}
+      >
+        <div
+          className="my-auto w-[27rem] max-w-[92vw] overflow-hidden animate-slide-in-right flex flex-col"
+          style={{
+            backgroundColor: '#14100b',
+            borderWidth: '20px',
+            borderStyle: 'solid',
+            borderImage: `url(${UI_ASSETS.frameGoldSlice}) ${UI_ASSETS.frameGoldSliceSize} / 20px / 0 stretch`,
+          }}
+        >
+          <div className="px-4 py-2.5 border-b border-gold-700/30 bg-black/30 flex items-center gap-3">
+            <img
+              src={shipSprite(fleet.ships.find(s => s.id === fleet.flagshipId)?.type || fleet.ships[0]?.type || 'galleon')}
+              alt=""
+              aria-hidden="true"
+              className="h-9 w-auto object-contain drop-shadow-md shrink-0"
+              onError={(e) => { e.currentTarget.style.visibility = 'hidden' }}
+            />
+            <div className="min-w-0">
+              <h2 className="pirate-title text-base text-gold-300">出航计划</h2>
+              <p className="text-gold-500 font-serif text-xs mt-0.5 truncate">
+                当前海域 → <span className="text-gold-200">{pendingDest}</span>
+              </p>
+            </div>
+          </div>
+          <div className="px-4 py-7 text-center" data-testid="voyage-plan-computing">
+            <div className="text-sm tracking-[0.3em] text-gold-400">测算航线</div>
+            <p className="mt-2 font-serif text-xs text-parchment-100/85">
+              正在绕开陆地，找一条船真能走的路……
+            </p>
+          </div>
+          <div className="shrink-0 px-3 py-3.5 border-t border-gold-700/30 bg-black/30 flex">
+            <button
+              onClick={cancelVoyage}
+              className="shrink-0 px-4 py-2.5 text-[13px] font-serif text-gold-500 hover:text-gold-300
+                border border-gold-700/30 rounded-sm transition-colors"
+            >
+              再想想
+            </button>
+          </div>
+        </div>
+      </div>
+    )
+  }
 
   const { waypoint, route } = pendingVoyage
   const fromPort = ports.find(p => p.id === route.fromPortId)
