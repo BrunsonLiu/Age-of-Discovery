@@ -345,12 +345,37 @@ function geomKey(from: [number, number], to: [number, number]): string {
   return `${from[0].toFixed(4)},${from[1].toFixed(4)}->${to[0].toFixed(4)},${to[1].toFixed(4)}`
 }
 
+/*
+ * 测量钩子：只在 dev / VITE_PROBE=1 下存在，生产构建会被 tree-shake 掉。
+ *
+ * 【为什么值得留在仓库里】它是分辨"这一屏是不是被航段搜索卡住"的唯一信号。
+ * 压缩产物的调用树只会给出 `beginWork → renderWithHooks → 某个组件`，
+ * 分不出 160ms 里有多少是 A*、多少是渲染；而 `geomCache` 命中与否
+ * 恰恰就是这个问题的答案 —— 每次**真的跑了一次 A\*** 就记一条。
+ *
+ * 【删掉它会怎样】2026-12-09 就吃过一次：靠岸预取是空闲里一次一条，
+ * 若探针没等它排空就点，读到的仍是"切卖页 180ms"。那一次已经差点被误判成回归 ——
+ * 没有这个钩子，"预取算完了没"看不见，时序抖动会被当成代码退步。
+ *
+ * 读者：`.workbuddy/probe-trade-tree.mjs`、`probe-cargo-prefetch.mjs`
+ * （只读探针，不入库），与 `window.__prices` 同一类"给脚本量数字"的钩子。
+ */
+const ROUTE_PROBE = typeof import.meta !== 'undefined' &&
+  (import.meta.env?.DEV || import.meta.env?.VITE_PROBE === '1')
+
 export function getRouteGeometry(from: [number, number], to: [number, number]): RouteGeometry {
   const key = geomKey(from, to)
   const cached = geomCache.get(key)
   if (cached) return cached
+  const probe = ROUTE_PROBE && typeof window !== 'undefined'
+  const t0 = probe ? performance.now() : 0
   const geom = buildRouteGeometry(from, to)
   geomCache.set(key, geom)
+  if (probe) {
+    ;(window as unknown as {
+      __routeProbe?: (r: { from: [number, number]; to: [number, number]; ms: number }) => void
+    }).__routeProbe?.({ from, to, ms: Math.round(performance.now() - t0) })
+  }
   return geom
 }
 
