@@ -298,3 +298,35 @@ export function buildLandGeometry(geojson: GeoJsonLike): LandGeometry {
   const triangles = (lidPos.length + wallPos.length) / 9
   return { lid, wall, polyCount: shapes.length, triangles }
 }
+
+/**
+ * ---- 模块级缓存：陆地板块几何只建一次 ----
+ *
+ * 【为什么必须缓存】`buildLandGeometry` 要为 **1421 个多边形**各建一个
+ * `ExtrudeGeometry`（带洞的 earcut 三角化），再逐三角形重写顶点。
+ * 剖析版实测（1440×900、暖态、`3d-boot:` 分段）：
+ *
+ *   sea → t-ice 88ms ／ t-ice → **t-geo 746ms** ／ t-geo → t-coast 57ms
+ *
+ * 也就是**每次挂载都要重付 746ms**，而结果只由 `land.geojson` 决定 ——
+ * 玩家每点一次「2D 海图」再点回来，这 746ms 就白烧一次，
+ * 全部落在"装配立体海图…"那层后面。
+ *
+ * 【为什么按对象身份做键】`fetchLandGeojsonForRender()` 是模块级 Promise，
+ * 同一次页面生命周期里永远返回**同一个对象**。所以 `===` 就是"数据没换过"的
+ * 精确判据，不需要序列化 640KB 去算哈希。
+ *
+ * 【卸载时几何被 dispose 了，还能复用吗】能。`BufferGeometry.dispose()` 只发
+ * 一个 dispose 事件让 three 删掉 **GPU 侧**的 buffer，CPU 侧的 Float32Array
+ * 原样还在；下次渲染时 `WebGLAttributes.update` 会按需重新上传。
+ * 我们缓存的正是那份 CPU 数据（也就是那 746ms 算出来的东西），
+ * 而 GPU 缓冲照旧随上下文释放，不多占显存。
+ */
+let cache: { key: object; out: LandGeometry } | null = null
+
+export function buildLandGeometryCached(geojson: GeoJsonLike): LandGeometry {
+  if (cache && cache.key === geojson) return cache.out
+  const out = buildLandGeometry(geojson)
+  cache = { key: geojson, out }
+  return out
+}

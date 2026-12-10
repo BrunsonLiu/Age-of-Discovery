@@ -17,7 +17,7 @@ import { calculateBearing } from '@/utils/navigation'
 import {
   MAP_WORLD_SIZE, lonToWorldX, latToWorldZ, worldXToLon, worldZToLat,
 } from '@/utils/mapProjection'
-import { buildLandGeometry, PLATE_THICKNESS } from './landGeometry'
+import { buildLandGeometryCached, PLATE_THICKNESS } from './landGeometry'
 import { clampElevation } from './cameraLimits'
 import { buildGrainCanvas } from '@/utils/landGrain'
 import { birdPose } from '@/utils/portLife'
@@ -119,15 +119,14 @@ const LIGHT_KEY = 3.0
 const LIGHT_RIM = 0.45
 const LIGHT_AMB = 0.78
 
-/**
- * `scene.environment`（PMREM 环境贴图）的基准强度。
- *
- * 【为什么它必须一起压】海面用的是 MeshStandardMaterial，材质自身没有 envMap，
- * 走的是 scene.environment —— 这一项的贡献**不受 Light.intensity 影响**。
- * 实测只压三个光源时，风暴的画面亮度纹丝不动（48.8 不变），
- * 因为画面亮度主要来自它（0.72）而不是方向光。
+/*
+ * 这里原来还有一个 `ENV_BASE = 0.72`（PMREM 环境贴图的强度），随那张贴图一起删了。
+ * 它当年的注释写的是"画面亮度主要来自它而不是方向光"——**这条结论是错的**，
+ * 已经被两次独立实测推翻：① 帧循环里"env 设 0 → 完全不变"；
+ * ② 启动期 A/B（`?env=0` 从编译期就没有）平均亮度差 -0.01/255，等于噪声底。
+ * 当时之所以量出"只压光源、亮度纹丝不动"，原因是天气那段**同时**在压海面颜色，
+ * 两件事叠在一起看，把归因看错了。
  */
-const ENV_BASE = 0.72
 
 /**
  * 陆地颗粒在世界空间平铺几次。
@@ -360,9 +359,15 @@ export default function Map3DView() {  const mountRef = useRef<HTMLDivElement>(n
      * 【为什么留在生产包里】"点 3D 要等多久"是本作最贵的一次等待，
      * 而它在真机上的分布（下载 / 解析 / 场景搭建 / 着色器编译）只能用
      * 真机自己的时间线判断——无头浏览器的 SwiftShader 会把编译放大三倍，
-     * 靠它调优会调到"错的那一段"上。五条 mark 换一个可自查的现场，划算。
+     * 靠它调优会调到"错的那一段"上。十几条 mark 换一个可自查的现场，划算。
      * 读法：DevTools 控制台 `performance.getEntriesByType('mark')`，
-     * 或 `.workbuddy/probe-3d-frame.mjs` 直接打印各段差值。
+     * 或 `.workbuddy/probe-3d-programs.mjs`（阶段差值 + program 数）、
+     * `.workbuddy/probe-3d-trace.mjs`（tracing 归因）。
+     *
+     * 当前分段：mount → assets → borders → pre-sea → sea → ice → geo → coast
+     *   → land → ports → actors → layers → built → relief → compiled → firstframe
+     * （`geo` 这一条是 2026-12-09 加的：它量出 `buildLandGeometry` 独占 746ms，
+     *   于是有了 `buildLandGeometryCached`；再进来 `geo` 应为 0。）
      */
     const mark = (name: string) => {
       try { performance.mark(`3d-boot:${name}`) } catch { /* 老环境没有 */ }
@@ -519,22 +524,32 @@ export default function Map3DView() {  const mountRef = useRef<HTMLDivElement>(n
       scene.background = new THREE.Color(0x0a1018)
       const camera = new THREE.PerspectiveCamera(38, width / height, 0.1, 200)
 
-      // ---- 环境光：自建渐变全景，给海面一点反光 ----
-      {
-        const c = document.createElement('canvas'); c.width = 16; c.height = 128
-        const g2 = c.getContext('2d')!
-        const grad = g2.createLinearGradient(0, 0, 0, 128)
-        grad.addColorStop(0, '#4d7396'); grad.addColorStop(0.5, '#22394d'); grad.addColorStop(1, '#0a151f')
-        g2.fillStyle = grad; g2.fillRect(0, 0, 16, 128)
-        const envTex = new THREE.CanvasTexture(c)
-        envTex.mapping = THREE.EquirectangularReflectionMapping
-        envTex.colorSpace = THREE.SRGBColorSpace
-        const pmrem = new THREE.PMREMGenerator(renderer)
-        scene.environment = pmrem.fromEquirectangular(envTex).texture
-        scene.environmentIntensity = 0.72
-        disposables.push(envTex)
-        pmrem.dispose()
-      }
+      /*
+       * ---- 这里原来有一张 PMREM 环境贴图，删了 ----
+       *
+       * 原来是：画一张 16×128 的上下渐变 canvas → `PMREMGenerator.fromEquirectangular`
+       * → `scene.environment`，说是"给海面一点反光"。
+       *
+       * 【实测：它什么也没给，却要 567ms】
+       * 进 3D 的分段打点（剖析版 · 1440×900 · 冷态）：
+       *   `new WebGLRenderer` + `createMap3DPost` 一共 **38ms**，
+       *   紧接着这一块 **567ms**（占整次进入 3143ms 的 18%）。
+       * 567ms 几乎全花在 PMREM 自己那几个 shader 的首次编译上 ——
+       * 它生成的 CubeUV 只有 **336×16**（源图才 16 宽，卷积出来就这么点）。
+       *
+       * 【为什么敢删】同产物 A/B（`?env=0` 从编译期就没有 env，各跑两遍）：
+       *   · A/A 噪声底（同一配置两遍）：>8/255 的像素占 0.54%、最大差 147
+       *   · A/B（有 env vs 无 env）  ：>8/255 的像素占 0.55%、最大差 159
+       *   · 平均亮度两边都是 78.32，差 **-0.01/255**
+       * 近景（滚轮拉到 dist≈3、塞维利亚港占满画面中心）同样如此。
+       * 差异完全落在动画相位噪声里，也就是**没有可测的视觉贡献**。
+       * 这与帧循环里那条旧结论一致（"scene.environment 设 0 → 完全不变"），
+       * 与常量注释里那句"画面亮度主要来自它"矛盾 —— 后一句是错的，已一并删掉。
+       *
+       * 【别用"拉高强度"来验它活没活着】`environmentIntensity` 在帧循环里
+       * **每帧都被重写**（天气 × 日相），从控制台改成 8 下一帧就被盖回去，
+       * 量出来只多 0.11/255，很容易误读成"它是死的"。要验就验启动期 A/B。
+       */
 
       mark('pre-sea')
       // ---- 海面 ----
@@ -719,9 +734,12 @@ export default function Map3DView() {  const mountRef = useRef<HTMLDivElement>(n
         /*
          * 【为什么用 MeshBasicMaterial（不受光）】
          * 这层是"海图之外的水"，铺满屏幕四周，不参与任何光照叙事。
-         * 用 Standard 材质时它会被 scene.environment 洗成中性灰：实测给
+         * 用 Standard 材质时它会被光照洗成中性灰：实测给
          * color=(0.21,0.24,0.35) 的深蓝，渲染出来是 rgb(93,87,87) 的灰——
          * 比海面 (9,56,74) 还亮，边界反而更刺眼。
+         * （那条实测是很早做过的，当时场景里还挂着 PMREM 环境贴图；
+         * 环境贴图这一轮已删，但"不受光"这个理由本身不依赖它 ——
+         * 三盏灯的强度与日相、天气都在这层之外。）
          * 不受光材质只有一个可调项（颜色），与海面的对应关系稳定可调，
          * 天气也只需要走同一个 setSeaColor 就能同步。
          */
@@ -924,11 +942,15 @@ export default function Map3DView() {  const mountRef = useRef<HTMLDivElement>(n
             iceTex!.needsUpdate = true
           }
           repaintIce(useGameStore.getState().fleet.day || 1)
+          mark('ice')
           lidMap = iceTex
         }
       }
 
-      const land = buildLandGeometry(geojson as unknown as Parameters<typeof buildLandGeometry>[0])
+      const land = buildLandGeometryCached(
+        geojson as unknown as Parameters<typeof buildLandGeometryCached>[0],
+      )
+      mark('geo')
       const lidMat = new THREE.MeshStandardMaterial({
         map: lidMap, roughness: 0.88, metalness: 0.02,
       })
@@ -1177,6 +1199,7 @@ export default function Map3DView() {  const mountRef = useRef<HTMLDivElement>(n
        * 给它们上 1.5px 深褐描边会让整片海域浮一层褐色杂点。
        */
       const coast = buildMap3DCoastline(geojson as unknown as Parameters<typeof buildMap3DCoastline>[0])
+      mark('coast')
       for (const l of coast.lines) scene.add(l)
       for (const m of coast.materials) m.resolution.set(width, height)
 
@@ -2549,6 +2572,7 @@ export default function Map3DView() {  const mountRef = useRef<HTMLDivElement>(n
            *   · 海面 color 压到 0.2 倍 → 画面亮度只降 7%（54.5 → 50.5）
            *   · 三盏灯全部关掉       → 亮度掉到 4.9（说明亮度几乎全来自灯）
            *   · scene.environment 设 0 → **完全不变**（对场景没有可见贡献）
+           *     —— 就是这条让那张 PMREM 贴图在本轮被删掉（见上面 env 段的实测）
            * ACES 色调映射（exposure 1.42）把颜色乘法压得几乎看不见，
            * 所以"天阴了"要真看得见，只能压光照强度 —— 实测压 33% 就是
            * 一个明确可感的差别，而颜色压 48% 只有 10%。
@@ -2598,7 +2622,6 @@ export default function Map3DView() {  const mountRef = useRef<HTMLDivElement>(n
           key.intensity = LIGHT_KEY * weatherDim * sunLightMul
           rim.intensity = LIGHT_RIM * weatherDim * (0.55 + 0.45 * lit)
           ambient.intensity = LIGHT_AMB * weatherDim * (0.6 + 0.4 * lit)
-          scene.environmentIntensity = ENV_BASE * weatherDim * (0.65 + 0.35 * lit)
           /*
            * 太阳真的会动：随日相摆 ±35°，随航季升降（见 utils/sunDirection）。
            * 距离保持原来的 |(-9,6,6)| ≈ 12.4，免得阴影相机的取景范围跟着变。
@@ -3084,7 +3107,8 @@ export default function Map3DView() {  const mountRef = useRef<HTMLDivElement>(n
       <div ref={mountRef} className="absolute inset-0" />
 
       {phase === 'loading' && (
-        <div className="absolute inset-0 z-10 flex items-center justify-center text-[#e8d4a8] font-serif"
+        <div data-testid="map3d-booting"
+             className="absolute inset-0 z-10 flex items-center justify-center text-[#e8d4a8] font-serif"
              style={{ letterSpacing: 3, background: 'linear-gradient(180deg,#16212e 0%,#0d1620 100%)' }}>
           <div className="text-center">
             <Anchor size={36} className="mx-auto mb-4 text-gold-600" strokeWidth={1.2} style={{ animation: 'loadPulse 1.5s ease-in-out infinite' }} aria-hidden="true" />

@@ -27,6 +27,7 @@ import {
 } from '../src/utils/eventSummary'
 import { adjustOutcome, clampOutcomeToFleet } from '../src/utils/outcomeAdjust'
 import { buildTerrainSymbolsChunked, buildTerrainSymbols, filterPeaksByElevation, pointInRingNaive, pointInRingBanded, ringIndexForTest } from '../src/utils/terrainDecor'
+import { buildLandGeometryCached } from '../src/components/map3d/landGeometry'
 import { latToWorldZ, lonToWorldX, mercNorm, MAP_WORLD_SIZE, MERCATOR_LAT_LIMIT } from '../src/utils/mapProjection'
 import {
   coastSegments, graticuleSegments,
@@ -19695,6 +19696,50 @@ console.log('== 帧率撑不住时，画质预设是最后一道闸 ==')
     }
   }
   assert(mismatch === 0, `A* 表式启发式与 greatCircleNm 逐位相同（比 ${checked} 个格点，不等 ${mismatch} 个${firstBad ? ' —— ' + firstBad : ''}）`)
+}
+
+
+console.log('== 3D 进场：陆地块只算一次，环境贴图不许偷偷回来 ==')
+/*
+ * 这两条守的是同一件事：**进 3D 那几秒里有没有白烧的时间**。
+ *
+ * 【为什么值得守】剖析版（1440×900）实测分段：
+ *   · `buildLandGeometry` = 1421 个多边形各建一次 ExtrudeGeometry → **746ms**，
+ *     而且旧代码每次挂载都重算 —— 玩家点一次「2D 海图」再回来就白烧一次。
+ *   · PMREM 环境贴图 → **567ms**，但它对画面没有任何可测贡献
+ *     （启动期 A/B 平均亮度差 -0.01/255，等于动画相位噪声底）。
+ *
+ * 第一条是真跑：同一份 geojson 连调两次必须返回**同一个对象**。
+ * 判据先验过区分力 —— 把缓存去掉，`first === second` 立刻变假。
+ * （不能只 grep 函数名：改了名但没缓存住，照样是 746ms 的 bug。）
+ */
+{
+  const square = [
+    [[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]],
+  ]
+  const gj = {
+    features: [{ geometry: { type: 'Polygon', coordinates: square } }],
+  } as unknown as Parameters<typeof buildLandGeometryCached>[0]
+  const first = buildLandGeometryCached(gj)
+  const second = buildLandGeometryCached(gj)
+  assert(first.triangles > 0, `陆地板块建出了三角形（${first.triangles} 个）`)
+  assert(first.lid.attributes.position.count > 0, '顶面顶点非空')
+  assert(first.wall.attributes.position.count > 0, '侧壁顶点非空')
+  assert(first === second, '同一份 geojson 第二次直接拿缓存（否则每次进 3D 重付 746ms）')
+  assert(first.lid === second.lid && first.wall === second.wall, '缓存的是同一份 BufferGeometry，不是重建了一遍')
+  // 换一份数据必须重建，不能拿旧的海岸线去贴新图
+  const other = buildLandGeometryCached({
+    features: [{ geometry: { type: 'Polygon', coordinates: [[[20, 20], [30, 20], [30, 30], [20, 30], [20, 20]]] } }],
+  } as unknown as Parameters<typeof buildLandGeometryCached>[0])
+  assert(other !== first, 'geojson 换了就重建（缓存键是数据本身）')
+
+  const map3dCode = stripComments(readFileSync(join(process.cwd(), 'src', 'components', 'map3d', 'Map3DView.tsx'), 'utf8'))
+  assert(!/PMREMGenerator/.test(map3dCode),
+    '进 3D 不建 PMREM 环境贴图（当年 567ms，画面无可测差异；要加回来得先量出它有用）')
+  assert(!/scene\.environment\s*=/.test(map3dCode),
+    '不再给场景挂 scene.environment（同一件事的另一半）')
+  assert(/buildLandGeometryCached\(/.test(map3dCode),
+    '3D 走缓存版的陆地几何（直接调 buildLandGeometry 就等于每次重算）')
 }
 
 console.log(`\n最终结果：${passed} 通过 / ${failed} 失败`)
