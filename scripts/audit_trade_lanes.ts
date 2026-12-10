@@ -24,6 +24,8 @@ import { ports, portGoods } from '../src/data/ports'
 import { goods } from '../src/data/goods'
 import { selectBuyPrice, selectSellPrice } from '../src/store/useGameStore'
 import { routeFacts, voyageDays } from '../src/utils/voyage'
+import { invalidateRouteGeometryCache } from '../src/utils/routePath'
+import { installNodeSeaMask } from './lib/seaMaskNode'
 
 const fleet = {
   id: 1, name: 't', gold: 500, fame: 0, morale: 80, food: 200, water: 200,
@@ -65,6 +67,16 @@ interface Lane {
 }
 
 const lanes: Lane[] = []
+/*
+ * 【2026-12-11：先装海陆掩码，再算天数】
+ * 这张表的两列判据都是"每航行日"（`perDay`、印钞机那条线），天数一虚，判据就跟着虚。
+ * 不带掩码时 `routePath` 退化成大圆直线：388 条港口对里里程中位少报 20.3%、
+ * 最坏（欧洲→东亚）少报 173.7% —— 于是"9 条整船日毛利 ≥1000 金"里有一批是假的。
+ * 装掩码后同一批航线的天数会变长、perDay 会降；**这才是玩家真正过的那一关**。
+ */
+const maskOk = await installNodeSeaMask()
+invalidateRouteGeometryCache()
+console.log(`（海陆掩码${maskOk ? '已装上' : '**没装上**：下面的天数仍是大圆直线口径'}）`)
 for (const a of ports) {
   for (const b of ports) {
     if (a.id === b.id) continue

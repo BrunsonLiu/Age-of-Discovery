@@ -21,6 +21,10 @@
  * 【2026-12-10 修过一个量尺】加了 mandatory 事件之后，它的 `probability: 1`
  * 会被当成"抽签池里的一条"，把 Σp 从 4 条海盗的 0.20 抬到 1.20、把份额算成
  * 天量。所以抽签池必须先摘掉 mandatory（`drawPool`）—— 量尺要量**发出去的那一套**。
+ *
+ * 【2026-12-11 修第二个量尺：海陆掩码】没有掩码时 `routePath` 退化成大圆直线，
+ * 这段航程只剩 751 海里（实走 771，绕伊斯帕尼奥拉南岸）。差 2.7% 看着像噪声，
+ * 但它连着"金/天"和"风险占赏金几成"两个结论 —— 一并装上真掩码再量。
  */
 import { events } from '../src/data/events'
 import { tasks } from '../src/data/tasks'
@@ -28,6 +32,8 @@ import { GAME_BALANCE } from '../src/data/gameConfig'
 import { ports } from '../src/data/ports'
 import { routeFacts, voyageDays } from '../src/utils/voyage'
 import { taskGold, escortRewardMul } from '../src/utils/crewPerks'
+import { invalidateRouteGeometryCache } from '../src/utils/routePath'
+import { installNodeSeaMask } from './lib/seaMaskNode'
 
 const B = GAME_BALANCE
 /** 把一次遭遇折算成金币：耐久按修船价、船员按补员价、粮水按补给单价 */
@@ -130,19 +136,39 @@ if (escortTask) {
   const from = ports.find(p => p.id === escortTask.portId)!
   const to = ports.find(p => p.id === escortTask.targetPortId)!
   const DAY = 120
-  const facts = routeFacts([from.latitude, from.longitude], [to.latitude, to.longitude], DAY)
   /* 与 sim:tasks 同一个夹具：单船 40 人、7 节、晴好天——只为了让"天数"有个可比的锚 */
-  const days = voyageDays({
-    distanceNm: facts.distanceNm, windFavor: facts.windFavor,
-    phenomenonFactor: facts.phenomenonFactor,
-    fleet: {
-      id: 1, name: 't', gold: 10000, fame: 0, morale: 80, food: 200, water: 200,
-      currentPortId: null, isSailing: true, day: DAY,
-      ships: [{ id: 1, name: 'x', type: 'caravel', capacity: 100, usedCapacity: 0, durability: 100, crew: 40, speed: 7, maxCrew: 40 }],
-      cargo: [], flagshipId: 1, trait: null,
-    } as never,
-    officers: [], weather: { kind: 'clear', windDir: 0, windSpeed: 12, duration: 6 } as never,
-  })
+  const cruiseFleet = {
+    id: 1, name: 't', gold: 10000, fame: 0, morale: 80, food: 200, water: 200,
+    currentPortId: null, isSailing: true, day: DAY,
+    ships: [{ id: 1, name: 'x', type: 'caravel', capacity: 100, usedCapacity: 0, durability: 100, crew: 40, speed: 7, maxCrew: 40 }],
+    cargo: [], flagshipId: 1, trait: null,
+  }
+  const calmWeather = { kind: 'clear', windDir: 0, windSpeed: 12, duration: 6 }
+  const measure = () => {
+    const facts = routeFacts([from.latitude, from.longitude], [to.latitude, to.longitude], DAY)
+    const days = voyageDays({
+      distanceNm: facts.distanceNm, windFavor: facts.windFavor,
+      phenomenonFactor: facts.phenomenonFactor,
+      fleet: cruiseFleet as never, officers: [], weather: calmWeather as never,
+    })
+    return { nm: facts.distanceNm, days }
+  }
+
+  /*
+   * 【量尺：同一条航线先量两次再下结论】
+   * 旧口径（无掩码）= 大圆直线；装好真掩码后再量一遍，把差打在表头。
+   * 这一段如果不打出来，"751 海里 / 4 天 / 80 金每天"会被当成真的照抄进报告。
+   */
+  const before = measure()
+  const maskOk = await installNodeSeaMask()
+  invalidateRouteGeometryCache()
+  const after = measure()
+  console.log(`\n=== 量尺：海陆掩码 ${maskOk ? '已装上' : '没装上（下面的数仍是旧口径！）'} ===`)
+  const pct = before.nm > 0 ? ((after.nm - before.nm) / before.nm) * 100 : 0
+  console.log(`  ${from.nameCn}→${to.nameCn}  ${before.nm} → ${after.nm} 海里（${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%）· ${before.days} → ${after.days} 天`)
+
+  const factNm = after.nm
+  const days = after.days
   const reward = taskGold(escortTask.reward.gold, false, escortRewardMul('escort', 0))
   const riskPerRoll = (shareEscort - shareBase) * expectedCost
   /*
@@ -153,7 +179,7 @@ if (escortTask) {
    * 必然那一笔不用估计：它的次数就是 1（`mandatory` 的定义）。
    */
   const total = mandatoryCost + riskPerRoll
-  console.log(`\n· ${escortTask.title}（#${escortTask.id}）${from.nameCn}→${to.nameCn}  ${facts.distanceNm} 海里 / ${days} 天`)
+  console.log(`\n· ${escortTask.title}（#${escortTask.id}）${from.nameCn}→${to.nameCn}  ${factNm} 海里 / ${days} 天`)
   console.log(`  赏金 ${reward} 金（基础值，不含商人/王室加成）· 收入 ${(reward / days).toFixed(0)} 金/天`)
   console.log(`  ① 必然的一场（${mandatoryPirate.map(e => '#' + e.id).join('、') || '无'}）最优支 ≈ ${mandatoryCost.toFixed(0)} 金`)
   console.log(`  ② 多出来的随机遭遇 ≈ ${riskPerRoll.toFixed(1)} 金 / 每次判定（上界口径）`)

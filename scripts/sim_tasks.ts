@@ -27,6 +27,8 @@ import { goods } from '../src/data/goods'
 import { tasks } from '../src/data/tasks'
 import { routeFacts, voyageDays } from '../src/utils/voyage'
 import { selectBuyPrice, selectSellPrice } from '../src/store/useGameStore'
+import { invalidateRouteGeometryCache } from '../src/utils/routePath'
+import { installNodeSeaMask } from './lib/seaMaskNode'
 
 const fleet = {
   id: 1, name: 't', gold: 10000, fame: 0, morale: 80, food: 200, water: 200,
@@ -63,11 +65,14 @@ type Row = {
   perDay: number | null
 }
 
-const rows: Row[] = []
-for (const t of tasks) {
-  const from = ports.find(p => p.id === t.portId)
-  const to = ports.find(p => p.id === (t.targetPortId ?? t.portId))
-  if (!from || !to) continue
+/*
+ * 【量尺：同一条航线先量两次】
+ * 没有海陆掩码时 routePath 会退化成大圆直线（"宁可穿陆也不要卡死玩家"），
+ * 于是 sim 报的"海里"比玩家实走的短 —— 天数跟着短、金/天跟着虚高。
+ * 这里先把旧口径记下来，装好真掩码后再量一次，把差打在表头：
+ * 那个差不是噪声，是"以前所有结论虚高了多少"。
+ */
+const legOf = (from: typeof ports[number], to: typeof ports[number]) => {
   const facts = from.id === to.id
     ? { distanceNm: 0, windFavor: 1, phenomenonFactor: 1 }
     : routeFacts([from.latitude, from.longitude], [to.latitude, to.longitude], DAY)
@@ -76,6 +81,26 @@ for (const t of tasks) {
     phenomenonFactor: facts.phenomenonFactor,
     fleet: fleet as never, officers: [], weather,
   })
+  return { ...facts, days }
+}
+
+type Pair = { id: number; from: typeof ports[number]; to: typeof ports[number] }
+const pairs = tasks
+  .map(t => ({ id: t.id, from: ports.find(p => p.id === t.portId), to: ports.find(p => p.id === (t.targetPortId ?? t.portId)) }))
+  .filter((x): x is Pair => !!x.from && !!x.to)
+
+const beforeMask = pairs.map(x => ({ id: x.id, ...legOf(x.from, x.to) }))
+const maskOk = await installNodeSeaMask()
+invalidateRouteGeometryCache()
+const afterMask = pairs.map(x => ({ id: x.id, ...legOf(x.from, x.to) }))
+
+const rows: Row[] = []
+for (const t of tasks) {
+  const pair = pairs.find(p => p.id === t.id)
+  if (!pair) continue
+  const { from, to } = pair
+  const facts = legOf(from, to)
+  const days = facts.days
   const req = t.requiredGoods?.[0]
   let qty = 0, buyTotal: number | null = null, marketTotal: number | null = null
   if (req) {
@@ -100,6 +125,25 @@ for (const t of tasks) {
 }
 
 const pad = (s: string | number, n: number) => String(s).padStart(n)
+
+/* --- 量尺：旧口径（无掩码大圆）vs 真航路 --- */
+{
+  console.log(`\n=== 量尺：海陆掩码 ${maskOk ? '已装上' : '没装上（下面的表仍是旧口径！）'} ===`)
+  const deltas = afterMask.map((a, i) => {
+    const b = beforeMask[i]
+    return { id: a.id, title: tasks.find(t => t.id === a.id)?.title ?? '', nm0: b.distanceNm, nm1: a.distanceNm, d0: b.days, d1: a.days }
+  })
+  for (const d of deltas) {
+    const pct = d.nm0 > 0 ? ((d.nm1 - d.nm0) / d.nm0) * 100 : 0
+    if (Math.abs(pct) < 0.5) continue
+    console.log(`  #${pad(d.id, 2)} ${d.title.padEnd(12)} ${pad(d.nm0, 5)} → ${pad(d.nm1, 5)} 海里（${pct > 0 ? '+' : ''}${pct.toFixed(1)}%）· ${pad(d.d0, 2)} → ${pad(d.d1, 2)} 天`)
+  }
+  const pcts = deltas.filter(d => d.nm0 > 0).map(d => ((d.nm1 - d.nm0) / d.nm0) * 100)
+  const worst = Math.max(...pcts), med = [...pcts].sort((a, b) => a - b)[Math.floor(pcts.length / 2)]
+  console.log(`  共 ${pcts.length} 条 · 中位 ${med.toFixed(1)}% · 最坏 +${worst.toFixed(1)}%`
+    + ` —— 旧口径把这些委托的里程报短了同样的比例（金/天因此虚高）`)
+}
+
 console.log('\n=== 委托：赏金 vs 就地卖货（同一批货、同一条航程）===')
 console.log('编号 类型     路线                    海里  天   货      赏金  进货  卖掉  净  差额  金/天')
 for (const r of [...rows].sort((a, b) => (a.gap ?? 1e9) - (b.gap ?? 1e9))) {

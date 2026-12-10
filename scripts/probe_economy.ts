@@ -13,10 +13,12 @@
  * 输出：按航程分桶的「每件每航行日毛利」中位数/上四分位，以及最赚的 15 条。
  * 只做取证，不改任何数值。
  */
-import { ports, portGoods } from '../src/data/ports'
+import { ports } from '../src/data/ports'
 import { goods } from '../src/data/goods'
 import { routeFacts, voyageDays } from '../src/utils/voyage'
 import { selectBuyPrice, selectSellPrice } from '../src/store/useGameStore'
+import { invalidateRouteGeometryCache } from '../src/utils/routePath'
+import { installNodeSeaMask } from './lib/seaMaskNode'
 
 const fleet = {
   id: 1, name: 't', gold: 10000, fame: 0, morale: 80, food: 200, water: 200,
@@ -42,6 +44,17 @@ const DAY = 120
 
 type Row = { from: string; to: string; nm: number; days: number; good: string; buy: number; sell: number; perDay: number }
 const rows: Row[] = []
+
+/*
+ * 【2026-12-11：先装海陆掩码，再量】
+ * 不装掩码时 `routePath` 退化成大圆直线，远洋里程被报短（中位 +20%），
+ * 天数跟着短 → 每件每日毛利虚高。与 `sim_economy` 是同一件事，两边必须同时装，
+ * 否则这两份报告的数字不可比（它们本来就声明"完全相同的夹具与口径"）。
+ * 判据：本脚本的"远/近"应当与 `sim:economy` 的**裸价**行同量级（这里不带起运港溢价）。
+ */
+const maskOk = await installNodeSeaMask()
+invalidateRouteGeometryCache()
+console.log(`（海陆掩码${maskOk ? '已装上' : '**没装上**，下面仍是旧的大圆直线口径'}）\n`)
 
 for (const a of ports) {
   for (const b of ports) {

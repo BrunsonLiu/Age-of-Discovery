@@ -23,6 +23,8 @@ import { goods } from '../src/data/goods'
 import { routeFacts, voyageDays } from '../src/utils/voyage'
 import { haversineNm } from '../src/utils/navigation'
 import { selectBuyPrice, selectSellPrice } from '../src/store/useGameStore'
+import { invalidateRouteGeometryCache } from '../src/utils/routePath'
+import { installNodeSeaMask } from './lib/seaMaskNode'
 
 /* ── 与 probe_economy 完全相同的夹具与口径（两份必须一致，否则数字不可比） ── */
 const fleet = {
@@ -62,31 +64,48 @@ type Leg = {
 }
 const legs: Leg[] = []
 
-for (const a of ports) {
-  for (const b of ports) {
-    if (a.id === b.id) continue
-    const facts = routeFacts([a.latitude, a.longitude], [b.latitude, b.longitude], DAY)
-    if (facts.distanceNm <= 0) continue
-    const days = voyageDays({
-      distanceNm: facts.distanceNm, windFavor: facts.windFavor,
-      phenomenonFactor: facts.phenomenonFactor,
-      fleet: fleet as never, officers: [], weather,
-    })
-    if (!Number.isFinite(days) || days <= 0) continue
-    for (const g of goods) {
-      const buy = selectBuyPrice(baseState, a.id, g.id)
-      // 裸价（不带起运港）与线上价（带起运港 → 含距离溢价）都要
-      const sellRaw = selectSellPrice(baseState, b.id, g.id)
-      const sell = selectSellPrice(baseState, b.id, g.id, a.id)
-      if (buy == null || sell == null || sellRaw == null) continue
-      if (sell - buy <= 0) continue
-      legs.push({
-        from: a.nameCn, to: b.nameCn, nm: facts.distanceNm, days, good: g.nameCn,
-        buy, sell, sellRaw, bonus: sellRaw > 0 ? sell / sellRaw : 1, favor: facts.windFavor,
+/*
+ * 【2026-12-11：这张表以前是拿"大圆直线"量的】
+ * 不带海陆掩码时 `routePath` 会退化成大圆直线（"宁可穿陆也不要卡死玩家"），
+ * 于是远洋的"海里"比玩家实走的短、天数跟着短、每件每日毛利跟着虚高。
+ * 改法是：同一个建表函数跑两遍 —— 装掩码前一遍（旧口径），装完再一遍（真航路）。
+ * 两遍之间的差不是噪声，是"2026-11-23 那次 0.56→0.77 的改善里有多少是量尺给的"。
+ * 真实结论只看第二遍那一张表；第一遍只用来打表头的量尺行。
+ */
+function buildLegs(): Leg[] {
+  const out: Leg[] = []
+  for (const a of ports) {
+    for (const b of ports) {
+      if (a.id === b.id) continue
+      const facts = routeFacts([a.latitude, a.longitude], [b.latitude, b.longitude], DAY)
+      if (facts.distanceNm <= 0) continue
+      const days = voyageDays({
+        distanceNm: facts.distanceNm, windFavor: facts.windFavor,
+        phenomenonFactor: facts.phenomenonFactor,
+        fleet: fleet as never, officers: [], weather,
       })
+      if (!Number.isFinite(days) || days <= 0) continue
+      for (const g of goods) {
+        const buy = selectBuyPrice(baseState, a.id, g.id)
+        // 裸价（不带起运港）与线上价（带起运港 → 含距离溢价）都要
+        const sellRaw = selectSellPrice(baseState, b.id, g.id)
+        const sell = selectSellPrice(baseState, b.id, g.id, a.id)
+        if (buy == null || sell == null || sellRaw == null) continue
+        if (sell - buy <= 0) continue
+        out.push({
+          from: a.nameCn, to: b.nameCn, nm: facts.distanceNm, days, good: g.nameCn,
+          buy, sell, sellRaw, bonus: sellRaw > 0 ? sell / sellRaw : 1, favor: facts.windFavor,
+        })
+      }
     }
   }
+  return out
 }
+
+const legsBefore = buildLegs()
+const maskOk = await installNodeSeaMask()
+invalidateRouteGeometryCache()
+legs.push(...buildLegs())
 
 const q = (arr: number[], p: number) => {
   const s = [...arr].sort((x, y) => x - y)
@@ -399,6 +418,31 @@ if (process.argv.includes('--lanes')) {
       l.perDay.toFixed(2).padStart(9) + pmOf(l.to, l.good).toFixed(2).padStart(11))
   }
   console.log('')
+}
+
+/*
+ * 【量尺：装掩码前后，里程与分桶各移了多少】
+ * 只打一行结论 + 分桶条数，别把它做成第二张表 —— 这张表的判据是"远/近比值"，
+ * 量尺只回答"旧口径欠了多远"，多打一格都会抢走视线。
+ */
+{
+  const pairNm = (ls: Leg[]) => {
+    const m = new Map<string, number>()
+    for (const l of ls) m.set(`${l.from}→${l.to}`, l.nm)
+    return m
+  }
+  const n0 = pairNm(legsBefore), n1 = pairNm(legs)
+  const pcts = [...n1].filter(([k]) => (n0.get(k) ?? 0) > 0)
+    .map(([k, v]) => ((v - n0.get(k)!) / n0.get(k)!) * 100).sort((a, b) => a - b)
+  const cnt = (ls: Leg[], lo: number, hi: number) =>
+    new Set(ls.filter(l => l.nm >= lo && l.nm < hi).map(l => `${l.from}→${l.to}`)).size
+  console.log(`=== 量尺：海陆掩码 ${maskOk ? '已装上' : '没装上（下面的表仍是旧口径！）'} ===`)
+  if (pcts.length) {
+    console.log(`  ${pcts.length} 条港口对 · 里程变化 中位 ${pcts[Math.floor(pcts.length / 2)].toFixed(1)}%`
+      + ` · 最坏 +${pcts[pcts.length - 1].toFixed(1)}% —— 旧口径把这些航线报短了同样的比例`)
+  }
+  console.log('  分桶航线数（旧 → 新）：' + BUCKETS.map(([name, lo, hi]) =>
+    `${name} ${cnt(legsBefore, lo, hi)}→${cnt(legs, lo, hi)}`).join(' · '))
 }
 
 console.log(`\n样本：${legs.length} 条「港口对 × 商品」组合`)
