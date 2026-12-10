@@ -17779,6 +17779,17 @@ console.log('== 首次进甲板：先盖上提示再编译，编译完才起帧�
   assert(/@keyframes deckBootBar/.test(css) && /\.deck-boot-bar/.test(css),
     '进度条走 CSS 动画（主线程被占时仍能滑动，是"系统还活着"的信号）')
   assert(/will-change: transform/.test(css), '进度条只动 transform（合成器线程）')
+
+  /*
+   * 【近岸必须在首帧就算】这条守的是一行看起来"更整齐"的写法。
+   * `frame` 从 1 起，只写 `frame % 8 === 0` 时首帧不满足 → `sighting` 前 7 帧恒为 null
+   * → `harbor.setSighting(null)` 直接 `return`（整座港口不建）→ 第 8 帧才第一次
+   * `apply(harborPlan(...))`（+32 program / +87 几何 / +5 纹理）。
+   * 而第 8 帧 = 首帧（1.2 秒建 uniform 表）+ 7×16ms ≈ 覆盖层撤后 +112ms，
+   * 玩家看到画面后立刻被冻 1050ms。改成首帧也算之后，这笔钱全落在覆盖层后面。
+   */
+  assert(/frame === 1 \|\| frame % 8 === 0/.test(deckCode),
+    '近岸景别在首帧就算一次（只写 `frame % 8 === 0` 会把整座港口推到第 8 帧才建）')
 }
 
 console.log('== 帧率撑不住时，画质预设是最后一道闸 ==')

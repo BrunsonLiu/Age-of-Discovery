@@ -1410,6 +1410,7 @@ export default function DeckView() {
      */
     ;(window as unknown as { __deckRenderer?: THREE.WebGLRenderer }).__deckRenderer = renderer
     ;(window as unknown as { __deckCam?: THREE.Camera }).__deckCam = camera
+    ;(window as unknown as { __deckScene?: THREE.Scene }).__deckScene = scene
     ;(window as unknown as { __THREE?: unknown }).__THREE = THREE
 
     /*
@@ -1747,7 +1748,27 @@ export default function DeckView() {
      */
     const frameMsBuf: number[] = []
     let lastDowngrade = 0
+    /*
+     * 【为什么进场头三帧不进统计 —— 这是 2026-12-10 量出来的第二个真 bug】
+     *
+     * 首帧要付 three 建 uniform 表的一次性成本（1.2 秒，见 tick 里那段长注释）。
+     * 原来它照样进 `accT`：12 帧后
+     *     avg = (1200 + 11×16) / 12 ≈ 114ms  ≫ 23ms
+     * → 判"这机子很慢" → 先把 pixelRatio 降 12%（重建 drawingBuffer 与 post 的
+     *   render target），12 帧后再判还是慢 → `decideQualityDowngrade` 直接降一档画质
+     *   （React 状态变化 → 整棵甲板重建）。
+     *
+     * 实测代价：覆盖层撤掉后 **+94ms 处一个 1003ms 的长任务**，紧接着 program 68→100、
+     * 几何 165→252、纹理 17→22 —— 玩家刚看到画面就被冻住一秒，而且画质被白白降一档。
+     * 判据见 `.workbuddy/probe-deck-after-enter.mjs`（打印覆盖层撤后的长任务与 linkProgram）。
+     *
+     * 修法：进场头 3 帧（含首帧）不计入帧时统计，且第一次自适应至少等进场 2 秒。
+     * 代价是"真·低端机"晚 2 秒降档 —— 比"刚进来就误降、还冻一秒"划算。
+     */
+    const SETTLE_FRAMES = 3
+    const graceUntil = performance.now() / 1000 + 2
     const adaptResolution = (dt: number, now: number) => {
+      if (frame <= SETTLE_FRAMES) return
       accT += dt
       accN++
       frameMsBuf.push(dt * 1000)
@@ -1757,6 +1778,7 @@ export default function DeckView() {
       const avg = accT / accN
       accT = 0
       accN = 0
+      if (now < graceUntil) return
       if (now - lastAdjust < 2) return
       if (avg > 0.023 && prScale > preset.minScale) {
         prScale = Math.max(preset.minScale, prScale - 0.12)
@@ -2142,8 +2164,19 @@ export default function DeckView() {
        * 20 个港的 haversine 不算贵，但也没必要每帧做——船一帧挪不了几米，
        * 岸的景别在 8 帧里不会变。HUD 上的海里数同样跟着这个节奏刷新
        * （读数是真实距离，画的位置是景别，两者不混）。
+       *
+       * 【`frame === 1` 这一支是 2026-12-10 补的，它值 1 秒】
+       * 原来只有 `frame % 8 === 0`，而 frame 从 1 起 —— 首帧不算、要等第 8 帧。
+       * 于是 `sighting` 在前 7 帧一直是 null，`harbor.setSighting(null)` 直接
+       * `group.visible = false; plan = null; return`，**整座港口都不建**；
+       * 到第 8 帧才第一次 `apply(harborPlan(...))` 把城、码头、人、灯、缆绳一次性
+       * 建起来（+32 program / +87 几何 / +5 纹理）。
+       * 而第 8 帧的时间点 = 首帧（要付 1.2 秒建 uniform 表）+ 7×16ms ≈ **+112ms**，
+       * 此时覆盖层已经撤了 —— 玩家看到画面出现，紧接着被冻住 **1050ms**。
+       * 实测日记见 `.workbuddy/probe-deck-after-enter.mjs` 与 `probe-deck-frames.mjs`。
+       * 补上首帧之后，港口跟首帧一起画，这笔钱全落在覆盖层后面。
        */
-      if (frame % 8 === 0) {
+      if (frame === 1 || frame % 8 === 0) {
         const pos = st.shipPosition
         let sighting: CoastSighting | null = null
         if (pos) {
