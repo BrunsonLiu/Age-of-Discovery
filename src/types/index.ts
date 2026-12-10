@@ -259,6 +259,34 @@ export interface GameEvent {
     requiresCrew?: CrewCharId[]
     /** 身份取向门槛：全部满足才触发（如"铁腕"路线需要 cruel ≥ 2） */
     notorietyMin?: Partial<Record<NotorietyAxis, number>>
+    /**
+     * 航程进度门槛（0~1）：走到这条线之后才可能触发。
+     *
+     * 【为什么需要它】其它条件都是"世界此刻是什么样"（哪片海、多少天、谁在船），
+     * 而有些事情只由**这一趟走到哪了**决定：护送伏击必须发生在航程中段，
+     * 不能在离港第一海里就跳出来，也不能等到望见目的港的灯塔。
+     * 判据取 `routeProgress`（与进度条、太阳高度同一个数），不另算一份。
+     */
+    minRouteProgress?: number
+    /**
+     * 只在**这类委托在航**时才可能触发（取值同 `Task['type']`）。
+     *
+     * 与 `requiresFlags` 的区别：旗标是"你做过什么"，这个问的是"你眼下在替谁办事"。
+     * 护送伏击靠它把事件锁在"身上有一份 escort 在航委托"这个状态上——
+     * 不锁的话，同样的海面、同样的天数，没护送的人也会被伏击，那就不叫伏击了。
+     */
+    requiresTaskType?: Task['type']
+    /**
+     * 不受骰子控制：条件满足就**一定**发生，跳过两道节奏闸
+     * （`MIN_DAYS_BETWEEN_EVENTS` 与 `GLOBAL_EVENT_CHANCE`）。
+     *
+     * 【什么事件配得上这一条】只有"玩家在接单那一刻就已经买下的后果"。
+     * 护送赏金 320 的前提是路上真会被抢一次；如果这一条也要掷 25%，
+     * 那么大部分护送根本不发生伏击，320 就退化成白拿——牌面上写的风险是假的。
+     * 判定仍然走 `checkEventTrigger`，所以 `probability` 必须写 1，
+     * 其余门槛（海域/委托/进度/兄弟会豁免）照旧生效。
+     */
+    mandatory?: boolean
     probability: number
   }
   choices: EventChoice[]
@@ -601,8 +629,8 @@ export interface GameState {
   /**
    * 最近触发过的**事件 id**（滑动窗口，见 utils/eventEngine 的 RECENT_EVENT_WINDOW）。
    *
-   * 【为什么需要】全 63 条事件里只有 5 条带 requiresFlags/conflictsWithFlags 的"一次性"保护，
-   * 其余 58 条可以无限重复。一局大约走 11~17 条事件，撞上同一条两次时，
+   * 【为什么需要】全 64 条事件里只有 5 条带 requiresFlags/conflictsWithFlags 的"一次性"保护，
+   * 其余 59 条可以无限重复。一局大约走 11~17 条事件，撞上同一条两次时，
    * 连选项的结果描述都一字不差 —— 玩家立刻看出这是台机器。
    * 窗口 25 条：短局内完全不重复，长局也能循环回来，不会把内容抽干。
    */

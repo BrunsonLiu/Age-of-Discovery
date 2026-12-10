@@ -8,7 +8,7 @@ import type {
 } from '@/types'
 import { ports, portGoods, localDemands } from '@/data/ports'
 /*
- * 事件表（63 条、gzip 35KB）**不进首屏包**。
+ * 事件表（64 条、gzip 35KB）**不进首屏包**。
  *
  * 【为什么】它只在 `advanceDay` 抽事件时用得到，而第一次抽事件至少要等到玩家出航
  * （起手停在母港，daysSinceLastEvent 虽是 99，但只有航行日才走这条分支）。

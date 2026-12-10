@@ -325,7 +325,7 @@ function imageInfo(buf: Buffer): { format: 'png' | 'webp' | 'unknown'; width: nu
 }
 
 console.log('== 1. 事件数据结构 ==')
-assert(events.length === 63, `事件总数 63（实际 ${events.length}）`)
+assert(events.length === 64, `事件总数 64（实际 ${events.length}）`)
 const ids = events.map(e => e.id)
 assert(new Set(ids).size === ids.length, '事件 id 无重复')
 const sceneSet = new Set(SCENE_KEYS)
@@ -478,8 +478,8 @@ assert(getRandomEvents(baseState, events, 1) === null, '事件间隔 <5 天时�
 
 console.log('== 9b. 事件不重复：滑动窗口 ==')
 /*
- * 全表 63 条事件里只有 5 条自带 requiresFlags/conflictsWithFlags 的一次性保护，
- * 其余 58 条原来可以无限重复 —— 第二次看到"独眼玛格的仇人"、结果描述一字不差，
+ * 全表 64 条事件里只有 5 条自带 requiresFlags/conflictsWithFlags 的一次性保护，
+ * 其余 59 条原来可以无限重复 —— 第二次看到"独眼玛格的仇人"、结果描述一字不差，
  * 玩家立刻看出这是台机器。getRandomEvents 现在会先摘掉 recentEvents 里的 id。
  */
 const { RECENT_EVENT_WINDOW } = await import('../src/utils/eventEngine')
@@ -1706,7 +1706,14 @@ assert(/\$\{achievements\.length\} 项成就/.test(helpSrc), '帮助里的成就
 
   /* 数据侧：pirate 事件的"迎战"选项必须真的挂 boarding，否则上面那条是空的 */
   const pirateEvents = events.filter(e => e.type === 'pirate')
-  assert(pirateEvents.length === 3, `海盗事件 ${pirateEvents.length} 条（判据与门槛都按这个数量定）`)
+  /*
+   * 3 → 4（2026-12-10）：多了 id 254「黑旗跟上了商队」（护送伏击）。
+   * 它不是随手加的一条 —— 它是**唯一必然发生**的海盗遭遇，
+   * 所以「海盗克星」（击退 2 次）从此有了一条可靠的路：
+   * 接一次护送 = 一次 boarding 硬碰（约 65% 掷到"没被抢"的结局）。
+   * 在此之前单局期望只有 0.3 次，那个成就几乎不可达。
+   */
+  assert(pirateEvents.length === 4, `海盗事件 ${pirateEvents.length} 条（判据与门槛都按这个数量定）`)
   for (const e of pirateEvents) {
     const fights = (e.choices ?? []).filter(c => c.miniGame === 'boarding')
     assert(fights.length >= 1, `#${e.id}「${e.title}」有迎战选项（挂 boarding）`)
@@ -2285,7 +2292,7 @@ console.log('== 17i. 兄弟会护航：海盗遭遇率 -20% / 不再拦船 ==')
 /*
  * faction 里 60/90 档原来只有一句"设计稿"。现在实现在抽事件那一层：
  * 抽到 pirate 事件先问一句"这艘船挂着兄弟会的旗，还用不用打"。
- * 放在筛选层而不是改 63 条事件各自的 probability —— 下次加海盗事件不会漏。
+ * 放在筛选层而不是改 64 条事件各自的 probability —— 下次加海盗事件不会漏。
  */
 {
   const ev = await import('../src/utils/eventEngine')
@@ -19506,7 +19513,7 @@ console.log('== 帧率撑不住时，画质预设是最后一道闸 ==')
 
 /* ============ 事件表按需加载：不进首屏包，但必须真的能到货 ============ */
 /*
- * 【为什么】events.ts 是 63 条事件、gzip 35KB，只在 `advanceDay` 抽事件时用。
+ * 【为什么】events.ts 是 64 条事件、gzip 35KB，只在 `advanceDay` 抽事件时用。
  * 它原来静态 import 在 store 里 → 进首屏主包。改成动态 import 后主包
  * 616KB→503KB（raw）/ 201.6→169.3KB（gzip），事件表变成独立的 33KB 块。
  *
@@ -19787,6 +19794,115 @@ console.log('== 3D 进场：陆地块只算一次，环境贴图不许偷偷回�
     '不再给场景挂 scene.environment（同一件事的另一半）')
   assert(/buildLandGeometryCached\(/.test(map3dCode),
     '3D 走缓存版的陆地几何（直接调 buildLandGeometry 就等于每次重算）')
+}
+
+console.log('== 护送伏击：接单那一刻就买下的那一场（事件 254）==')
+/*
+ * 【为什么这一节必须存在】
+ * 护送任务的赏金 320，原来它买到的风险只有"海盗遭遇率 ×1.93"——折成金币是
+ * **2.4 金/每次判定**（`npm run sim:risk`）。320 买 2.4，任务卡上"黑旗会顺着旗
+ * 找过来"就是一句空话。补了事件 254 之后，风险变成"航程过 30% 必然被追一次"。
+ *
+ * 这四类断言各自对应一个会被改坏的地方：
+ *   ① 数据：mandatory / probability 1 / requiresTaskType / 进度门槛 —— 少一个就不"必然"；
+ *   ② 后果封顶：金币 ≤130、耐久 ≤30、船员 ≤6 —— 守住"320 金是一笔买卖，不是死刑"；
+ *   ③ 接线：间隔 0 天也出伏击（这一条把两道节奏闸钉死），没有护送时一次都不漏；
+ *   ④ 单一实现 + 文案不撒谎。
+ *
+ * 判据都先验过区分力：把 `mandatory: true` 删掉，③ 的第一条立刻变红；
+ * 把 requiresTaskType 删掉，③ 的最后一条立刻变红（没护送也会漏出伏击）。
+ */
+{
+  const evMod = await import('../src/utils/eventEngine')
+  const AMBUSH_ID = 254
+  const ambush = events.find(e => e.id === AMBUSH_ID)
+  assert(!!ambush, '事件 254「黑旗跟上了商队」在事件表里')
+  if (ambush) {
+    const tc = ambush.triggerCondition
+    /* ---- ① 数据面：它凭什么叫"必然" ---- */
+    assert(ambush.type === 'pirate',
+      '伏击按海盗事件处理（兄弟会豁免、击退记账、日志图标走同一套，不另开一种类型）')
+    assert(tc.mandatory === true, '标了 mandatory —— 不看骰子（否则 25% 的闸会把它吃掉）')
+    assert(tc.probability === 1, 'mandatory 事件的 probability 必须是 1（判定仍走 checkEventTrigger）')
+    assert(tc.requiresTaskType === 'escort', '只在护送委托在航时触发')
+    const prog = tc.minRouteProgress ?? 0
+    assert(prog > 0 && prog < 0.5, `伏击落在航程中段（minRouteProgress = ${prog}）`)
+
+    /* ---- ② 后果封顶 ---- */
+    const G = GAME_BALANCE
+    const costOf = (o: typeof ambush.choices[number]['outcomes'][number]) =>
+      (-o.goldChange) + (-o.durabilityChange) * G.REPAIR_COST_PER_DURABILITY
+      + (-o.crewChange) * G.CREW_COST_PER_PERSON + (-o.foodChange) * G.FOOD_PRICE
+      + (-o.waterChange) * G.WATER_PRICE
+    let capGold = 0, capDur = 0, capCrew = 0
+    const rows: { text: string; ev: number; fame: number }[] = []
+    for (const c of ambush.choices) {
+      let ev = 0, fame = 0
+      for (const o of c.outcomes) {
+        ev += o.probability * costOf(o)
+        fame += o.probability * (o.fameChange ?? 0)
+        capGold = Math.min(capGold, o.goldChange)
+        capDur = Math.min(capDur, o.durabilityChange)
+        capCrew = Math.min(capCrew, o.crewChange)
+      }
+      rows.push({ text: c.text.slice(0, 10), ev: Math.round(ev), fame })
+    }
+    console.log(`   期望代价（金）：${rows.map(r => `${r.text} ${r.ev}`).join(' / ')}`)
+    const best = Math.min(...rows.map(r => r.ev))
+    assert(best >= 90 && best <= 160,
+      `最优一支的期望代价 ${best} 金 —— 落在 90~160（低于 90 就是白拿，高于 160 就是死刑）`)
+    assert(capGold >= -130, `金币最坏 ${capGold}（承诺"后果有上限"：≤130）`)
+    assert(capDur >= -30, `耐久最坏 ${capDur}（≤30）`)
+    assert(capCrew >= -6, `船员最坏 ${capCrew}（≤6）`)
+    /* 断后那一支钱上最亏，必须拿得到名声 —— 否则它是纯劣势选项，没人会点 */
+    assert(rows.some(r => r.fame > 0), '至少一支用名声结账（不是只有金币一条账）')
+    assert(ambush.choices.some(c => c.miniGame === 'boarding'),
+      '迎战带 boarding 小游戏（手稳的人能把好结局拉过来）')
+
+    /* ---- ③ 接线 ---- */
+    const escortTask = { ...tasks.find(t => t.id === 10)!, status: 'active' as const }
+    const escorting = { ...baseState, routeProgress: 0.5, activeTasks: [escortTask] } as never
+    const notEscorting = { ...baseState, routeProgress: 0.5 } as never
+    const early = { ...baseState, routeProgress: 0.1, activeTasks: [escortTask] } as never
+
+    assert(!checkEventTrigger(ambush, notEscorting), '没有护送委托时伏击不触发')
+    assert(!checkEventTrigger(ambush, early), '刚离港（进度 10%）时伏击不触发')
+    assert(checkEventTrigger(ambush, escorting), '护送在航 + 航程过半 → 伏击触发')
+
+    /*
+     * 这一条是整节的核心：`daysSinceLastEvent = 0` 在改动前一定是 null
+     * （MIN_DAYS_BETWEEN_EVENTS = 5）。它现在必须返回 254 —— 这就是
+     * "320 金不是白拿"的唯一证据。删掉 mandatory 分支，它立刻变红。
+     */
+    const drawn = evMod.getRandomEvents(escorting, events, 0)
+    assert(drawn?.id === AMBUSH_ID, `间隔 0 天也照样出伏击（实际 ${drawn?.id ?? 'null'}）`)
+    assert(evMod.getRandomEvents(notEscorting, events, 0) === null,
+      '没有护送时，间隔 0 天照旧什么都不出（节奏闸对普通事件仍然有效）')
+
+    const already = { ...escorting, recentEvents: [AMBUSH_ID] } as never
+    assert(evMod.getRandomEvents(already, events, 0) === null,
+      '同一趟只伏击一次（最近的 id 挡住第二次，不新加存档字段）')
+    const brethren90 = { ...escorting, factionRep: { crown: 0, guild: 0, scholars: 0, brethren: 90 } } as never
+    assert(evMod.getRandomEvents(brethren90, events, 0) === null,
+      '兄弟会 90 档的「海盗不再拦你的船」仍然优先（伏击不凌驾玩家挣来的特权）')
+
+    /* 普通抽样里也不许漏出伏击 —— requiresTaskType 真的在起作用 */
+    let leaked = 0
+    for (let i = 0; i < 80; i++) {
+      if (evMod.getRandomEvents(notEscorting, events, 99, 100)?.id === AMBUSH_ID) leaked++
+    }
+    assert(leaked === 0, `没有护送时 80 次抽样一次都没漏出伏击（实际 ${leaked} 次）`)
+
+    /* ---- ④ 单一实现 + 文案 ---- */
+    const engineSrc = stripComments(readFileSync(join(process.cwd(), 'src', 'utils', 'eventEngine.ts'), 'utf8'))
+    assert(!/t\.type === 'escort'/.test(engineSrc),
+      '「在不在护送」只有 hasActiveTaskType 一份实现（不许再手写 .some）')
+    assert(/hasActiveTaskType\(gameState\.activeTasks, triggerCondition\.requiresTaskType\)/.test(engineSrc),
+      '委托闸与 pirateDrawTries 读同一个函数')
+    const taskSrc = readFileSync(join(process.cwd(), 'src', 'data', 'tasks.ts'), 'utf8')
+    assert(/这一趟躲不掉/.test(taskSrc),
+      '护送任务卡直说"躲不掉"（玩家得在接单之前就知道这 320 买的是什么）')
+  }
 }
 
 console.log(`\n最终结果：${passed} 通过 / ${failed} 失败`)

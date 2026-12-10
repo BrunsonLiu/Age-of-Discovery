@@ -1879,4 +1879,73 @@ export const events: GameEvent[] = [
       },
     ],
   },
+  /*
+   * ============ 护送伏击（id 254）============
+   *
+   * 【为什么是 mandatory（不看骰子）】
+   * 护送任务 id 10 的赏金是 320，而它的另一半代价原来只有"海盗遭遇率 ×1.93"，
+   * 实测折成金币是 **2.4 金/每次判定** —— 320 金买 2.4 金的保险，等于白送。
+   * 这条事件就是那笔钱真正买下的东西：航程走到 30% 之后**必然**被追一次。
+   * 两道节奏闸（GLOBAL_EVENT_CHANCE / MIN_DAYS_BETWEEN_EVENTS）对它无效，
+   * 见 `utils/eventEngine.getRandomEvents` 第一段。
+   *
+   * 【为什么只出一次】
+   * 靠 `recentEvents` 的 25 条滑窗 —— 一趟护送通常 1~2 条事件，撞不到重来。
+   * 不新加存档字段，理由写在 getRandomEvents 的注释里。
+   *
+   * 【为什么 minRouteProgress 是 0.3 而不是 0】
+   * 伏击发生在航程中段，不是缆绳刚解开就有人扑上来。0.3 这个数是为了
+   * 让日结算真的踩到它：四天的航程在第 2 天越过 25% → 第 3 天越过 50%，
+   * 中间那一天必然落在 0.3 以上；写 0.8 就会有一半的短途航程根本碰不到。
+   *
+   * 【后果的上限（由 test/logic.test.ts 守着，改数值会红）】
+   * 金币最坏 −120、耐久最坏 −30、船员最坏 −6。三支选项的期望代价（实测，
+   * 耐久按修船价、船员按补员价、粮水按补给单价折算）：
+   *   迎战 131 / 断后 171 / 买路钱 117 —— 最优一支 117。
+   * 对照现有三条海盗事件的最优支（79 / 82 / 111），117 在同一量级：
+   * 不能比"黑旗飘扬"狠一个数量级，也不能只是挠痒。
+   * 「买路钱」纸面上最便宜，所以**迎战的定价必须靠手技**：那支挂了 boarding，
+   * 手稳的人能把 0.45 的"缴获"拉过来（`biasProbabilities`），瘸手的人吃 0.20 那一支。
+   *
+   * 【图】sceneKey 复用 pirate_board（d28 两船并排接舷）。这一场真正的画面是
+   * "商队被两片帆咬住"，等美术交付新图再单独开 key，现在不占一张空图位。
+   */
+  {
+    id: 254,
+    type: 'pirate',
+    sceneKey: 'pirate_board',
+    title: '黑旗跟上了商队',
+    description: '两片帆从东南方压上来，不挂旗。商队长的号旗连打三遍——他们要的是货，不是你这条船；而你收了钱，就是把货挂上了自己的桅顶。',
+    triggerCondition: {
+      requiresTaskType: 'escort',
+      minRouteProgress: 0.3,
+      mandatory: true,
+      probability: 1,
+    },
+    choices: [
+      {
+        text: '迎上去，把黑旗挡在商队外面',
+        miniGame: 'boarding',
+        outcomes: [
+          { probability: 0.45, goldChange: 45, foodChange: 0, waterChange: 0, moraleChange: 12, durabilityChange: -12, crewChange: -2, fameChange: 6, description: '你们抢风卡住它的船头，一轮霰弹扫过甲板。海盗抛下两箱赃物掉头走了，商船队长朝你挥帽子。', historicalNote: '16 世纪起西班牙王室强制商船结队航行（Carrera de Indias 的双船队制），由武装船护航。海盗因此专挑掉队的单船下手。' },
+          { probability: 0.35, goldChange: 0, foodChange: -5, waterChange: -3, moraleChange: -6, durabilityChange: -22, crewChange: -4, description: '接舷战打了一个时辰，海盗退了，可你的舷侧被打穿三个洞，四名水手没能站起来。' },
+          { probability: 0.2, goldChange: -60, foodChange: -8, waterChange: -5, moraleChange: -14, durabilityChange: -30, crewChange: -6, description: '海盗跳帮比你想的快。他们洗劫货舱、砸了两门炮，临走还在主桅上刻了个记号。' }
+        ]
+      },
+      {
+        text: '让商船先跑，我们横过来断后',
+        outcomes: [
+          { probability: 0.5, goldChange: 0, foodChange: -4, waterChange: -3, moraleChange: 8, durabilityChange: -24, crewChange: -3, fameChange: 8, description: '你把船横在航道上，替三艘商船吃下整轮炮火。它们都走脱了——名声比金子值。' },
+          { probability: 0.5, goldChange: -30, foodChange: -8, waterChange: -5, moraleChange: -8, durabilityChange: -18, crewChange: -4, description: '最慢的那艘被截住了。你带着满甲板的伤员追上去，只抢回半船货和一群吓白了脸的商人。' }
+        ]
+      },
+      {
+        text: '抛钱袋过去，谈一笔买路钱',
+        outcomes: [
+          { probability: 0.6, goldChange: -80, foodChange: 0, waterChange: 0, moraleChange: -3, durabilityChange: 0, crewChange: 0, description: '钱袋落在对面甲板上，黑旗转了个向。货主事后认了这笔账，但意思很明白：他请的是护航，不是代付。' },
+          { probability: 0.4, goldChange: -120, foodChange: -5, waterChange: -3, moraleChange: -10, durabilityChange: -8, crewChange: 0, description: '他们收了钱，又要了两舱货，临走还朝船楼开了一炮——讲道理的和不讲道理的打不了交道。' }
+        ]
+      }
+    ]
+  },
 ]

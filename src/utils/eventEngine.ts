@@ -52,6 +52,25 @@ export function checkEventTrigger(
     }
   }
 
+  /*
+   * 航程进度门槛：这一趟走到哪儿了。
+   *
+   * 读的是 `gameState.routeProgress`（0~1，SailingController 每帧写的那一个），
+   * 不在这里重算"已走里程 ÷ 总里程"——同一件事只许有一个来源，
+   * 否则进度条显示 40% 而事件说"还没到"，玩家会以为界面在骗他。
+   * 没有航线（停泊/刚出港）时 progress 是 0，天然不满足任何正数门槛。
+   */
+  if (triggerCondition.minRouteProgress !== undefined) {
+    if (!currentRoute) return false
+    const progress = Number.isFinite(gameState.routeProgress) ? gameState.routeProgress : 0
+    if (progress < triggerCondition.minRouteProgress) return false
+  }
+
+  // 委托门槛：眼下替谁办事。见 types 里 requiresTaskType 的注释。
+  if (triggerCondition.requiresTaskType) {
+    if (!hasActiveTaskType(gameState.activeTasks, triggerCondition.requiresTaskType)) return false
+  }
+
   // 事件链：需要全部持有才触发
   const flags = gameState.eventFlags ?? {}
   if (triggerCondition.requiresFlags) {
@@ -176,7 +195,7 @@ const MIN_DAYS_BETWEEN_EVENTS = 5
 /**
  * 「最近这么多条之内不重复」的窗口大小。
  *
- * 全表 63 条，一局大约走 11~17 条 —— 25 的窗口等于"一局内不撞重复"，
+ * 全表 64 条，一局大约走 11~17 条 —— 25 的窗口等于"一局内不撞重复"，
  * 又不会在长局里把内容抽干（窗口滑出后还能再遇到）。
  * 别把窗口调到接近全表：那样到后期就抽不到事件了，航行会变得平淡。
  */
@@ -260,9 +279,23 @@ export function factionShiftForOutcome(params: {
   return { crown: 0, brethren: 0 }
 }
 
+/**
+ * 身上是否有某一类在航委托（escort / trade / treasure / main）。
+ *
+ * 判据只有这一份：`pirateDrawTries` 问"这艘船在不在护送"、`checkEventTrigger`
+ * 问"某一类委托在不在航"，两条都从这里取。各写一份 `.some(t => t.type === ...)`
+ * 的下场是其中一处改成 `status === 'active'` 而另一处忘了，两边开始不一致。
+ */
+export function hasActiveTaskType(
+  tasks: { type: string; status: string }[] | undefined,
+  type: string,
+): boolean {
+  return (tasks ?? []).some(t => t.type === type && t.status === 'active')
+}
+
 /** 身上是否有一份在航的护送委托 */
 export function hasActiveEscort(tasks: { type: string; status: string }[] | undefined): boolean {
-  return (tasks ?? []).some(t => t.type === 'escort' && t.status === 'active')
+  return hasActiveTaskType(tasks, 'escort')
 }
 
 
@@ -272,7 +305,7 @@ export function hasActiveEscort(tasks: { type: string; status: string }[] | unde
  * 【为什么放在抽事件的循环里，而不是改事件概率】
  * 事件表里每个 pirate 事件自带 `triggerCondition.probability`，
  * 那是"这一条在符合条件的海域出现多密"；而特权说的是"这一整类遭遇少多少"。
- * 两者相乘写在 63 条数据里，等于让每条海盗事件各背一份派系逻辑 ——
+ * 两者相乘写在 64 条数据里，等于让每条海盗事件各背一份派系逻辑 ——
  * 下次加一条海盗事件就会漏掉。所以判据放在**筛选**这一层：
  * 抽到海盗事件时先问一句"这艘船挂着兄弟会的旗，还用不用打"。
  *
@@ -301,17 +334,48 @@ export function getRandomEvents(
   /** 天气偏置：乘在全局触发率上（暴风雨天更容易出事，晴天更太平） */
   chanceMultiplier = 1,
 ): GameEvent | null {
+  const recent = gameState.recentEvents ?? []
+
+  /*
+   * ===== 第一段：「欠着的」遭遇，先于一切随机性 =====
+   *
+   * `mandatory` 的事件（今天只有护送伏击一条）不问骰子：
+   * 条件满足就一定发生，两道节奏闸对它无效。
+   *
+   * 【为什么必须放在这两道闸之前】
+   * `MIN_DAYS_BETWEEN_EVENTS = 5` 与 `GLOBAL_EVENT_CHANCE = 0.25` 管的是
+   * "航行该有多吵"——它们的存在是为了别让长途航行天天被打断。而护送伏击
+   * 不是"今天恰巧出事"，是玩家接单那一刻就已经买下的后果：赏金 320 的
+   * 另一半就是这一场。如果它也要掷 25%，一趟四天的护送里它大约只有四成
+   * 机会发生，那 320 金就退化成白拿，任务卡上写的风险全是假的。
+   *
+   * 【为什么用 recentEvents 而不是新存一个 flag】
+   * 伏击只该在**同一趟**里出现一次。`recentEvents` 已经是持久化的
+   * "最近 25 条别再来了"滑窗，一趟航程通常只出 1~2 条事件——25 条的窗口
+   * 等于"这一局里不会重来"。用它，就不用动 partialize / SAVE_FIELDS /
+   * migrate 三处，也不会给存档多加一个玩家永远看不懂的字段。
+   * 代价写在明处：一局里出满 25 条事件之后（约 270 个航行日）它才可能重来。
+   *
+   * 兄弟会 90 档的「海盗不再拦你的船」照旧生效——那是玩家挣来的豁免，
+   * 伏击不能凌驾于它之上，否则同一句特权在两条代码里各说各话。
+   */
+  for (const event of events) {
+    if (!event.triggerCondition.mandatory) continue
+    if (recent.includes(event.id)) continue
+    if (pirateEncounterSuppressed(event.type, gameState.factionRep?.brethren ?? 0)) continue
+    if (checkEventTrigger(event, gameState)) return event
+  }
+
   if (daysSinceLastEvent < MIN_DAYS_BETWEEN_EVENTS) return null
   if (Math.random() > GLOBAL_EVENT_CHANCE * chanceMultiplier) return null
 
   /*
    * 先摘掉最近出现过的那些。
    * 只有 5 条事件自带 requiresFlags/conflictsWithFlags 的一次性保护，
-   * 其余 58 条原来可以无限重复 —— 玩家第二次看到"独眼玛格的仇人"、
+   * 其余 59 条原来可以无限重复 —— 玩家第二次看到"独眼玛格的仇人"、
    * 连结果描述都一字不差，那一刻这台机器就露馅了。
    * 池子被摘空时退回全量：宁可重复，也不能不出事件。
    */
-  const recent = gameState.recentEvents ?? []
   const fresh = events.filter(e => !recent.includes(e.id))
   const shuffled = [...(fresh.length ? fresh : events)].sort(() => Math.random() - 0.5)
   for (const event of shuffled) {
