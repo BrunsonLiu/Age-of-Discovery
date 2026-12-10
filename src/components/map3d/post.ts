@@ -56,6 +56,23 @@ export interface Map3DPost {
   setFxaa(on: boolean): void
   setGrain(v: number): void
   setBloomScale(k: number): void
+  /**
+   * 把合成链自己的三个 program 先编出来。
+   *
+   * 【为什么 `renderer.compileAsync(scene, camera)` 编不到它们】
+   * 这三个材质（亮部提取 / 模糊 / 合成）挂的是**本文件内部的 `quadScene`**，
+   * 不在调用方那个 `scene` 里 —— 所以预编译扫过去一个都碰不到，
+   * 它们全是**首帧**那一帧同步编译的。
+   *
+   * 甲板实测（剖析版、1440×900、冷进）：
+   *   覆盖层出现 170ms（建场景）→ `compileAsync` 341ms → **首帧 1272ms**
+   * 首帧那 1.2 秒里，除了纹理上传与首次光栅化，就含着这三个 program 的编译。
+   * 调这个之后，它们被挪进"覆盖层还盖着"的那段时间。
+   *
+   * 返回 Promise：用同一个 `KHR_parallel_shader_compile` 走驱动线程，
+   * 不占主线程；扩展不可用时 three 自己退回同步编译（同样在覆盖层后面）。
+   */
+  prewarm(): Promise<void>
   dispose(): void
 }
 
@@ -393,6 +410,29 @@ export function createMap3DPost(renderer: THREE.WebGLRenderer): Map3DPost {
     },
     setEnabled(v: boolean) {
       on = v
+    },
+    /*
+     * 把合成链的 3 个材质先编译掉（甲板与 3D 海图都在 `compileAsync(scene)` 之后调它）。
+     *
+     * 【为什么不能只靠 `compileAsync(scene, camera)`】那三个 ShaderMaterial 挂在
+     * **本函数内部的 `quadScene`** 上，不在调用方的 scene 里，`compileAsync(scene)` 看不见它们。
+     * 而 `compileAsync(quadScene)` 只看 quad **当前挂着的那一个**材质，所以要逐个换上去编。
+     *
+     * 【它没有净时长收益 —— 实测】甲板冷进：`compiled` 段 341 → 407ms（+66），
+     * `firstframe` 1255 → 1236ms（−19），合计在噪声里打平。3D 海图同理。
+     * 保留它的理由不是"更快"，而是**语义**：`mark('compiled')` 说的应该是
+     * "该编的都编完了"，否则这句话是假的，下次谁量 firstframe 都会被这 3 个 program 误导。
+     * 别拿它当"首帧卡"的解法 —— 首帧那 1.2 秒是 three 首次建 uniform 表，
+     * 与这里无关（见 DeckView 里 tick 那段注释与 `.workbuddy/probe-deck-firstframe.mjs`）。
+     */
+    async prewarm() {
+      // 逐个换上再编译：`compile(quadScene)` 只看 quad 当前挂的那一个材质
+      const keep = quad.material
+      for (const m of [brightMat, blurMat, compositeMat]) {
+        quad.material = m
+        await renderer.compileAsync(quadScene, quadCam)
+      }
+      quad.material = keep
     },
     render(scene, camera) {
       if (!on) {

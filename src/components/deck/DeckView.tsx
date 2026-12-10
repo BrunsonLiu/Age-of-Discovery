@@ -459,6 +459,20 @@ export default function DeckView() {
     const width = mount.clientWidth || window.innerWidth
     const height = mount.clientHeight || window.innerHeight
 
+    /*
+     * 阶段计时（与 Map3DView 的 `3d-boot:*` 同一套做法，前缀换成 `deck-boot:*`）。
+     * 甲板冷进实测有一个 **1447ms 的连续长任务**，粗粒度打点说不出它花在哪几段，
+     * 所以这里按"建完一坨就记一笔"切：mount → clouds → ship → coast → harbor
+     * → compiled → firstframe → secondframe。读法同 `.workbuddy/probe-3d-programs.mjs`。
+     *
+     * `secondframe` 是 2026-12-10 加的：首帧的 1.2 秒到底是不是"每帧都这样"，
+     * 只有拿第二帧来比才能回答（实测 21ms，就此结案，见 tick 里那段长注释）。
+     */
+    const mark = (name: string) => {
+      try { performance.mark(`deck-boot:${name}`) } catch { /* 老环境没有 */ }
+    }
+    mark('mount')
+
     const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' })
     /*
      * 同 Map3DView：生产构建不查编译日志。甲板有 60 个 program，
@@ -835,6 +849,7 @@ export default function DeckView() {
      */
     const clouds = createCloudLayer()
     scene.add(clouds.group)
+    mark('clouds')
 
     // ---- 星：固定屏幕尺寸的小点，只在上半球 ----
     const starCount = 420
@@ -1357,6 +1372,7 @@ export default function DeckView() {
     const deckShip: DeckShip = createDeckShip()
     deckShip.group.scale.setScalar(0.05)
     scene.add(deckShip.group)
+    mark('ship')
     const ship = deckShip.group
 
     /*
@@ -1367,6 +1383,7 @@ export default function DeckView() {
      */
     const coast = createDeckCoast()
     scene.add(coast.group)
+    mark('coast')
 
     /*
      * ---- 靠港近景：那座城 ----
@@ -1377,6 +1394,7 @@ export default function DeckView() {
      */
     const harbor: DeckHarbor = createDeckHarbor()
     scene.add(harbor.group)
+    mark('harbor')
     // 取证句柄：巡检要能量岸线的可见性/坐标（与海图的 __map3d 同一做法）
     ;(window as unknown as { __deckScene?: THREE.Scene }).__deckScene = scene
     /*
@@ -1757,6 +1775,8 @@ export default function DeckView() {
         lastAdjust = now
       }
     }
+    /** 首帧是否还没画出来（只为了让 `deck-boot:firstframe` 只记一次） */
+    let firstFramePending = true
     const tick = () => {
       frame++
       const t = performance.now() / 1000
@@ -2324,7 +2344,42 @@ export default function DeckView() {
        * 判据（写死在这里）：关掉辉光（uBloom=0）时与直出**逐像素一致**，
        * 由 `.workbuddy/probe-deck-post.mjs` 验。
        */
+      if (frame === 1) mark('f-post')
+      /*
+       * 【首帧那 1.2 秒是什么 —— 已经查到底了，别再猜】
+       * 剖析版 1440×900 冷进的分段：`compiled → firstframe` **1269ms**，而
+       * `firstframe → 第二帧` 只要 **21ms**。也就是说这笔钱只在首帧付一次。
+       * 逐项排除（每项都真跑过）：
+       *   · 不是填充率：视口 1440×900 → 360×225（像素少 16 倍）只降 180ms；
+       *   · 不是绘制调用：首帧 599 次 draw 合计只有 **2~4ms**（全部异步提交）；
+       *   · 不是上传：窗口内 texImage/texSubImage/bufferData 合计 **< 10ms**；
+       *   · 不是 shader 链接：窗口内 linkProgram **0 次**（compileAsync 已做完）；
+       *   · 不是 shader 错误日志：`checkShaderErrors` 早已是 `import.meta.env.DEV`；
+       *   · 不是进场时机/主线程竞争：SETTLE=0 与 4000 的 firstframe 只差 23ms。
+       * CPU 采样把它指到了 `three.module` 里一个 `class Ea`，父链是
+       * `renderBufferDirect → getUniforms → new Ea(...)`。查产物源码，`Ea` 的构造函数就是
+       * three 的 **uniform 表**：
+       *     getProgramParameter(program, ACTIVE_UNIFORMS)
+       *     for (n) { getActiveUniform(program, i); getUniformLocation(program, name) }
+       * three 在 program **第一次被 draw** 时才建这张表（`compileAsync` 只 link，不内省），
+       * 68 个 program × 几十个 uniform ≈ 两千次 GL 查询，在 ANGLE/SwiftShader 上每次
+       * 都要过一层，合计就是这 1086ms（真机 Intel UHD 630 上这项历史上量到过 3590ms）。
+       *
+       * 【应用层没有杠杆】除了"少写 program"（等于砍视觉内容），没有 API 能跳过这次内省。
+       * 唯一能做的是**别让玩家看见**：覆盖层一直盖到首帧画出来（见 firstFramePending），
+       * 期间进度条走 CSS 动画（主线程被占也能滑）。这就是本屏的收口状态。
+       * 想复现就 `node .workbuddy/probe-deck-firstframe.mjs`，它会打印 draw 耗时分布与
+       * `compiled → firstframe → secondframe` 三个 mark。
+       */
       post.render(scene, camera)
+      /* 第二帧的点：它离 firstframe 只有 21ms，是"首帧那 1.2 秒是一次性成本"的铁证 */
+      if (frame === 2) mark('secondframe')
+      if (firstFramePending) {
+        firstFramePending = false
+        mark('firstframe')
+        /* 首帧真的画出来了，这时才撤覆盖层（见 go() 那段注释） */
+        setBooting(false)
+      }
       raf = requestAnimationFrame(tick)
     }
     /*
@@ -2359,21 +2414,32 @@ export default function DeckView() {
     if (renderer.extensions.has('KHR_parallel_shader_compile')) {
       setBooting(true)
       let settled = false
+      /*
+       * 【覆盖层什么时候撤】`go()` 只负责起帧循环，**不撤覆盖层**。
+       *
+       * 原来 `go()` 里就是 `setBooting(false)` + 起循环：而 `setBooting(false)` 会
+       * 在下一帧渲染前生效，于是"覆盖层消失"早于"画面真的画出来"。
+       * 实测冷进（剖析版 1440×900）：覆盖层在 541ms 就走了，首帧却在 **1272ms**
+       * 之后才画出来 —— 玩家看到的是"装配中"消失、画面空白/冻住一秒多。
+       * 这与 Map3DView 修掉的是同一个 bug（那边注释写着"图没了、画面冻住"）。
+       *
+       * 现在撤覆盖层的动作挪进 tick 的首帧末尾（见 firstFramePending）。
+       */
       const go = () => {
         if (settled) return
         settled = true
-        setBooting(false)
         startLoop()
       }
-      const guard = window.setTimeout(go, 6000)
+      const guard = window.setTimeout(() => { setBooting(false); go() }, 6000)
       void renderer
         .compileAsync(scene, camera)
         .catch(() => { /* 链接失败由首帧报错，这里不吞别的 */ })
-        .then(() => { window.clearTimeout(guard); go() })
+        /* 合成链的 3 个 program 不在 scene 里，compileAsync(scene) 编不到，单独预热 */
+        .then(() => post.prewarm().catch(() => { /* 预热失败就退回首帧同步编译 */ }))
+        .then(() => { mark('compiled'); window.clearTimeout(guard); go() })
     } else {
       startLoop()
     }
-
     return () => {
       cancelAnimationFrame(raf)
       window.removeEventListener('resize', onResize)

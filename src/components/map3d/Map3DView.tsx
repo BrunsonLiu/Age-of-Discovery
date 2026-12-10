@@ -3040,6 +3040,8 @@ export default function Map3DView() {  const mountRef = useRef<HTMLDivElement>(n
         void renderer
           .compileAsync(scene, camera)
           .catch(() => { /* 链接失败由首帧报错，这里不吞别的 */ })
+          /* 合成链的 3 个 program 不在 scene 里，compileAsync(scene) 编不到，单独预热 */
+          .then(() => post.prewarm().catch(() => { /* 预热失败就退回首帧同步编译 */ }))
           .then(() => { window.clearTimeout(guard); mark('compiled'); startLoop() })
       } else {
         startLoop()

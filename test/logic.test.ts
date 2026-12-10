@@ -17713,10 +17713,21 @@ console.log('== 首次进甲板：先盖上提示再编译，编译完才起帧�
    * 而画面看起来"只是慢了"，很难靠肉眼发现。
    */
   const deck = readFileSync(join(process.cwd(), 'src', 'components', 'deck', 'DeckView.tsx'), 'utf8')
+  /*
+   * 顺序类判据一律走 `stripComments` + 下标比较，**不用"隔着 N 个字符"**。
+   * 起因：2026-12-10 给 `go()` 那段插了 20 行注释解释覆盖层时机，`setBooting(true)`
+   * 与 `compileAsync` 之间的字符数就超了 400 —— 语义一个字没动，守卫却红了。
+   * 下标比较不受注释、空行、格式化影响，也不会被注释里提到的词误判。
+   */
+  const deckCode = stripComments(deck)
   assert(/deck-booting/.test(deck), '甲板有「正在上甲板」覆盖层')
   assert(/const \[booting, setBooting\] = useState\(false\)/.test(deck), '覆盖层由 booting 状态控制')
-  assert(/setBooting\(true\)[\s\S]{0,400}compileAsync/.test(deck),
-    '先 setBooting(true) 再 compileAsync（覆盖层要在编译阻塞之前画出来）')
+  {
+    const bootIdx = deckCode.indexOf('setBooting(true)')
+    const compIdx = deckCode.indexOf('compileAsync(scene, camera)')
+    assert(bootIdx > -1 && compIdx > -1, '甲板既有 setBooting(true) 也有 compileAsync(scene, camera)')
+    assert(bootIdx < compIdx, '先 setBooting(true) 再 compileAsync（覆盖层要在编译阻塞之前画出来）')
+  }
   assert(/compileAsync\(scene, camera\)[\s\S]{0,200}\.then\(/.test(deck),
     '编译完成后走 .then（而不是发起后立刻起循环）')
   /*
@@ -17732,11 +17743,36 @@ console.log('== 首次进甲板：先盖上提示再编译，编译完才起帧�
   assert(starts.length === 2, `续帧 + 启动各一处，共 2 处（实际 ${starts.length} 处）`)
   assert(/const startLoop = \(\) => \{[\s\S]{0,80}raf = requestAnimationFrame\(tick\)/.test(deck),
     '启动点之一在 startLoop 里')
-  assert(/post\.render\(scene, camera\)[\s\S]{0,60}raf = requestAnimationFrame\(tick\)/.test(deck),
-    '另一处是 tick 末尾的续帧')
+  /* 距离放到 300：首帧那一段中间要夹"记 mark + 撤覆盖层"，不是空白 */
+  assert(/post\.render\(scene, camera\)[\s\S]{0,300}raf = requestAnimationFrame\(tick\)/.test(deck),
+    '另一处是 tick 末尾的续帧（首帧撤覆盖层要夹在这两者之间）')
   assert(/const startLoop = \(\) => \{[\s\S]{0,80}raf = requestAnimationFrame\(tick\)/.test(deck),
     '唯一的启动点就是 startLoop')
-  assert(/setTimeout\(go, 6000\)/.test(deck), '有 6 秒兜底（编译 promise 不 resolve 也不许困住玩家）')
+  assert(/setTimeout\(\(\) => \{[^}]{0,80}go\(\)[^}]{0,20}\}, 6000\)/.test(deckCode),
+    '有 6 秒兜底（编译 promise 不 resolve 也不许困住玩家）')
+  /*
+   * 【覆盖层不许比首帧早撤】2026-12-10 修的真 bug：
+   * 原来 `go()` 里写的是 `setBooting(false)` + 起循环，而 setState 在**下一帧渲染前**
+   * 就生效 → 覆盖层在 541ms 就走了，首帧却在 1272ms 才画出来，玩家看到"装配中"消失后
+   * 空白一秒多。现在 `setBooting(false)` 只在 tick 首帧末尾（`firstFramePending`）。
+   * 这条一旦被挪回 go()，正则向后找不到 setBooting(false) 就会红。
+   */
+  assert(/firstFramePending/.test(deckCode), 'tick 里用 firstFramePending 标记"首帧还没画"')
+  assert(/if \(firstFramePending\) \{[\s\S]{0,200}setBooting\(false\)/.test(deckCode),
+    '首帧那一支里撤覆盖层（撤的动作就在 firstFramePending 分支内）')
+  /*
+   * 光有上面那条不够 —— 2026-12-10 演练时把 `setBooting(false)` **两边都写上**，
+   * 上面那条照样匹配，bug 却真的回来了。真正要守住的是 go() 里**不许**撤覆盖层。
+   */
+  {
+    const goIdx = deckCode.indexOf('const go = () => {')
+    assert(goIdx > -1, '甲板有 go()（编译完成后的统一入口）')
+    /* 窗口到 startLoop() 为止 —— 再往后就进兜底那段 setTimeout 了，它在 go() 外面 */
+    const goEnd = deckCode.indexOf('startLoop()', goIdx)
+    assert(goEnd > goIdx, 'go() 里调用 startLoop() 起循环')
+    assert(!/setBooting\(false\)/.test(deckCode.slice(goIdx, goEnd)),
+      'go() 里不许撤覆盖层（撤了就等于"图还没出来就把遮罩拿掉"）')
+  }
 
   /* 覆盖层里那条细线必须是 CSS 动画：编译期间 JS 驱动的动画会一起停住 */
   const css = readFileSync(join(process.cwd(), 'src', 'index.css'), 'utf8')
