@@ -36,7 +36,15 @@ export interface VoyageModifier {
 }
 
 export const VOYAGE_MODS: readonly VoyageModifier[] = [
-  { id: 'calm', name: '风平浪静', line: '这一趟少见人少见事', eventMul: 0.55, level: 1 },
+  /*
+   * 【calm 的 line 不能以「这一趟」开头】
+   * 出航计划面板里这一行是「这一趟 ▁▃▅▇ 风平浪静 line」—— 标签已经是「这一趟」，
+   * line 再以「这一趟少见人少见事」开头，同一行里出现两遍，读起来像病句
+   * （而且「少见人少见事」本身也别扭）。改成「人少见，事也少」，与另外三条
+   * （「和哪一趟都差不多」「帆影比平时多，事也多」「这一带不太平，事会找上门」）
+   * 一样，直接从内容说起。
+   */
+  { id: 'calm', name: '风平浪静', line: '人少见，事也少', eventMul: 0.55, level: 1 },
   { id: 'ordinary', name: '寻常海况', line: '和哪一趟都差不多', eventMul: 1, level: 2 },
   { id: 'busy', name: '往来频繁', line: '帆影比平时多，事也多', eventMul: 1.3, level: 3 },
   { id: 'troubled', name: '多事之秋', line: '这一带不太平，事会找上门', eventMul: 1.75, level: 4 },

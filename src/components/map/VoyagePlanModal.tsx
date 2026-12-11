@@ -661,7 +661,7 @@ export default function VoyagePlanModal() {
 
           {/* 方针总账：这一步不选它，但让想提前规划的玩家能看 */}
           <Fold title="三种方针能差多少" icon={<Anchor size={11} />} summary="抢行最快最险 · 谨慎最慢最稳">
-            <div className="space-y-1">
+            <div className="space-y-1" data-testid="stance-ledger">
               {ledgers.map(l => {
                 const s = l.stance
                 const d = l.delta
@@ -681,13 +681,38 @@ export default function VoyagePlanModal() {
                   )
                 }
                 return (
-                  <div key={s.id} className="flex items-baseline gap-2 text-xs font-mono tabular-nums text-gold-500">
-                    <span className="font-serif text-gold-300 w-14 shrink-0">{s.icon} {s.name}</span>
-                    <span className="text-gold-200 w-10 shrink-0">{l.days} 天</span>
-                    <span>粮{deltaText(d.food)}</span>
-                    <span>损{deltaText(d.wear)}</span>
-                    <span>事{deltaText(d.events)}</span>
-                    <span>士气{deltaText(l.morale, false)}</span>
+                  <div key={s.id} data-testid="stance-ledger-row" className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xs font-mono tabular-nums text-gold-500">
+                    {/*
+                      【w-16 是算出来的，w-14 装不下四个字】
+                      这一格是 `{icon} {name}`：图标 ~9px + 空格 3px + 名 4×12px = 60px。
+                      原来写 `w-14`（56px），「按部就班」撑不开就换行 —— 那个「班」
+                      掉到第二行，这一行从 17px 变 33px，三行表格看起来是错位的
+                      （「抢行 / 按部就班 / 谨慎」应当等高，玩家要横向比）。
+                      w-16 = 64px 留 4px 余量；`whitespace-nowrap` 是第二道保险：
+                      以后若真出现第五个字，宁可挤到「天」那一列，也不许再折行。
+                      判据在 `test/e2e/voyage-plan-audit.mjs`：表格三行都已渲染、
+                      行高极差 ≤1px、且任一名字高度不得超过字号的 1.6 倍（= 单行）。
+                      旧的四条窄屏探针一直是绿的 —— `scrollWidth > clientWidth`
+                      抓不到**换行**（换行后两者正好相等），判据只能落在行高上。
+                    */}
+                    <span className="font-serif text-gold-300 w-16 shrink-0 whitespace-nowrap">{s.icon} {s.name}</span>
+                    <span className="text-gold-200 w-10 shrink-0 whitespace-nowrap">{l.days} 天</span>
+                    {/*
+                      【差值四格在手机上整组折到第二行，而不是各自乱折】
+                      实测 390 宽：这一行放不下「天 + 粮 + 损 + 事 + 士气」，
+                      浏览器按内容长短自己断行 —— 结果「抢行」「谨慎」折两行、
+                      「按部就班」（差值全是 ±0，最短）挤在一行里，
+                      三行变成 32 / 17 / 32px，比原来更错位。
+                      所以不交给浏览器：`basis-full` 让这一组在窄屏独占一行
+                      （宽度取整行，与上一行剩多少无关），`sm:basis-auto` 回到桌面的一行排。
+                      两种形态都是"三行等高"，只是行数不同。
+                    */}
+                    <span className="flex shrink-0 basis-full items-baseline gap-2 sm:basis-auto">
+                      <span>粮{deltaText(d.food)}</span>
+                      <span>损{deltaText(d.wear)}</span>
+                      <span>事{deltaText(d.events)}</span>
+                      <span>士气{deltaText(l.morale, false)}</span>
+                    </span>
                   </div>
                 )
               })}

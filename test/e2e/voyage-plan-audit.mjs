@@ -27,6 +27,15 @@ const VIEWPORTS = [
   { width: 390, height: 844, name: '390x844', mobile: true },
   { width: 844, height: 390, name: '844x390', mobile: true },
   { width: 1024, height: 768, name: '1024x768', mobile: false },
+  /*
+   * 【1440×900 是主视口，不能只测窄屏】
+   * 这套探针原来只跑 320/390/844×390/1024 —— 全是"会不会被挤出去"的角度。
+   * 结果是 1440 下「三种方针」表里「按部就班」被 `w-14` 的固定列宽挤成两行
+   * （「按部就」+ 换行「班」），那一行跟着变高、和下一行错位，
+   * 而四种窄屏跑下来全绿：**换行不是裁切**，`scrollWidth > clientWidth` 抓不到它。
+   * 主视口必须自己有一条判据。
+   */
+  { width: 1440, height: 900, name: '1440x900', mobile: false },
 ]
 
 async function openPlan(vp) {
@@ -60,6 +69,15 @@ async function openPlan(vp) {
   })
   await page.waitForFunction(() => /出航计划/.test(document.body.innerText), { timeout: 20000 })
   await sleep(800)
+  /*
+   * 三个折叠块（未来天气 / 航线情报 / 三种方针）默认收起，而本轮要量的
+   * 「三种方针」表恰恰在最后一块里 —— 不展开的话表根本不渲染，
+   * 下面的行高判据会得到一个"0 行、所以没问题"的假绿。
+   */
+  await page.evaluate(() => {
+    for (const b of document.querySelectorAll('[role="dialog"] button[aria-expanded="false"]')) b.click()
+  })
+  await sleep(500)
 }
 
 for (const vp of VIEWPORTS) {
@@ -106,8 +124,34 @@ for (const vp of VIEWPORTS) {
     const fadeEl = inner?.parentElement?.lastElementChild
     const scrollable = !!inner && inner.scrollHeight > inner.clientHeight + 2
     const innerBottom = ir ? Math.round(ir.bottom) : -1
+    /*
+     * 【「三种方针」这张表：三行必须一样高，列必须对齐】
+     * 它是**对照表**，玩家读它就是横向比三行。原来每行是
+     * `flex items-baseline gap-2`，而方针名那一格写死 `w-14`（56px）：
+     * 「按部就班」四个字 48px + 图标 + 空格 ≥59px，撑不开就换行 ——
+     * 那一行变成两行高、名字里的「班」掉到第二行，三行看起来是错位的。
+     * 四种窄屏探针跑下来全绿，因为 `scrollWidth > clientWidth` 抓不到**换行**
+     * （换行之后 scrollWidth 正好等于 clientWidth）。所以判据必须落在行高上。
+     */
+    const ledger = dlg.querySelector('[data-testid="stance-ledger"]')
+    const stanceRows = [...(ledger?.children ?? [])].map(row => {
+      const label = row.firstElementChild
+      const lr = label?.getBoundingClientRect()
+      const fs = label ? parseFloat(getComputedStyle(label).fontSize) : 0
+      // 每行那些数字格的左边界：三行对不齐 = 列没对齐
+      const cols = [...row.children].slice(1).map(c => Math.round(c.getBoundingClientRect().left))
+      return {
+        name: (label?.textContent || '').trim(),
+        rowH: Math.round(row.getBoundingClientRect().height),
+        labelH: lr ? Math.round(lr.height) : 0,
+        labelW: lr ? +lr.width.toFixed(1) : 0,
+        fs: +fs.toFixed(1),
+        cols,
+      }
+    })
     return {
       W, H, docWidth: document.documentElement.scrollWidth,
+      stanceRows,
       inner: ir ? { top: Math.round(ir.top), bottom: innerBottom, sh: inner.scrollHeight, ch: inner.clientHeight } : null,
       footTop: Number.isFinite(footTop) ? Math.round(footTop) : -1,
       scrollable,
@@ -129,6 +173,20 @@ for (const vp of VIEWPORTS) {
   check(r.clips.length === 0, `${vp.name}：中文未被裁切${r.clips.length ? ' → ' + r.clips.join('、') : ''}`)
   check(r.small.length === 0, `${vp.name}：中文均 ≥12px${r.small.length ? ' → ' + r.small.join('、') : ''}`)
   check(r.docWidth <= r.W + 1, `${vp.name}：无横向溢出（${r.docWidth}/${r.W}）`)
+  /*
+   * 「三种方针」表：先验"有东西可量"，再判行高与换行。
+   * 不先验的话，折叠没展开时 stanceRows 是 []，"极差 0" 会恒真 —— 假绿。
+   */
+  const st = r.stanceRows
+  check(st.length === 3, `${vp.name}：方针对照表三行都渲染了（实际 ${st.length} 行）`)
+  if (st.length === 3) {
+    const hs = st.map(x => x.rowH)
+    check(Math.max(...hs) - Math.min(...hs) <= 1, `${vp.name}：三行行高一致（${hs.join(' / ')}px）`)
+    const wrapped = st.filter(x => x.labelH > x.fs * 1.6)
+    check(wrapped.length === 0,
+      `${vp.name}：方针名不换行${wrapped.length ? ' → ' + wrapped.map(x => `「${x.name}」高 ${x.labelH}px > ${(x.fs * 1.6).toFixed(1)}px、宽 ${x.labelW}px`).join('、') : ''}`)
+    console.log(`  · 各行数字左边界：${st.map(x => `${x.name} ${x.cols.join(',')}`).join(' | ')}`)
+  }
   if (vp.mobile) check(r.kb.length === 0, `${vp.name}：触屏无键盘提示${r.kb.length ? ' → ' + r.kb.join('、') : ''}`)
 
   // 正文滚动：截断位置必须在操作条之上；能滚时要给出渐隐
