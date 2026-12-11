@@ -108,7 +108,7 @@ function StanceCard({
             <span className={`text-sm leading-none ${tone.text}`}>{s.icon}</span>
             <span className="font-serif text-sm text-gold-200">{s.name}</span>
             {!affordable && (
-              <span className="font-serif text-xs text-danger-400">· 补给不足</span>
+              <span className="font-serif text-xs text-danger-300">· 补给不足</span>
             )}
           </div>
           <p className="text-gold-600 font-serif text-xs leading-snug mt-0.5 truncate">
@@ -125,7 +125,13 @@ function StanceCard({
             <span className="text-gold-500 font-serif text-xs">天</span>
           </div>
           {deltaDays !== 0 && (
-            <div className={`font-mono text-xs tabular-nums ${deltaDays < 0 ? 'text-safe-400' : 'text-danger-400'}`}>
+            /*
+             * 【「慢 N 天」用 danger-300】2026-12-11 实测 3.65:1（底 rgb(13,10,7)，
+             * `--overlay=segment --danger`），12px 要 4.5。这一行是这张卡上
+             * 唯一告诉你"选它要多走两天"的字 —— 三张方针卡真正的区别就在这个数。
+             * 同卡另外两处（补给不足 / 士气负数）底色相同，一并提档。
+             */
+            <div className={`font-mono text-xs tabular-nums ${deltaDays < 0 ? 'text-safe-400' : 'text-danger-300'}`}>
               {deltaDays < 0 ? '快' : '慢'} {Math.abs(deltaDays)} 天
             </div>
           )}
@@ -348,7 +354,7 @@ export default function SegmentDecision() {
               </span>
               {!showLedger && (
                 /* 320 宽下这里只剩「抢行…」三个字，读起来像坏掉；窄屏直接不显示 */
-                <span className="hidden min-[380px]:block font-serif text-xs text-gold-700 truncate flex-1">
+                <span className="hidden min-[380px]:block font-serif text-xs text-gold-600 truncate flex-1">
                   抢行省粮但伤船
                 </span>
               )}
@@ -377,16 +383,16 @@ export default function SegmentDecision() {
                     <span className="text-right">{l.water}</span>
                     <span className="text-right">{l.wear}</span>
                     <span className="text-right">{l.events.toFixed(1)}</span>
-                    <span className={`text-right ${l.morale > 0 ? 'text-safe-400' : l.morale < 0 ? 'text-danger-400' : 'text-gold-600'}`}>
+                    <span className={`text-right ${l.morale > 0 ? 'text-safe-400' : l.morale < 0 ? 'text-danger-300' : 'text-gold-600'}`}>
                       {l.morale > 0 ? '+' : ''}{l.morale}
                     </span>
                   </div>
                 ))}
-                <p className="font-serif text-xs text-gold-700 mt-1.5 leading-relaxed">
+                <p className="font-serif text-xs text-gold-600 mt-1.5 leading-relaxed">
                   三个方针在每个维度上都是同序的：快的永远省粮水但伤船、代价更重；稳的永远相反。
                   所以只需要决定一件事——要多快。
                 </p>
-                <p className="font-serif text-xs text-gold-700 mt-1 leading-relaxed">
+                <p className="font-serif text-xs text-gold-600 mt-1 leading-relaxed">
                   「遇事」是次数。快慢走同一段路的总暴露时间差不多，所以次数差别不大；
                   真正的差别在<strong className="text-gold-500">单次事件的后果</strong>
                   ——抢行放大到 1.45 倍，谨慎只有 0.5 倍。
@@ -404,7 +410,7 @@ export default function SegmentDecision() {
             </span>
             {/* 键盘提示只在有键盘的设备上出现：手机上既没有 1/2/3，
                 写了只会让玩家去找那排不存在的键（同 StanceCard 的 showIndex） */}
-            {!isTouch && <span className="text-gold-700 text-xs">按 1 / 2 / 3 选择</span>}
+            {!isTouch && <span className="text-gold-600 text-xs">按 1 / 2 / 3 选择</span>}
           </div>
         </div>
       </div>

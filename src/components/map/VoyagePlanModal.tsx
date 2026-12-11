@@ -20,9 +20,18 @@ function dangerStars(level: number): string {
   return '★'.repeat(level) + '☆'.repeat(5 - level)
 }
 
+/*
+ * 【逆风用 danger-300，不是 danger-400】2026-12-11 实测（contrast-audit.exe
+ * `--overlay=plan-open --danger`，量的是截图像素）：
+ *   「★★★★☆」3.60:1 / 「航速 ×0.95」3.57:1 / 各方针差值 3.60:1，
+ *   底 rgb(14~16,12,9)，12~15px 要 4.5 —— 全屏最该被看见的那几个数最读不清。
+ * 换 danger-300 后同底约 5.5:1。
+ * 顺带一条算术事实：danger-400 的亮度决定了它**压在纯黑上也只有 3.88:1**，
+ * 所以"换个更暗的底"救不了它，任何 ≤15px 的正文都不该用它。
+ */
 function windLabel(favor: number): { text: string; cls: string } {
   if (favor >= 1.15) return { text: `顺风 ×${favor.toFixed(2)}`, cls: 'text-safe-400' }
-  if (favor <= 0.85) return { text: `逆风 ×${favor.toFixed(2)}`, cls: 'text-danger-400' }
+  if (favor <= 0.85) return { text: `逆风 ×${favor.toFixed(2)}`, cls: 'text-danger-300' }
   return { text: `侧风 ×${favor.toFixed(2)}`, cls: 'text-gold-400' }
 }
 
@@ -482,7 +491,7 @@ export default function VoyagePlanModal() {
             </div>
             <div>
               <div className="text-gold-600 text-xs font-serif">危险</div>
-              <div className="text-danger-400 text-[15px] font-serif leading-tight">{dangerStars(route.dangerLevel)}</div>
+              <div className="text-danger-300 text-[15px] font-serif leading-tight">{dangerStars(route.dangerLevel)}</div>
             </div>
             <div>
               <div className="text-gold-600 text-xs font-serif">风向</div>
@@ -606,7 +615,7 @@ export default function VoyagePlanModal() {
                         <WeatherIcon kind={w.kind} size={15} />
                       </div>
                       <div className="text-gold-200 text-xs font-serif">{fi.label}</div>
-                      <div className={`text-xs font-serif tabular-nums ${fi.sailMul < 1 ? 'text-danger-400' : 'text-safe-400'}`}>
+                      <div className={`text-xs font-serif tabular-nums ${fi.sailMul < 1 ? 'text-danger-300' : 'text-safe-400'}`}>
                         航速 ×{fi.sailMul.toFixed(2)}
                       </div>
                     </div>
@@ -630,12 +639,12 @@ export default function VoyagePlanModal() {
               {intel ? (
                 <span className="font-mono text-xs tabular-nums text-gold-600">
                   晴 <span className="text-safe-400">{Math.round(intel.fairWeather * 100)}%</span>
-                  {' · '}匪 <span className="text-danger-400">{Math.round(intel.pirateRisk * 100)}%</span>
-                  {' · '}风暴 <span className="text-danger-400">{Math.round(intel.stormRisk * 100)}%</span>
+                  {' · '}匪 <span className="text-danger-300">{Math.round(intel.pirateRisk * 100)}%</span>
+                  {' · '}风暴 <span className="text-danger-300">{Math.round(intel.stormRisk * 100)}%</span>
                 </span>
               ) : (
                 <>
-                  <span className="font-serif text-xs text-gold-700 shrink-0 whitespace-nowrap">未掌握</span>
+                  <span className="font-serif text-xs text-gold-600 shrink-0 whitespace-nowrap">未掌握</span>
                   <button
                     onClick={buyRouteIntel}
                     disabled={fleet.gold < intelPrice}
@@ -663,10 +672,10 @@ export default function VoyagePlanModal() {
                  * 是一个自相矛盾的界面。
                  */
                 const deltaText = (n: number, goodWhenNegative = true) => {
-                  if (n === 0) return <span className="text-gold-700">±0</span>
+                  if (n === 0) return <span className="text-gold-600">±0</span>
                   const good = goodWhenNegative ? n < 0 : n > 0
                   return (
-                    <span className={good ? 'text-safe-400' : 'text-danger-400'}>
+                    <span className={good ? 'text-safe-400' : 'text-danger-300'}>
                       {n > 0 ? '+' : ''}{n}
                     </span>
                   )
@@ -683,7 +692,7 @@ export default function VoyagePlanModal() {
                 )
               })}
             </div>
-            <p className="font-serif text-xs text-gold-700 leading-relaxed">
+            <p className="font-serif text-xs text-gold-600 leading-relaxed">
               数字是与「按部就班」相比的差值。每到航段起点再选，这里只是提前看一眼。
             </p>
           </Fold>

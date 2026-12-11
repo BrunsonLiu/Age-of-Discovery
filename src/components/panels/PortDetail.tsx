@@ -451,7 +451,19 @@ export default function PortDetail() {
                     本港由{f.name}话事
                   </span>
                   <span className={
-                    att.tone === 'good' ? 'text-safe-400' : att.tone === 'bad' ? 'text-danger-400' : 'text-gold-500'
+                    /*
+                     * 【四方态度：danger-400 → danger-300】
+                     * 2026-12-11 实测（contrast-audit --panel=port --rep=-60 --danger，
+                     * 量的是截图像素）：这一行压的底是 **rgb(25,19,10)**，
+                     * danger-400 在那儿 3.3 上下，14px 要 4.5。
+                     * 换成 danger-300 后同底 **8.27:1**（`--danger` 直接读出这个数）。
+                     *
+                     * 顺带纠正一条旧结论：`.inlay` 并不是"亮底"。
+                     * 它是 `rgba(24,16,6,.60)` 的暗渐变，叠在面板底上反而**更暗**
+                     * （rgb(28,21,12) → rgb(25~27,17~19,10)）。旧的 rgb(51,39,24)
+                     * 是造船屏那块 `bg-gold-900/10` 亮块，二者不是一回事。
+                     */
+                    att.tone === 'good' ? 'text-safe-400' : att.tone === 'bad' ? 'text-danger-300' : 'text-gold-500'
                   }>
                     {/*
                       * 【原来只有一个括号里的数字】320 实测这一行是「中立（0）」——

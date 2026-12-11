@@ -123,7 +123,7 @@ export default function ShipCard({ onClose }: { onClose: () => void }) {
       {/* 货物 */}
       {cargo.length > 0 && (
         <div className="px-3 pb-2.5">
-          <div className="text-xs font-serif text-gold-700 mb-1">舱内货物</div>
+          <div className="text-xs font-serif text-gold-600 mb-1">舱内货物</div>
           <div className="flex flex-wrap gap-1">
             {cargo.map(c => {
               const g = goods.find(x => x.id === c.goodId)

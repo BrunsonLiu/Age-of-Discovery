@@ -1620,6 +1620,93 @@ assert(/\$\{achievements\.length\} 项成就/.test(helpSrc), '帮助里的成就
     `圆角只有 2/4/8/12/圆 这几档，不许出现 ${bannedRadius.join(' / ')}：\n  ${radiusHits.join('\n  ')}`)
 }
 
+/* ============ 危险色的亮度上限决定了它只能出现在这两处 ============ */
+/*
+ * `danger-400`(#b8432e) 从来不是"够不够暗"的问题，是**它本身太暗**：
+ * 由它自己的亮度算得出，即使压在最纯的黑 rgb(0,0,0) 上也只有 **3.88:1**，
+ * 而 AA 的正文线是 4.5。也就是说：换底色救不了它，任何 ≤15px 的正文都不该用它。
+ *
+ * 2026-12-11 这一轮把三块地图浮层（出航计划 / 航段抉择 / 操舵）与两块面板
+ * 逐处量完，实测值（contrast-audit，量的是截图像素）：
+ *   · 出航计划「★★★★☆」3.60 · 「航速 ×0.95」3.57 · 各方针差值 3.60（底 rgb(14~16,12,9)）
+ *   · 航段抉择「慢 2 天」3.65（底 rgb(13,10,7)）
+ *   · 炮战「落水 0」3.50（底 #14100b）
+ *   · 港口「冷淡 · 声望」3.3x（底 rgb(25,19,10)）
+ * 全部改 danger-300 后：5.26 ~ 5.63:1。
+ *
+ * 只剩两处，且**各有理由**，所以这条守卫不是"禁止"，是"要写理由"：
+ *   1. `EventResult` 的骷髅图标：`aria-hidden="true"`，是装饰不是文字，
+ *      审计本来就跳过它（`visible()` 里那一条 aria-hidden 判据）。
+ *   2. `FxLayer` 的飘字：`text-lg` = 18px **粗体**，AA 大字门槛是 3.0 而不是 4.5，
+ *      实测 2.97:1（底是亮羊皮纸 rgb(211,189,154)）——差 0.03 是真的，
+ *      但这一层没有自己的底：字直接压在海图上，换更亮的红在羊皮纸上更糟
+ *      （danger-300 只有 1.94），换更暗的红在深海上又不够。
+ *      单一文字色同时满足亮底与深底在数学上不成立，要治只能给飘字加底衬，
+ *      那是另一件事（且它主要出现在深色面板上，实测 3.34 过线）。
+ * 新加一处 → 这条会红，届时必须先把底色量出来、把理由写进注释。
+ */
+{
+  const colorFiles: string[] = []
+  const walkColor = (dir: string) => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const p = join(dir, e.name)
+      if (e.isDirectory()) walkColor(p)
+      else if (/\.(ts|tsx)$/.test(e.name)) colorFiles.push(p)
+    }
+  }
+  walkColor(join(process.cwd(), 'src'))
+  assert(colorFiles.length > 100, `扫到的源码文件数要够（实际 ${colorFiles.length}，少了就是判据恒真）`)
+
+  const allowDanger400: Record<string, number> = {
+    'src/components/events/EventResult.tsx': 1, // aria-hidden 装饰图标
+    'src/components/ui/FxLayer.tsx': 1, // 18px 粗体飘字，门槛 3.0，实测 2.97
+  }
+  const dangerHits: string[] = []
+  /*
+   * `text-gold-700`(#8a6c2a) 是同一类毛病：它比 danger-400 还暗一档，
+   * 实测作为 12px 正文是 3.74~3.95（出航计划的「未掌握」「±0」、
+   * 航段抉择的「按 1 / 2 / 3 选择」、舰船卡的「舱内货物」）。
+   * 只允许留在 `aria-hidden` 的分隔点「·」上 —— 那是纯装饰。
+   */
+  const goldHits: string[] = []
+  for (const f of colorFiles) {
+    // cwd 与 walk 出来的路径分隔符不一定一致（Windows），统一成正斜杠再去掉前导斜杠
+    const rel = f.replace(process.cwd(), '').replace(/\\/g, '/').replace(/^\/+/, '')
+    const code = stripComments(readFileSync(f, 'utf8'))
+    const dCount = (code.match(/text-danger-400(?![\w-])/g) ?? []).length
+    if (dCount !== (allowDanger400[rel] ?? 0)) dangerHits.push(`${rel} → ${dCount} 处`)
+    for (const line of code.split('\n')) {
+      if (!/text-gold-700(?![\w-])/.test(line)) continue
+      if (/aria-hidden/.test(line)) continue
+      goldHits.push(`${rel} → ${line.trim().slice(0, 80)}`)
+    }
+  }
+  assert(dangerHits.length === 0,
+    'danger-400 在纯黑上也只有 3.88:1，不能当正文色。只允许 EventResult 的装饰图标与 FxLayer 的 18px 粗体飘字：\n  '
+    + dangerHits.join('\n  '))
+  assert(goldHits.length === 0,
+    'gold-700 当正文色只有 3.74~3.95（12px 要 4.5），只能留在 aria-hidden 的分隔点上：\n  '
+    + goldHits.join('\n  '))
+
+  /*
+   * 【类名不许当查表键】
+   * 操舵的四种风况原本有两套颜色：`windStatus()` 返回 `cls`，而真正上色的是
+   * `applyFrame` 里一条 `cls.includes('emerald'|'gold'|'orange')` 的三元链，
+   * 落不到就 `#f07b5a` —— 于是**吃风 / 逆风 / 顶风 三种状态同一个橙红**
+   * （2026-12-11 放大截图确认：吃风是橙红，不是绿的），而 `cls` 里写的
+   * `ink-good` / `text-danger-400` 全是摆设，改它们毫无效果。
+   * 判据：`cls` 只能拼进 className，不许拿 `.includes()` 去猜颜色。
+   */
+  const clsProbe: string[] = []
+  for (const f of colorFiles) {
+    const rel = f.replace(process.cwd(), '').replace(/\\/g, '/').replace(/^\/+/, '')
+    const code = stripComments(readFileSync(f, 'utf8'))
+    if (/\.cls\.includes\(/.test(code)) clsProbe.push(rel)
+  }
+  assert(clsProbe.length === 0,
+    '类名字符串只能拼进 className，不许当颜色查表键（那等于第二套颜色）：\n  ' + clsProbe.join('\n  '))
+}
+
 /* ============ 审计脚本必须有去处 ============ */
 /*
  * 项目里有四个审计脚本（素材引用 / 死字段 / 事件链 / 场景键覆盖），

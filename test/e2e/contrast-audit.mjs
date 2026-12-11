@@ -73,6 +73,33 @@ const SHOW_ALL = process.argv.includes('--all')
 /** 可选：以参观模式审计（--mode=visitor）。参观模式多一枚顶栏「参观」标识、
  *  少了教程，是第二套界面，此前从未被单独审计过。 */
 const MODE = argOf('mode')
+/**
+ * 可选：先打开地图上的一个决策浮层再审计（--overlay=plan|helm|segment）。
+ *
+ * 这三个浮层（出航计划 / 航段抉择 / 操舵）都不在侧栏，`--panel` 的
+ * `data-tut` 点不到它们；它们各自还有一套状态机（pendingVoyage / pendingHelm /
+ * pendingSegment），所以此前一直没被量过 —— 而它们是 `text-danger-400` 最密集的
+ * 三块屏（逆风倍率、危险星级、补给不足、士气负值…）。
+ *
+ * 【为什么走真实动作而不是手写 state】手写 `{pendingHelm:{...}}` 只能证明
+ * "组件能画出来"，证明不了"玩家点进去看到的那个底色与字号"——那正是要量的东西。
+ * 这里按玩家的路径走：sailToWaypoint（计划浮现 + A* 算完）→ confirmDeparture
+ * （真正升帆）→ requestHelm / openStancePicker。
+ */
+const OVERLAY = argOf('overlay')
+/**
+ * 可选：只列出**计算色恰好是 danger-400** 的那几段（--danger）。
+ * `fails` 只打印最差的 25 段，而这一轮要回答的是"`danger-400` 在这块底上够不够"，
+ * 过线的那些也必须列出来 —— 否则"没出现在失败列表里"会被误读成"没量过"。
+ */
+const ONLY_DANGER = process.argv.includes('--danger')
+/**
+ * 可选：把所有阵营声望写成同一个值再审计（--rep=-60）。
+ * 港口/舰队的「四方态度」只有在敌对档才会变成红字（`att.tone === 'bad'`），
+ * 平时跑面板审计根本碰不到那一支 —— 而未达标恰恰藏在这些"要有特定状态才会红"的分支里。
+ * 这是整套审计最容易漏掉的一类盲区：**没渲染 ≠ 没问题**。
+ */
+const REP = argOf('rep')
 
 mkdirSync('.workbuddy/shots', { recursive: true })
 
@@ -101,6 +128,16 @@ await clickIn('选择你的天赋', '启航'); await sleep(1500)
 await clickIn('跳过引导', '跳过引导'); await sleep(400)
 await page.keyboard.press('Escape'); await sleep(400)
 await page.keyboard.press('Escape'); await sleep(800)
+
+if (REP != null) {
+  await page.evaluate((v) => {
+    const s0 = window.__gameStore.getState()
+    const next = { ...s0.factionRep }
+    for (const k of Object.keys(next)) next[k] = v
+    window.__gameStore.setState({ factionRep: next })
+  }, Number(REP))
+  await sleep(300)
+}
 
 if (MODE === 'visitor') {
   // 只改状态、不重走开局：审的是主界面那套 HUD，与怎么进来无关。
@@ -199,9 +236,136 @@ if (HARBOR) {
 } else if (PANEL) {
   await page.evaluate((t) => document.querySelector(`[data-tut="${t}"]`)?.click(), PANEL)
   await sleep(900)
+} else if (OVERLAY === 'event-cannon') {
+  /*
+   * 炮战小游戏：MiniGameOverlay 由 EventCard 的**局部 state** 拉起，
+   * 没有 store 开关 —— 只能选一个带 `miniGame: 'cannon'` 的选项走真实路径。
+   * 「落水 0」那一格是 `text-danger-400`，12px，量它是不是读得清。
+   */
+  await page.evaluate(async () => {
+    const d = window.__dialogueStore
+    for (let i = 0; i < 12 && d?.getState?.().scriptId; i++) d.getState().skip()
+    const { events } = await import('/Age-of-Discovery/src/data/events.ts')
+    const e = events.find((x) => (x.choices ?? []).some((c) => c.miniGame === 'cannon'))
+    if (!e) throw new Error('没有带 cannon 的事件，先查 data/events.ts')
+    window.__gameStore.setState({
+      showHelp: false, activePanel: null, tutorialStep: -1,
+      gamePhase: 'event', currentEvent: e, choiceIndex: null,
+    })
+  })
+  await page.waitForFunction(() => !!document.querySelector('[data-testid="event-description"]'), { timeout: 30000 })
+  await sleep(900)
+  await page.evaluate(() => {
+    const b = [...document.querySelectorAll('button')].find((x) => /迎战/.test(x.textContent || ''))
+    b?.click()
+  })
+  await page.waitForFunction(() => !!document.querySelector('[data-testid="minigame-start"]'), { timeout: 30000 })
+  await sleep(600)
+  /*
+   * 小游戏有 intro / running / done 三段，`落水 N` 只在 running 段存在 ——
+   * 只等到面板出现就截图，量到的是介绍屏，danger-400 那一格根本没进画面。
+   */
+  await page.evaluate(() => document.querySelector('[data-testid="minigame-start"]')?.click())
+  await page.waitForFunction(() => !!document.querySelector('[data-testid="cannon-misses"]'), { timeout: 30000 })
+  await sleep(900)
+} else if (OVERLAY === 'fx') {
+  /*
+   * 兑现层的飘字（`TONE_TEXT.danger` = danger-400）。它没有面板底，字直接压在
+   * 海图/面板上 —— 这正是"底色决定一切"最极端的一处。`text-lg font-bold`
+   * 是 18px，按 AA 门槛只需 3.0，所以要实测而不是按正文 4.5 一刀切。
+   */
+  await page.evaluate(async () => {
+    const d = window.__dialogueStore
+    for (let i = 0; i < 12 && d?.getState?.().scriptId; i++) d.getState().skip()
+    window.__gameStore.setState({ showHelp: false, activePanel: null })
+    const { useFxStore } = await import('/Age-of-Discovery/src/store/useFxStore.ts')
+    useFxStore.getState().fx({ kind: 'float', tone: 'danger', text: '无法买入', sub: '金币不足、货舱已满或库存不足' })
+  })
+  // 飘字 1600ms 后消失，等太久就只剩空海面
+  await sleep(260)
+} else if (OVERLAY) {
+  /*
+   * 出港 → 拿到 currentRoute → 召唤浮层。三段都必须真走：
+   * `sailToWaypoint` 是"两段走"的（先写 route: null，A* 算完才补上），
+   * 面板在 route 为 null 时只画"正在测算"，量到的是空白底 ——
+   * 必须等 `pendingVoyage.route` 有值再截。
+   */
+  await page.evaluate(async () => {
+    const d = window.__dialogueStore
+    for (let i = 0; i < 12 && d?.getState?.().scriptId; i++) d.getState().skip()
+    const { ports } = await import('/Age-of-Discovery/src/data/ports.ts')
+    window.__gameStore.setState({
+      showHelp: false, activePanel: null, tutorialStep: -1,
+      gameMode: 'captain', gamePhase: 'playing',
+    })
+    const from = ports.find((p) => p.id === 6) ?? ports[0]
+    const to = ports.find((p) => p.name === '埃尔米纳') ?? ports.find((p) => p.id !== from.id)
+    const s0 = window.__gameStore.getState()
+    window.__gameStore.setState({
+      fleet: { ...s0.fleet, currentPortId: from.id, isSailing: false },
+      shipPosition: [from.latitude, from.longitude],
+    })
+    window.__gameStore.getState().sailToWaypoint({
+      latitude: to.latitude, longitude: to.longitude, name: to.name, portId: to.id,
+    })
+  })
+  await page.waitForFunction(() => !!window.__gameStore.getState().pendingVoyage?.route, { timeout: 90000 })
+  await sleep(800)
+  /*
+   * 折叠块默认收起，而 `text-danger-400` 恰恰大多藏在折叠块里
+   * （匪/风暴概率、天气对航速的影响、各方针的士气损益）。
+   * 只量收起态 = 只量到标题，等于没量。
+   */
+  if (OVERLAY.startsWith('plan')) {
+    await page.evaluate(() => {
+      for (const b of document.querySelectorAll('button[aria-expanded]')) b.click()
+    })
+    await sleep(600)
+  }
+  if (OVERLAY.startsWith('helm') || OVERLAY === 'segment') {
+    await page.evaluate(() => window.__gameStore.getState().confirmDeparture())
+    await page.waitForFunction(() => window.__gameStore.getState().fleet.isSailing, { timeout: 20000 })
+    await sleep(250)
+    /*
+     * 升帆之后航行循环随时会把 gamePhase 推到 'segment'（航段边界），
+     * 而 requestHelm / openStancePicker 都要求 `gamePhase === 'playing'`
+     * 且没有别的 pending —— 先把这两个字段归位再召唤，否则"没打开"会被
+     * 当成"浮层没有 danger-400"，得出一个假的 0。
+     */
+    await page.evaluate((o) => {
+      const g = window.__gameStore
+      g.setState({ gamePhase: 'playing', pendingSegment: null, pendingHelm: null })
+      if (o === 'helm') g.getState().requestHelm()
+      else g.getState().openStancePicker()
+    }, OVERLAY === 'segment' ? 'segment' : 'helm')
+    await sleep(350)
+    const opened = await page.evaluate((o) => {
+      const s = window.__gameStore.getState()
+      return o === 'helm' ? !!s.pendingHelm : !!s.pendingSegment
+    }, OVERLAY === 'segment' ? 'segment' : 'helm')
+    if (!opened) {
+      console.error(`\n  ✗ --overlay=${OVERLAY} 没打开（store 里没有对应字段）—— 本次审计作废，不要拿这张图当浮层`)
+      await browser.close()
+      process.exit(1)
+    }
+    /*
+     * 介绍屏只是一段说明；`hint`（风向太差/士气太低时的告警）与
+     * 结算屏的「耐久 -N」都在**玩完之后**才出现。`helm-run` 才进得去。
+     */
+    if (OVERLAY === 'helm-run') {
+      await page.evaluate(() => {
+        const b = [...document.querySelectorAll('button')].find((x) => /掌舵启程/.test(x.textContent || ''))
+        b?.click()
+      })
+      await sleep(1500)
+      const running = await page.evaluate(() => !!document.querySelector('[data-testid="helm-canvas"], canvas'))
+      if (!running) console.error('  ✗ helm-run 没进到操作阶段（页面上没有操舵画布）')
+    }
+  }
+  await sleep(800)
 }
 
-const shotPath = `.workbuddy/shots/contrast-${MAP3D ? 'map3d' : DECK_WALK ? 'deck-walk' : DECK ? 'deck' : HARBOR ? 'harbor' : (BOOK ? 'book-' + BOOK : (PANEL ?? 'map'))}.png`
+const shotPath = `.workbuddy/shots/contrast-${MAP3D ? 'map3d' : DECK_WALK ? 'deck-walk' : DECK ? 'deck' : HARBOR ? 'harbor' : (BOOK ? 'book-' + BOOK : (OVERLAY ? 'overlay-' + OVERLAY : (PANEL ?? 'map')))}.png`
 await page.screenshot({ path: shotPath })
 
 // ---- 收集所有可见文字节点 ----
@@ -495,7 +659,7 @@ const graded = measured.filter(m => m.contrast != null).map((m) => {
 })
 const fails = graded.filter(m => !m.pass).sort((a, b) => a.contrast - b.contrast)
 
-console.log(`\n视口 ${VW}×${VH}${MAP3D ? ' · 3D 海图' : DECK_WALK ? ' · 甲板走动' : DECK ? ' · 船上视角' : HARBOR ? ' · 岸上视角' : BOOK ? ` · 航海志 ${BOOK}` : PANEL ? ` · 面板 ${PANEL}` : ''}${MODE === 'visitor' ? ' · 参观模式' : ''} · 可见文字 ${graded.length} 段`)
+console.log(`\n视口 ${VW}×${VH}${MAP3D ? ' · 3D 海图' : DECK_WALK ? ' · 甲板走动' : DECK ? ' · 船上视角' : HARBOR ? ' · 岸上视角' : BOOK ? ` · 航海志 ${BOOK}` : OVERLAY ? ` · 浮层 ${OVERLAY}` : PANEL ? ` · 面板 ${PANEL}` : ''}${MODE === 'visitor' ? ' · 参观模式' : ''} · 可见文字 ${graded.length} 段`)
 console.log(`  未达标 ${fails.length} 段（AA：正文 4.5 / 大字 3.0）`)
 /*
  * 靠描边通过的要单独报：这类元素"字 vs 底色"是不达标的（奶油字压浅色陆地 2.81），
@@ -518,6 +682,34 @@ if (fails.length || SHOW_ALL) {
   for (const m of list.slice(0, 25)) {
     console.log(`  ${String(m.contrast).padStart(5)}:1 (需 ${m.need})  ${m.fs}px${m.bold ? ' bold' : ''} @(${Math.round(m.rect.x)},${Math.round(m.rect.y)})  字 ${m.color}  底 rgb(${m.bg.r},${m.bg.g},${m.bg.b})  「${m.txt}」`)
     console.log(`         dbg fg=${JSON.stringify(m.dbg.fg)} | ${m.tag}.${m.cls} <- ${m.parentCls}`)
+  }
+}
+
+/*
+ * `--danger`：把计算色恰好是 danger-400(#b8432e) 的每一段都列出来（过线也列）。
+ * 只报 fails 会漏掉"刚好过线"的那些，而这一轮要判的正是"这块底上 400 够不够"——
+ * 过线 4.51 与 3.02 在输出里必须看起来不一样，不能都被"未达标 0"盖住。
+ */
+if (ONLY_DANGER) {
+  const norm = (s) => String(s).replace(/\s+/g, '')
+  const DANGER = norm('rgb(184, 67, 46)')
+  /*
+   * 「红系」的判据取 r−b 而不是精确值：这一轮把 danger-400 换成 300/200 之后，
+   * 精确匹配 danger-400 会报 0 段 —— 而"0 段"看起来和"这一段没问题"一模一样。
+   * 按色相差判红系，改前改后都能看到同一批元素，比值才是可比的。
+   */
+  const isRed = (c) => {
+    const m = norm(c).match(/^rgb\((\d+),(\d+),(\d+)/)
+    if (!m) return false
+    const [r, g, b] = [+m[1], +m[2], +m[3]]
+    return r > 150 && r - b > 55 && r - g > 40
+  }
+  const hits = graded.filter((m) => isRed(m.color))
+  const exact = hits.filter((m) => norm(m.color) === DANGER).length
+  console.log(`\n--danger：红系文字共 ${hits.length} 段（其中仍是 danger-400 的 ${exact} 段）`)
+  if (hits.length === 0) console.log('  （0 段 —— 先确认这一屏本来就有红字，别把"没渲染"当成"没问题"）')
+  for (const m of hits.sort((a, b) => a.contrast - b.contrast)) {
+    console.log(`  ${String(m.contrast).padStart(5)}:1 (需 ${m.need}) ${m.pass ? '过  ' : '✗未达标'} ${m.fs}px${m.bold ? ' bold' : ''} @(${Math.round(m.rect.x)},${Math.round(m.rect.y)}) ${m.color} 底 rgb(${m.bg.r},${m.bg.g},${m.bg.b}) 「${m.txt}」`)
   }
 }
 

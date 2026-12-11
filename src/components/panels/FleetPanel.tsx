@@ -343,7 +343,18 @@ export default function FleetPanel() {
                           第 {m.hiredDay} 天上船
                         </span>
                         <span className={`text-xs ${
-                          m.loyalty <= 25 ? 'text-danger-400' : m.loyalty < 50 ? 'text-gold-400' : 'text-safe-400'
+                          /*
+                           * 【忠诚那一格：danger-400 → danger-300】
+                           * 船员卡是 `.inlay`。它**不是亮底**：`rgba(24,16,6,.60)`
+                           * 的暗渐变叠在面板底上，实测 rgb(25~27,17~19,10)
+                           * （contrast-audit --panel=port --rep=-60 在同类 inlay 上
+                           * 读到的就是这组数）。danger-400 在那儿 3.3~3.5，12px 要 4.5；
+                           * danger-300 同底 **5.2**，与全项目其他危险文字同一档。
+                           *
+                           * 旧笔记里"inlay 亮底 rgb(51,39,24)"是错的：那是造船屏
+                           * `bg-gold-900/10` 那块亮卡的底色，被记混了。
+                           */
+                          m.loyalty <= 25 ? 'text-danger-300' : m.loyalty < 50 ? 'text-gold-400' : 'text-safe-400'
                         }`}>
                           忠诚 {m.loyalty}
                         </span>
@@ -737,7 +748,9 @@ export default function FleetPanel() {
                       {f.name}
                     </span>
                     <span className={`flex items-center gap-1 ${
-                      att.tone === 'good' ? 'text-safe-400' : att.tone === 'bad' ? 'text-danger-400' : 'text-gold-500'
+                      /* 这一处不在 inlay 里，是面板正文底（rgb(28,21,12)）：
+                         danger-400 3.34:1 → danger-300 5.16:1，与左边「高危」同一档 */
+                      att.tone === 'good' ? 'text-safe-400' : att.tone === 'bad' ? 'text-danger-300' : 'text-gold-500'
                     }`}>
                       <span aria-hidden>{'★'.repeat(att.level)}{'☆'.repeat(Math.max(0, 5 - att.level))}</span>
                       {att.label} <span className="font-mono text-xs">({rep > 0 ? '+' : ''}{rep})</span>

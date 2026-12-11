@@ -351,7 +351,10 @@ export default function CannonGame({ modifiers, onDone, enemyShip = 'navy' }: {
         <span className="col-span-2 text-gold-500 sm:col-span-1">
           命中 <span ref={hitsRef} data-testid="cannon-hits" className="ink-good">0</span>
           {' · '}擦弹 <span ref={grazesRef} data-testid="cannon-grazes" className="text-gold-300">0</span>
-          {' · '}落水 <span ref={missesRef} data-testid="cannon-misses" className="text-danger-400">0</span>
+          {/* 「落水」计数用 danger-300：实测 3.50:1（底是小游戏面板的 #14100b，
+              contrast-audit --overlay=event-cannon 量的是截图像素），12px 要 4.5。
+              这一格不是装饰 —— 落水越多，这一局的判分越差。 */}
+          {' · '}落水 <span ref={missesRef} data-testid="cannon-misses" className="text-danger-300">0</span>
         </span>
       </div>
 

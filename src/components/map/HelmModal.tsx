@@ -46,7 +46,15 @@ function windStatus(angle: number): { text: string; cls: string } {
   if (angle <= HELM_FAVOR_ARC) return { text: '吃风', cls: 'ink-good' }
   if (angle <= 90) return { text: '侧风', cls: 'text-gold-300' }
   if (angle <= 135) return { text: '逆风', cls: 'ink-bad' }
-  return { text: '顶风', cls: 'text-danger-400' }
+  /*
+   * 【顶风用 danger-300，而且这一档原本根本没生效】
+   * 逆风走 `.ink-bad`（#ef9a86 浅珊瑚），顶风原本写 `text-danger-400`——
+   * 但那个类名从来没被用上（见 applyFrame 里那段说明），四种风况里三种同色。
+   * 现在类名真的生效了，颜色要重新挑：danger-200 与 ink-bad 几乎同色，
+   * 分不出"逆风"与"顶风"，所以取更深一档的 danger-300（#d46a55）——
+   * 压在罗盘那块深蓝上是 4.75:1，压在外框深棕上更高，都过 4.5。
+   */
+  return { text: '顶风', cls: 'text-danger-300' }
 }
 
 /**
@@ -158,9 +166,17 @@ export default function HelmModal() {
     if (angleTextRef.current) angleTextRef.current.textContent = `${angle.toFixed(0)}°`
     if (statusTextRef.current) {
       statusTextRef.current.textContent = status.text
-      statusTextRef.current.style.color = status.cls.includes('emerald') ? '#6ee7b7'
-        : status.cls.includes('gold') ? '#e8c050'
-        : status.cls.includes('orange') ? '#fdba74' : '#f07b5a'
+      /*
+       * 【原来这里是第二套颜色】
+       * 上面 `windStatus()` 返回的 `cls` 从来没被当成类名用过 —— 真正的颜色是这里
+       * 一条 `cls.includes('emerald' | 'gold' | 'orange')` 的三元链，落不到就 `#f07b5a`。
+       * 结果是：**吃风 / 逆风 / 顶风 三种状态同一个橙红**（放大截图确认过：
+       * 吃风也是 #f07b5a，不是绿的），四种风况只剩"黄 / 橙红"两种颜色。
+       * 而且 `cls` 里写的 `ink-good` / `text-danger-400` 全是摆设，
+       * 改它们不会有任何效果 —— 上一版我把顶风改成 danger-200 就是这么白改的。
+       * 现在只留一处来源：类名来自 `windStatus()`，颜色由 CSS 决定。
+       */
+      statusTextRef.current.className = `font-serif text-sm ml-1 ${status.cls}`
     }
     const n = samplesRef.current.length
     const avgFavor = n > 0 ? favorSumRef.current / n : 1
@@ -357,7 +373,7 @@ export default function HelmModal() {
           {pendingHelm && (
             <span className="shrink-0 whitespace-nowrap text-gold-600 font-serif text-xs text-right leading-tight">
               第 {pendingHelm.segmentIndex + 1}/{segmentCount} 段<br />
-              <span className="text-gold-700">{STANCES[stance].icon} {STANCES[stance].name}</span>
+              <span className="text-gold-600">{STANCES[stance].icon} {STANCES[stance].name}</span>
             </span>
           )}
         </div>
@@ -409,7 +425,7 @@ export default function HelmModal() {
               </p>
               <p className="text-gold-500">传奇舵手可省下至多 <span className="text-gold-200">15%</span> 本段航程（约 <span className="text-gold-200">{Math.round(segmentNm * 0.15)}</span> 海里）并提振士气；操作太莽，船要在浪里颠掉耐久。</p>
             </div>
-            {hint && <p className="text-danger-400 text-xs font-serif text-center">{hint}</p>}
+            {hint && <p className="text-danger-300 text-xs font-serif text-center">{hint}</p>}
             <button
               onClick={startRun}
               className="w-full flex items-center justify-center gap-1.5 py-2.5 text-sm font-serif text-gold-100 bg-gold-700/70 hover:bg-gold-600/80 rounded-lg press transition-all"
@@ -507,7 +523,7 @@ export default function HelmModal() {
               <div className="absolute left-1/2 -translate-x-1/2 bottom-1 text-center">
                 <span className="text-gold-500 font-serif text-xs">航向·风向夹角 </span>
                 <span ref={angleTextRef} className="text-gold-200 font-serif text-sm">0°</span>
-                <span ref={statusTextRef} className="font-serif text-sm ml-1" style={{ color: '#6ee7b7' }}>吃风</span>
+                <span ref={statusTextRef} className="font-serif text-sm ml-1 ink-good">吃风</span>
               </div>
             </div>
 
@@ -558,7 +574,8 @@ export default function HelmModal() {
                 </>
               )}
             </div>
-            {hint && <p className="text-danger-400 text-xs font-serif text-center">{hint}</p>}
+            {/* 告警行：同底（操舵 HUD 的深棕）实测 danger-400 只有 3.6:1，12px 要 4.5 */}
+            {hint && <p className="text-danger-300 text-xs font-serif text-center">{hint}</p>}
 
             {/* 触屏虚拟按键：没有物理键盘时，操舵必须能用手玩。
                 派发的就是键盘事件，所以与键盘玩法完全同源。 */}
@@ -628,7 +645,8 @@ export default function HelmModal() {
               {reward.wear !== 0 && (
                 <div className="flex justify-between">
                   <span className="text-gold-500">旗舰耐久</span>
-                  <span className="text-danger-400">{reward.wear}</span>
+                  {/* 结算屏唯一的负数：这一局操作太莽，耐久掉了多少 */}
+                  <span className="text-danger-300">{reward.wear}</span>
                 </div>
               )}
               {reward.fame > 0 && (
