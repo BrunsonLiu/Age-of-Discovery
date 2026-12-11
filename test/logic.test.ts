@@ -1658,8 +1658,7 @@ assert(/\$\{achievements\.length\} 项成就/.test(helpSrc), '帮助里的成就
   assert(colorFiles.length > 100, `扫到的源码文件数要够（实际 ${colorFiles.length}，少了就是判据恒真）`)
 
   const allowDanger400: Record<string, number> = {
-    'src/components/events/EventResult.tsx': 1, // aria-hidden 装饰图标
-    'src/components/ui/FxLayer.tsx': 1, // 18px 粗体飘字，门槛 3.0，实测 2.97
+    'src/components/events/EventResult.tsx': 1, // aria-hidden 装饰图标，不是文字
   }
   const dangerHits: string[] = []
   /*
@@ -1682,7 +1681,8 @@ assert(/\$\{achievements\.length\} 项成就/.test(helpSrc), '帮助里的成就
     }
   }
   assert(dangerHits.length === 0,
-    'danger-400 在纯黑上也只有 3.88:1，不能当正文色。只允许 EventResult 的装饰图标与 FxLayer 的 18px 粗体飘字：\n  '
+    'danger-400 在纯黑上也只有 3.88:1，不能当正文色。现在只剩 EventResult 那一枚 aria-hidden 装饰图标，'
+    + '连原来豁免的 FxLayer 飘字也不再豁免了（它已自带 bg-black/80 底衬，改用 danger-300）：\n  '
     + dangerHits.join('\n  '))
   assert(goldHits.length === 0,
     'gold-700 当正文色只有 3.74~3.95（12px 要 4.5），只能留在 aria-hidden 的分隔点上：\n  '

@@ -100,6 +100,19 @@ const ONLY_DANGER = process.argv.includes('--danger')
  * 这是整套审计最容易漏掉的一类盲区：**没渲染 ≠ 没问题**。
  */
 const REP = argOf('rep')
+/**
+ * 可选：飘字落在哪儿（--fx-at=auto|deep|x,y）。
+ *
+ * 【为什么需要这个开关】兑现层的飘字是全项目唯一**没有底**的文字：
+ * 同一句「无法买入」可能落在深海上，也可能落在北非那片羊皮纸色的亮陆地上。
+ * 底衬是固定的 `bg-black/75`，所以**底下越亮，压完越亮，对比越低** ——
+ * 最坏位置就是全图最亮的那片陆地。第一次量到 5.05:1 时飘字恰好落在一片
+ * 深蓝近黑的岸线上（底是 rgb(20,25,28)），那是**较易**的位置，
+ * 拿它当结论等于挑了对自己有利的样本。
+ * 现在默认 `auto`：清屏后先拍一张无飘字的海图，扫出最亮的成片区域再落字；
+ * `deep` 取最暗处做对照（验证"越亮越糟"这个方向）；`x,y` 直接指定百分比。
+ */
+const FX_AT = argOf('fx-at')
 
 mkdirSync('.workbuddy/shots', { recursive: true })
 
@@ -116,6 +129,63 @@ const clickIn = (o, t) => page.evaluate((o, t) => {
   const btn = ov && [...ov.querySelectorAll('button')].find(x => new RegExp(t).test(x.textContent || ''))
   if (btn) btn.click()
 }, o, t)
+
+/**
+ * 给飘字挑落点（见 `--fx-at`）。
+ *
+ * 为什么不写死坐标：海图随船位平移缩放，写死一个 (x,y) 下一轮就不一定压在亮陆地上，
+ * 而"5.05:1"这种结论只在当时那个位置上成立。扫像素的结果每轮都是**当时**最亮的成片区域，
+ * 结论才可复现。
+ * 也不取单点最亮：岛名、等高线、港口图标都是细碎的亮点，取单点等于拿噪点当背景；
+ * 这里取 80×80 窗口的均值最高处，落点是"一片"而不是"一个像素"。
+ */
+async function fxSpot(page, mode) {
+  if (mode && mode !== 'auto' && mode !== 'deep') {
+    const [x, y] = mode.split(',').map(Number)
+    if (!Number.isFinite(x) || !Number.isFinite(y)) {
+      throw new Error(`--fx-at=${mode} 解析不了，写 auto / deep / x,y（百分比）`)
+    }
+    return { x, y, px: null, rgb: null, avg: null, note: '指定坐标' }
+  }
+  const b64 = await page.screenshot({ encoding: 'base64' })
+  return page.evaluate(async (b64, mode, VW, VH) => {
+    const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode()
+    const c = document.createElement('canvas'); c.width = img.width; c.height = img.height
+    const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0)
+    const d = g.getImageData(0, 0, img.width, img.height).data
+    const W = img.width
+    const lin = (v) => { const s = v / 255; return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4) }
+    const lum = (i) => 0.2126 * lin(d[i]) + 0.7152 * lin(d[i + 1]) + 0.0722 * lin(d[i + 2])
+    // 只在地图能落字的那块里找：左右两头是侧栏 / 按钮堆，漂字不会飘到那儿去
+    const X0 = Math.round(VW * 0.16), X1 = Math.round(VW * 0.84)
+    const Y0 = Math.round(VH * 0.10), Y1 = Math.round(VH * 0.88)
+    const BOX = 40
+    let best = null
+    for (let y = Y0; y < Y1; y += 10) {
+      for (let x = X0; x < X1; x += 10) {
+        let s = 0, n = 0
+        for (let dy = -BOX; dy <= BOX; dy += 8) {
+          for (let dx = -BOX; dx <= BOX; dx += 8) {
+            const v = lum(((y + dy) * W + (x + dx)) * 4)
+            s += mode === 'deep' ? 1 - v : v
+            n++
+          }
+        }
+        const avg = s / n
+        if (!best || avg > best.avg) best = { x, y, avg }
+      }
+    }
+    const i = (best.y * W + best.x) * 4
+    return {
+      x: +(best.x / VW * 100).toFixed(2),
+      y: +(best.y / VH * 100).toFixed(2),
+      px: [best.x, best.y],
+      rgb: [d[i], d[i + 1], d[i + 2]],
+      avg: +best.avg.toFixed(3),
+      note: mode === 'deep' ? '最暗处（对照）' : '最亮处（最坏位置）',
+    }
+  }, b64, mode ?? 'auto', VW, VH)
+}
 for (const [a, c] of [['翻开日志', '翻开日志'], ['塞维利亚港', '继续']]) { await clickIn(a, c); await sleep(450) }
 await page.evaluate(() => document.querySelector('button[data-mode="captain"]')?.click()); await sleep(400)
 await clickIn('你想怎么玩', '继续'); await sleep(700)
@@ -270,19 +340,51 @@ if (HARBOR) {
   await sleep(900)
 } else if (OVERLAY === 'fx') {
   /*
-   * 兑现层的飘字（`TONE_TEXT.danger` = danger-400）。它没有面板底，字直接压在
-   * 海图/面板上 —— 这正是"底色决定一切"最极端的一处。`text-lg font-bold`
-   * 是 18px，按 AA 门槛只需 3.0，所以要实测而不是按正文 4.5 一刀切。
+   * 兑现层的飘字（`TONE_TEXT.danger`）。它没有面板底，字直接压在海图/面板上
+   * —— 这正是"底色决定一切"最极端的一处。`text-lg font-bold` 是 18px，
+   * 按 AA 门槛只需 3.0，所以要实测而不是按正文 4.5 一刀切。
+   *
+   * 【必须先清屏、再挑落点、最后落字】
+   * 第一版是一条 `fx({...})` 打出去，位置取组件默认的 50±5% / 44%（带随机），
+   * 于是「同一句字」每次压在完全不同的背景上 —— 量到 5.05:1 那次底下是
+   * rgb(20,25,28) 的深岸线，是最**容易**的位置之一。这种数字不能当结论。
+   * 现在：清屏 → 拍一张无飘字的海图 → 扫最亮的成片区域 → 把飘字钉在那儿。
    */
-  await page.evaluate(async () => {
+  await page.evaluate(() => {
     const d = window.__dialogueStore
     for (let i = 0; i < 12 && d?.getState?.().scriptId; i++) d.getState().skip()
     window.__gameStore.setState({ showHelp: false, activePanel: null })
-    const { useFxStore } = await import('/Age-of-Discovery/src/store/useFxStore.ts')
-    useFxStore.getState().fx({ kind: 'float', tone: 'danger', text: '无法买入', sub: '金币不足、货舱已满或库存不足' })
   })
-  // 飘字 1600ms 后消失，等太久就只剩空海面
-  await sleep(260)
+  await sleep(700)
+  const spot = await fxSpot(page, FX_AT)
+  await page.evaluate(async (s) => {
+    const { useFxStore } = await import('/Age-of-Discovery/src/store/useFxStore.ts')
+    useFxStore.getState().fx({
+      kind: 'float', tone: 'danger', text: '无法买入',
+      sub: '金币不足、货舱已满或库存不足',
+      x: s.x, y: s.y,
+    })
+  }, spot)
+  console.log(`\n  飘字落点 ${spot.note}：(${spot.x}%, ${spot.y}%)`
+    + (spot.px ? ` = 像素 (${spot.px[0]},${spot.px[1]}) rgb(${spot.rgb.join(',')}) 窗口均值亮度 ${spot.avg}` : ''))
+  /*
+   * 【动画层必须冻结再量，否则量的是两个瞬间】
+   * 飘字是一条 1600ms 的位移动画（0% opacity 0 → 70% 到位 → 100% 消失）。
+   * 审计是"先 page.screenshot 截像素，再 page.evaluate 收 rect"两步：
+   * 实测这两步之间差了近 1 秒 —— 截图里飘字还停在起始关键帧（几乎透明的鬼影，
+   * 位置比终点低 48px），而 rect 已经收在终点。于是取样框整个落在底衬**外面**，
+   * 「底」被量成海面本色 rgb(73,94,106)，得出 1.94:1 的假红。
+   * 把动画停掉、固定在 translate(-50%,-50%) + opacity 1：
+   * 这时它恰好停在挑好的 (x,y) 上，rect 与像素说的是同一件事。
+   * 顺带 `onAnimationEnd` 也不会触发，飘字不会在收 rect 的中途消失。
+   */
+  await page.evaluate(() => {
+    const s = document.createElement('style')
+    s.id = 'fx-freeze'
+    s.textContent = '.animate-float-up{animation:none!important;opacity:1!important;transform:translate(-50%,-50%)!important}'
+    document.head.appendChild(s)
+  })
+  await sleep(120)
 } else if (OVERLAY) {
   /*
    * 出港 → 拿到 currentRoute → 召唤浮层。三段都必须真走：
