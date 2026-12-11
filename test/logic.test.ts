@@ -10695,8 +10695,17 @@ console.log('\n== 天数口径守卫 ==')
     const legendAt = tr.indexOf('data-testid="trade-price-legend"')
     assert(legendAt > 0, '买入页有单价颜色的图例（颜色是信号，就得有说明）')
     const legendBlock = tr.slice(legendAt, legendAt + 900)
-    assert(legendBlock.includes('text-safe-400') && legendBlock.includes('text-danger-400'),
-      '图例的绿/红用与行内同一套语义色（绿的色值必须等于行内 cheap）')
+    /*
+     * 原来这条判的是"图例块里出现过 text-safe-400 与 text-danger-400 这两个字符串"
+     * —— 那只是**文本共现**，跟"绿/红与行内是同一套色"没有因果关系：
+     * 行内换色时图例可以照样留着旧字符串，判据依然绿（2026-12-11 改 danger-400→300
+     * 时正是这样红的：图例改成引用同一个来源，判据反而不认）。
+     * 现在判真正的性质 —— 两个色标都**引用** TONE_CLASS，而不是各写一串类名。
+     */
+    assert(legendBlock.includes('TONE_CLASS.cheap') && legendBlock.includes('TONE_CLASS.expensive'),
+      '图例的绿/红引用行内同一个 TONE_CLASS（写死色值就会出现"图例说的红"≠"行里的红"）')
+    assert(/const TONE_CLASS = \{[^}]*cheap: 'text-safe-400'[^}]*expensive: 'text-danger-300'/.test(tr),
+      '涨价色是 danger-300：danger-400 在面板底 rgb(25,20,14) 上只有 3.38:1（12~15px 要 4.5）')
     assert(/tab === 'buy' && \(/.test(tr.slice(Math.max(0, legendAt - 400), legendAt)),
       '图例只在「购买」页出现（卖出页那一列是售价，判据不同）')
   }

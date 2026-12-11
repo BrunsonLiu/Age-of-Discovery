@@ -11,6 +11,22 @@ import { DOCK_TABS } from '@/components/ui/dockTabs'
 import DockEmpty from '@/components/ui/DockEmpty'
 import { useFxStore as useFx } from '@/store/useFxStore'
 
+/*
+ * 【价格色调：绿=全港最低、红=全港最高】
+ * 两个出口必须同一个值 —— 行里那个数字（BuyRow）与表下那行图例（TradePanel）
+ * 说的必须是同一个红，否则"图例说的红"和"行里的红"不是一回事。
+ *
+ * 【为什么是 danger-300 而不是 danger-400】`danger-400`(#b8432e) 压在面板底
+ * rgb(25,20,14) 上实测只有 **3.38:1**（contrast-audit --panel=trade 量的是截图
+ * 像素，不是 CSS），12~15px 要 4.5。数字读不清只是难看，图例里那个「红」字读不清
+ * ＝玩家不知道哪种颜色是"别在这儿买"。提一档后 **5.16:1**（与舰队屏同色同底，同一支探针量的）。
+ * 同一课在造船屏的 ±差值上已经吃过一次（见 ShipyardPanel 的 Stat）。
+ *
+ * 放在模块级而不是 BuyRow 里：图例在另一个组件（TradePanel），写在 BuyRow 里
+ * 它引用不到 —— 第一次改就是把常量留在 BuyRow，页面直接白屏「TONE_CLASS is not defined」。
+ */
+const TONE_CLASS = { cheap: 'text-safe-400', expensive: 'text-danger-300', normal: 'text-gold-400' }
+
 /**
  * 买入行。
  *
@@ -76,8 +92,7 @@ function BuyRow({ portId, pg, fleet, usedCapacity, totalCapacity, onBuy, recomme
   const maxQty = Math.max(0, Math.min(affordable, totalCapacity - usedCapacity, stock))
   const blocked = stock <= 0 ? '库存不足' : totalCapacity - usedCapacity <= 0 ? '货舱已满' : '金币不足'
 
-  // 颜色 = 可行动的市场信号：绿 = 全港最低价，红 = 全港最高价
-  const TONE_CLASS = { cheap: 'text-safe-400', expensive: 'text-danger-400', normal: 'text-gold-400' }
+  // 颜色 = 可行动的市场信号：绿 = 全港最低价，红 = 全港最高价（色值见文件顶部 TONE_CLASS）
   const TONE_HINT = {
     cheap: '全港最低价——要买这个，就在这里买',
     expensive: '全港最高价——别在这里买',
@@ -903,9 +918,11 @@ export default function TradePanel() {
             className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 t-caption font-serif text-gold-600 leading-snug"
           >
             <span className="text-gold-500">单价颜色</span>
-            <span><span className="text-safe-400">绿</span>＝全港最低价，这一件该在这儿买</span>
+            <span><span className={TONE_CLASS.cheap}>绿</span>＝全港最低价，这一件该在这儿买</span>
             <span aria-hidden="true" className="text-gold-700">·</span>
-            <span><span className="text-danger-400">红</span>＝全港最高价，别在这儿买</span>
+            {/* 图例里的字必须与价格数字同源：写死一个更暗的红，就会出现
+                "图例说的红"与"行里的红"不是同一个红。 */}
+            <span><span className={TONE_CLASS.expensive}>红</span>＝全港最高价，别在这儿买</span>
           </p>
         )}
 

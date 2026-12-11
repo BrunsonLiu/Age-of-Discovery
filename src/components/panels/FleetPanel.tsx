@@ -651,8 +651,16 @@ export default function FleetPanel() {
                                 <span className="text-gold-200 font-serif flex items-center gap-1">
                                   <Map size={11} /> {toPort?.nameCn}
                                 </span>
+                                {/*
+                                  危险等级越高越要用**亮一档**的红：`danger-400`(#b8432e)
+                                  压在面板底 rgb(28,21,12) 上实测只有 **3.34:1**
+                                  （contrast-audit --panel=fleet 量的是截图像素，不是 CSS），
+                                  而 14px 正文要 4.5 —— 「高危」是全屏最该被看见的那个词，
+                                  却比旁边的「低危」绿还难读。danger-300 提一档后过线。
+                                  同一课在造船屏的 ±差值上已经吃过一次（见 ShipyardPanel）。
+                                */}
                                 <span className={`t-body ${
-                                  route.dangerLevel >= 4 ? 'text-danger-400' :
+                                  route.dangerLevel >= 4 ? 'text-danger-300' :
                                   route.dangerLevel >= 3 ? 'text-gold-400' : 'text-safe-400'
                                 }`}>
                                   {dangerLabels[route.dangerLevel - 1]}

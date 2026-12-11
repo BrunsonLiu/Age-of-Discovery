@@ -91,6 +91,7 @@
     "test:e2e:contrast:deck": "node test/e2e/contrast-audit.mjs --deck && node test/e2e/contrast-audit.mjs --deck-walk",
     "test:e2e:contrast:map3d": "node test/e2e/contrast-audit.mjs --map3d",
     "test:e2e:contrast:book": "node test/e2e/contrast-audit.mjs --book=task && node test/e2e/contrast-audit.mjs --book=journal && node test/e2e/contrast-audit.mjs --book=atlas && node test/e2e/contrast-audit.mjs --book=achievement && node test/e2e/contrast-audit.mjs --book=rival",
+    "test:e2e:contrast:panels": "node test/e2e/contrast-audit.mjs --panel=fleet && node test/e2e/contrast-audit.mjs --panel=trade && node test/e2e/contrast-audit.mjs --panel=shipyard && node test/e2e/contrast-audit.mjs --panel=help",
     "test:e2e:occlusion": "node test/e2e/verify-occlusion.mjs",
     "test:e2e:intel": "node test/e2e/intel-price.mjs",
     "test:e2e:faction": "node test/e2e/faction-perks.mjs",
