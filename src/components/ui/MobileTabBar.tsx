@@ -59,7 +59,7 @@ export default function MobileTabBar({
       aria-pressed={it.active}
       title={it.disabled ? '还在海上，靠岸后才能上岸' : it.label}
       data-testid={it.key === 'view' ? 'view-mode-switch' : undefined}
-      className={`relative flex h-10 flex-col items-center justify-center gap-0.5 rounded-md px-0.5 py-0 transition-all duration-200 active:scale-95 ${
+      className={`relative flex h-10 flex-col items-center justify-center gap-0.5 rounded px-0.5 py-0 transition-all duration-200 active:scale-95 ${
         it.disabled
           ? 'opacity-40 cursor-not-allowed text-gold-600'
           : it.active

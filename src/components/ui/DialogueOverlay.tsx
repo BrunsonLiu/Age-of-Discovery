@@ -160,7 +160,7 @@ export default function DialogueOverlay() {
         40 时它的底边落在 860，木梁从 849 起 —— 那行字压在木纹上。
       */}
       <div className={`absolute dlg-box-in ${isMobile ? '' : 'dlg-box-rack'}`} style={boxSideStyle}>
-        <div className="inline-block bg-[#2a1c10] border border-gold-600/70 rounded-md px-3 py-1 mb-1.5">
+        <div className="inline-block bg-[#2a1c10] border border-gold-600/70 rounded px-3 py-1 mb-1.5">
           <span className="text-gold-300 text-sm font-medium">{speaker.name}</span>
           <span className="text-gold-600 text-xs ml-2">{speaker.title}</span>
         </div>

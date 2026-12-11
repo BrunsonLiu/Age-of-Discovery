@@ -1575,6 +1575,51 @@ assert(/\$\{achievements\.length\} 项成就/.test(helpSrc), '帮助里的成就
   }
 }
 
+/* ============ 圆角只有一套档位，而且尺寸要跟元素大小走 ============ */
+/*
+ * 视觉审计 P1 #5「圆角与间距没有节奏」挂了很久，一直没人量到底几档 ——
+ * 因为数源码数不准（`rounded-lg` 源码 70 处，1440 的 12 屏上只渲染出 9 个元素）。
+ *
+ * 实测（.workbuddy/probe_radius.mjs，12 屏 × 1440×900，取 computed borderRadius）：
+ *   0px 6885 · 2px 240 · 4px 193 · 6px 21 · 8px 9 · 50px 53 · 9999px 89
+ * 其中 50px 不是独立一档 —— 它是 `border-radius:50%` 在 100px 圆环上被 Chrome
+ * 解析成的像素值（港口标记环 / 船位脉冲环），语义与 9999px 同属"圆"。
+ *
+ * 于是真实档位是：2（chip 内行）/ 4（按钮、卡内块、面板框）/ 8（条目卡）/
+ * 12（模态框、横幅）/ 圆 —— **越大越圆，按元素尺寸递增，这是有节奏的**。
+ * 审计说的"6 档"里有几档（xl 4 处、2xl/3xl 0 处）根本没上过屏。
+ *
+ * 唯一不成比例的是 6px：21 个实例全在 24~40px 高的**小控件**上
+ * （天气徽章、手机页签、对话名牌、底栏簇、甲板 HUD）——小元素配了中档圆角，
+ * 比 200px 的卡片还圆。4 与 6 差 2px，眼睛分不出，却多养一档。已全部并进 4px。
+ *
+ * 这条守卫就是为了防"下次又随手写一个 rounded-md"。反向验证：改动前跑会红 21 处。
+ */
+{
+  const radiusFiles: string[] = []
+  const walkRadius = (dir: string) => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const p = join(dir, e.name)
+      if (e.isDirectory()) walkRadius(p)
+      else if (/\.(ts|tsx)$/.test(e.name)) radiusFiles.push(p)
+    }
+  }
+  walkRadius(join(process.cwd(), 'src'))
+  assert(radiusFiles.length > 100, `扫到的源码文件数要够（实际 ${radiusFiles.length}，少了就是判据恒真）`)
+  const bannedRadius = ['rounded-md', 'rounded-2xl', 'rounded-3xl']
+  const radiusHits: string[] = []
+  for (const f of radiusFiles) {
+    const code = stripComments(readFileSync(f, 'utf8'))
+    for (const tok of bannedRadius) {
+      if (new RegExp(`(?:^|[\\s"'\`:])${tok}(?![\\w-])`).test(code)) {
+        radiusHits.push(`${f.replace(process.cwd(), '')} → ${tok}`)
+      }
+    }
+  }
+  assert(radiusHits.length === 0,
+    `圆角只有 2/4/8/12/圆 这几档，不许出现 ${bannedRadius.join(' / ')}：\n  ${radiusHits.join('\n  ')}`)
+}
+
 /* ============ 审计脚本必须有去处 ============ */
 /*
  * 项目里有四个审计脚本（素材引用 / 死字段 / 事件链 / 场景键覆盖），

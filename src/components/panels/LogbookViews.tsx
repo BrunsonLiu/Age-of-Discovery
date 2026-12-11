@@ -128,7 +128,7 @@ export function SightingsView() {
                         : entry.kind === 'tribute' ? 'tribute-entry'
                           : undefined
                   }
-                  className={`rounded-md px-2.5 py-2 border ${
+                  className={`rounded px-2.5 py-2 border ${
                     entry.kind === 'title' || entry.kind === 'echo' || entry.kind === 'legend' || entry.kind === 'tribute'
                       ? 'border-gold-400/60 bg-gold-700/15'
                       : isFresh

@@ -734,7 +734,7 @@ export default function BottomBar({ compact = false }: { compact?: boolean }) {
       */}
       <div
         /* gap-0.5 → gap-0：5 个间隔共省 10px（每个按钮自己带 p-1.5，图标不会贴在一起） */
-        className="flex items-center gap-0 shrink-0 order-3 md:order-4 ml-auto rounded-md px-1 py-0.5"
+        className="flex items-center gap-0 shrink-0 order-3 md:order-4 ml-auto rounded px-1 py-0.5"
         style={{
           background: 'rgba(0,0,0,0.26)',
           boxShadow: 'inset 0 1px 3px rgba(0,0,0,0.65), inset 0 -1px 0 rgba(255,238,186,0.055)',

@@ -70,7 +70,7 @@ export default function WeatherBadge() {
       */}
       <button
         onClick={() => setOpen(o => !o)}
-        className="plate-btn flex items-center gap-2 px-3 py-2 rounded-md transition-colors"
+        className="plate-btn flex items-center gap-2 px-3 py-2 rounded transition-colors"
         title={`${info.label}：${info.hint}（点击看预报）`}
         aria-label={`天候：${info.label}，点击展开预报`}
         aria-expanded={open}
@@ -109,7 +109,7 @@ export default function WeatherBadge() {
 
       {open && (
         <div
-          className="mt-1 w-64 rounded-md p-2.5 space-y-2"
+          className="mt-1 w-64 rounded p-2.5 space-y-2"
           style={{
             background: 'linear-gradient(180deg, #2f2214 0%, #241a0e 100%)',
             border: '1px solid rgba(160,126,60,0.6)',

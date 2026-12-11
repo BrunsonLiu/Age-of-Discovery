@@ -157,7 +157,7 @@ export default function TutorialOverlay() {
     <div className="fixed inset-0 transition-all duration-300" style={{ zIndex: 9999 }}>
       {hasSpotlight && (
         <div
-          className="fixed rounded-md transition-all duration-300 pointer-events-none"
+          className="fixed rounded transition-all duration-300 pointer-events-none"
           style={{
             left: spot!.left,
             top: spot!.top,
