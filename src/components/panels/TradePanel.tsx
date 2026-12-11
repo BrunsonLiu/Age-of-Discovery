@@ -449,6 +449,23 @@ export default function TradePanel() {
   const leadIds = tab === 'sell'
     ? fleet.cargo.filter(c => c.quantity > 0).map(c => c.goodId)
     : []
+
+  /*
+   * 【空舱时不留表头】
+   *
+   * 卖页在货舱为空时只有一句空态话（见上面那段「宁缺毋滥：这一页空着就空着」）——
+   * 但表头一直还在：「货物 / 持有 / 单价（金）/ 卖出」四列底下**一行数据都没有**。
+   * 表头描述的是"行"，没有行的时候它描述的是一个空壳，读起来是"表格没加载出来"，
+   * 而不是"这页今天没东西可卖"。
+   *
+   * 实测（1440×900）：账本框里 h-9 表头 36px + py-10 空态，框本身 96px，
+   * 框下面还有 460px 面板底色 —— 也就是说玩家看到的是「一个只有列名的空表」
+   * 占着半屏黑，而不是一句"货舱空空如也"。
+   *
+   * 判据（test/e2e/trade-empty-sell.mjs）：空舱时「持有 / 卖出」这两个列名
+   * 在 DOM 里**一个都不能有**；有货时四个列名必须都在。
+   */
+  const emptyHold = tab === 'sell' && fleet.cargo.length === 0
   const saleLeads = landDataReady && leadIds.length > 0
     ? selectSaleLeads(useGameStore.getState(), leadIds)
     : { leads: [], flat: [] }
@@ -779,6 +796,7 @@ export default function TradePanel() {
           表头 sticky：滚到第十行时玩家仍然知道哪一列是价格。
         */}
         <div className="mt-3 rounded-sm border border-gold-700/25 overflow-hidden bg-black/15">
+          {!emptyHold && (
           <div className="hidden sm:grid grid-cols-[minmax(0,1fr)_4.5rem_6rem_9.5rem] items-center gap-x-2
             px-3 h-9 bg-black/35 border-b border-gold-700/30
             t-caption tracking-[0.1em] font-serif text-gold-600">
@@ -790,6 +808,7 @@ export default function TradePanel() {
                 表头居中会让人以为"买入"是另一列 */}
             <span className="text-right">{tab === 'buy' ? '买入' : '卖出'}</span>
           </div>
+          )}
 
           {tab === 'buy' && goldShortAll && usedCapacity < totalCapacity && cheapest && (
             /*
