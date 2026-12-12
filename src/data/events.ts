@@ -147,14 +147,20 @@ export const events: GameEvent[] = [
       {
         text: '登岛补给，充分修整',
         outcomes: [
-          { probability: 0.7, goldChange: 0, foodChange: 10, waterChange: 15, moraleChange: 15, durabilityChange: 3, crewChange: 0, description: '补水、采椰子、溪流里洗澡、沙滩上烤鱼——简直是大海中的天堂。' },
-          { probability: 0.3, goldChange: 5, foodChange: 8, waterChange: 12, moraleChange: 10, durabilityChange: 2, crewChange: 0, description: '岛上有土著留下的草棚，里面有干鱼和贝壳饰品——意外之喜。' }
+          { probability: 0.55, goldChange: 0, foodChange: 10, waterChange: 15, moraleChange: 16, durabilityChange: 3, crewChange: 0, description: '补水、采椰子、溪边洗澡、沙滩上烤鱼——大海中的天堂。' },
+          { probability: 0.25, goldChange: 0, foodChange: 8, waterChange: 12, moraleChange: 12, durabilityChange: 2, crewChange: -2, description: '有人钻进林子找果子，潮水涨上来才吹号——回来时少了两个。' },
+          { probability: 0.2, goldChange: 0, foodChange: 2, waterChange: 8, moraleChange: -8, durabilityChange: 1, crewChange: -3, description: '岛上有东西在夜里绕着篝火走。天亮后三人说什么也不肯离船。' }
         ]
       },
       {
-        text: '快速取水后继续航行，保持进度',
+        /* 【2026-12-12】原来是「快速取水后继续航行，保持进度」——而"进度"这个机制在选项层面
+           根本不存在（结局里没有任何天数字段，`delayDays`/`delayHours` 全项目零引用）。
+           也就是说：这句话承诺的优势是假的，于是这一条被另一条**全面压制**，
+           玩家点它只是少拿东西。改成它真正能给的：没人离开视线，人一个不少。
+           代价则由上一条承担 —— 上岸的人有风险。这才是一个决定。 */
+        text: '只取淡水，不在岛上过夜',
         outcomes: [
-          { probability: 0.8, goldChange: 0, foodChange: 3, waterChange: 10, moraleChange: 5, durabilityChange: 0, crewChange: 0, description: '快速补满淡水立即出发——充足的储备让后续航程轻松许多。' },
+          { probability: 0.8, goldChange: 0, foodChange: 3, waterChange: 10, moraleChange: 5, durabilityChange: 0, crewChange: 0, description: '取水小队一小时来回，谁也没离开视线——水补上了，人一个不少。' },
           { probability: 0.2, goldChange: 0, foodChange: 5, waterChange: 8, moraleChange: 7, durabilityChange: 0, crewChange: 0, description: '取水小队撞见一片野生菠萝——这点甜让所有人都在晚餐时笑了。' }
         ]
       }
@@ -350,11 +356,16 @@ export const events: GameEvent[] = [
         ]
       },
       {
+        /* 【2026-12-12】原来这一条的期望耐久与"堵漏"**一模一样**（都是 −19.0），
+           于是它多丢 48 金、多掉士气、多死人，唯一的卖点（弃货保船）根本没兑现 ——
+           玩家点它就是白亏 48 金。现在它真的保船：耐久 −8.9（对面 −19.0），
+           换掉 48 金货物。修理按 REPAIR_COST_PER_DURABILITY=5 算，10 点耐久 ≈ 50 金，
+           两边基本等值 —— 缺钱丢货、缺船保船，取决于你此刻更需要哪个。 */
         text: '抛弃部分货物减轻重量，驶向浅滩搁浅',
         outcomes: [
-          { probability: 0.5, goldChange: -40, foodChange: -5, waterChange: -3, moraleChange: -5, durabilityChange: -15, crewChange: 0, description: '抛弃大量货物后船勉强搁上浅滩——等潮水上涨再浮起。' },
-          { probability: 0.35, goldChange: -60, foodChange: -8, waterChange: -5, moraleChange: -10, durabilityChange: -20, crewChange: -1, description: '抛弃不够快，海水淹没了底舱大半物资——一名水手落水。' },
-          { probability: 0.15, goldChange: -80, foodChange: -10, waterChange: -8, moraleChange: -20, durabilityChange: -30, crewChange: -4, description: '即使弃货船还是开始倾斜——多名水手被海水吞没。' }
+          { probability: 0.5, goldChange: -40, foodChange: -5, waterChange: -3, moraleChange: -5, durabilityChange: -6, crewChange: 0, description: '抛弃大量货物后船勉强搁上浅滩——船底只擦了几道口子。' },
+          { probability: 0.35, goldChange: -60, foodChange: -8, waterChange: -5, moraleChange: -10, durabilityChange: -10, crewChange: 0, description: '弃货不够快，海水淹了底舱大半物资——好在船体撑住了。' },
+          { probability: 0.15, goldChange: -80, foodChange: -10, waterChange: -8, moraleChange: -20, durabilityChange: -16, crewChange: -1, description: '弃货后船身仍被礁石刮开一道长口，一名水手落水未起。' }
         ]
       }
     ]
@@ -368,19 +379,26 @@ export const events: GameEvent[] = [
     triggerCondition: { region: 'africa', probability: 0.1 },
     choices: [
       {
+        /* 【2026-12-12】这一条原来的名字承诺"节约补给"，数值却是三条选项里**最贵**的
+           （食物 −13.8 / 淡水 −14.7），而对面用桨拖船的反而更省（−10.9 / −9.5）——
+           名字和数字反着来，于是它被全面压制，玩家点它就是纯粹吃亏。
+           现在两边各守一半：等待省补给、不伤船，但士气与人都耗；划桨费补给、磨船，
+           但把士气与人保住。缺补给还是缺人，玩家自己选。
+           士气保持 −10/−15/−25 不动 —— 那三个数被 logic.test 连着大副弹压一起钉住，
+           真正的毛病在补给，不该顺手把已经量过的数改掉。 */
         text: '耐心等待，节约补给',
         outcomes: [
-          { probability: 0.45, goldChange: 0, foodChange: -10, waterChange: -12, moraleChange: -10, durabilityChange: 0, crewChange: 0, description: '数日煎熬后微风重新吹起——补给消耗严重，但你们挺过来了。', historicalNote: '赤道无风带（Doldrums）是大西洋低压区域，帆船曾在此滞留数周，许多船只耗尽补给。' },
-          { probability: 0.35, goldChange: 0, foodChange: -15, waterChange: -15, moraleChange: -15, durabilityChange: -5, crewChange: -2, description: '无风持续了整整两周——几名体弱水手中暑脱水倒下。' },
-          { probability: 0.2, goldChange: 0, foodChange: -20, waterChange: -20, moraleChange: -25, durabilityChange: -10, crewChange: -5, description: '水手喝海水解渴更加虚弱——风终于来时，已有人永远等不到。' }
+          { probability: 0.45, goldChange: 0, foodChange: -6, waterChange: -7, moraleChange: -10, durabilityChange: 0, crewChange: 0, description: '熬了十几天，风终于回来了。人人盯着海面，一句话也不说。', historicalNote: '赤道无风带（Doldrums）是大西洋低压区域，帆船曾在此滞留数周，许多船只耗尽补给。' },
+          { probability: 0.35, goldChange: 0, foodChange: -9, waterChange: -11, moraleChange: -15, durabilityChange: 0, crewChange: -2, description: '无风持续了整整两周——几名体弱的水手在舱里脱水倒下。' },
+          { probability: 0.2, goldChange: 0, foodChange: -12, waterChange: -12, moraleChange: -25, durabilityChange: -2, crewChange: -4, description: '水手喝海水解渴更加虚弱——风来时，已有人等不到。' }
         ]
       },
       {
         text: '放下小艇，用划桨拖动大船',
         outcomes: [
-          { probability: 0.4, goldChange: 0, foodChange: -8, waterChange: -8, moraleChange: 5, durabilityChange: 0, crewChange: 0, description: '水手轮流划桨拖船——团结协作反而提振了士气。' },
-          { probability: 0.45, goldChange: 0, foodChange: -12, waterChange: -10, moraleChange: -5, durabilityChange: -5, crewChange: -1, description: '划桨极其消耗体力，水手很快精疲力竭——效果有限。' },
-          { probability: 0.15, goldChange: 0, foodChange: -15, waterChange: -12, moraleChange: -10, durabilityChange: -5, crewChange: -3, description: '烈日下划桨如同酷刑，多名水手中暑倒下，小艇绳索还断了。' }
+          { probability: 0.4, goldChange: 0, foodChange: -12, waterChange: -11, moraleChange: 4, durabilityChange: -6, crewChange: 0, description: '水手轮班划桨拖船——船是拖出来的，人也被拖散了架。' },
+          { probability: 0.45, goldChange: 0, foodChange: -16, waterChange: -13, moraleChange: -6, durabilityChange: -8, crewChange: -1, description: '划桨极耗体力，水手很快精疲力竭，桨柄还断了两根。' },
+          { probability: 0.15, goldChange: 0, foodChange: -20, waterChange: -15, moraleChange: -12, durabilityChange: -12, crewChange: -3, description: '烈日下划桨如同酷刑，小艇绳索断开，几名水手中暑倒下。' }
         ]
       }
     ]
