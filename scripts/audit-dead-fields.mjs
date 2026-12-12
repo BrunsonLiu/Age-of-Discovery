@@ -35,12 +35,57 @@ const dataFiles = all.filter(f => f.startsWith('data/'))
  */
 const typeFiles = new Set(all.filter(f => f.startsWith('types/')))
 const fileText = new Map(all.map(f => [f, fs.readFileSync(path.join(SRC, f), 'utf8')]))
-const typeText = [...typeFiles].map(f => fileText.get(f)).join('\n')
 
 const countIn = (txt, key) => {
   const re = new RegExp(`(?<![A-Za-z0-9_])${key}(?![A-Za-z0-9_])`, 'g')
   return (txt.match(re) ?? []).length
 }
+
+/*
+ * 「读到」与「提到」是两件事（2026-12-12）。
+ *
+ * 上一版把注释也数进去，于是 `frigateWar` 因为文件头写着
+ * 「只有 `frigateWar` 被炮战用过一次」而算"有人用"——那只是**提到**。
+ * 判据必须是**代码读它**，不是有人在旁边谈论它。
+ * 这里按字符走一遍，只在字符串字面量之外认行注释与块注释，
+ * 不会把 `'http://…'` 这种字符串里的斜杠误当注释开头。
+ */
+function stripComments(src) {
+  let out = ''
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i]
+    const n = src[i + 1]
+    if (c === '/' && n === '/') {
+      while (i < src.length && src[i] !== '\n') i++
+      out += '\n'
+      continue
+    }
+    if (c === '/' && n === '*') {
+      i += 2
+      while (i < src.length && !(src[i] === '*' && src[i + 1] === '/')) i++
+      i++
+      continue
+    }
+    if (c === "'" || c === '"' || c === '`') {
+      const q = c
+      out += c
+      i++
+      while (i < src.length) {
+        if (src[i] === '\\') { out += src[i] + (src[i + 1] ?? ''); i += 2; continue }
+        out += src[i]
+        if (src[i] === q) break
+        i++
+      }
+      continue
+    }
+    out += c
+  }
+  return out
+}
+
+// 计数与判据都跑在"去掉注释"的文本上；原始文本只用来找键的定义行。
+const codeText = new Map([...fileText].map(([f, t]) => [f, stripComments(t)]))
+const typeCode = [...typeFiles].map(f => codeText.get(f)).join('\n')
 
 // 通用字段/类型关键字：这些在任何数据表里都有，不代表"没接线"
 const COMMON = new Set([
@@ -65,19 +110,43 @@ for (const f of dataFiles) {
     if (COMMON.has(k)) continue
     if (k.startsWith('_')) continue
     let used = 0
-    for (const [g, txt] of fileText) {
+    let mentionedOnly = 0
+    for (const [g, txt] of codeText) {
       if (g === f || typeFiles.has(g)) continue
-      used += countIn(txt, k)
+      const inCode = countIn(txt, k)
+      used += inCode
+      mentionedOnly += Math.max(0, countIn(fileText.get(g), k) - inCode)
     }
+    /*
+     * 同一个文件里的读也要算（2026-12-12 修）。
+     *
+     * 上一版把"定义它的那个文件"整份排除，于是 `rule.cooldownDays`（nations.ts 第 499 行）
+     * 这种**自己表里的读**看不见，三条本来在用的字段被报成死字段 ——
+     * 按字面去删，删掉的是旗帜冷却、声望轴变化、海军舰贴图，全是玩家看得见的。
+     * 正确口径：本文件里的出现次数 − 键的定义次数 = 本文件里的读。
+     */
+    const selfCode = countIn(codeText.get(f), k)
+    used += Math.max(0, selfCode - count)
+    mentionedOnly += Math.max(0, countIn(fileText.get(f), k) - selfCode)
     if (used === 0) {
-      rows.push({ file: f.replace('data/', ''), key: k, count, inTypes: typeText.includes(k) })
+      rows.push({ file: f.replace('data/', ''), key: k, count, inTypes: typeCode.includes(k), mentionedOnly })
     }
   }
 }
 
 rows.sort((a, b) => b.count - a.count)
-console.log(`data/ 下 ${dataFiles.length} 个表，可疑死字段 ${rows.length} 个（消费方 0 次引用）\n`)
-console.log('表'.padEnd(24), '字段'.padEnd(26), '出现 类型里?')
+const onlyMentioned = rows.filter(r => r.mentionedOnly > 0).length
+console.log(
+  `data/ 下 ${dataFiles.length} 个表，可疑死字段 ${rows.length} 个` +
+    `（代码里 0 次读；其中 ${onlyMentioned} 个只在注释里被提到过）\n`,
+)
+console.log('表'.padEnd(24), '字段'.padEnd(26), '出现 类型里? 注释提过')
 for (const r of rows) {
-  console.log(r.file.padEnd(24), r.key.padEnd(26), String(r.count).padStart(4), r.inTypes ? '  是' : '  —')
+  console.log(
+    r.file.padEnd(24),
+    r.key.padEnd(26),
+    String(r.count).padStart(4),
+    r.inTypes ? '  是' : '  —',
+    r.mentionedOnly > 0 ? `  ${r.mentionedOnly} 次` : '   —',
+  )
 }

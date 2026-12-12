@@ -139,7 +139,24 @@ for (const l of hot.slice(0, 8)) {
   console.log(`  · ${l.from}→${l.to} ${l.good}  ${l.days} 天  ${fmt(l.perDay)} 金/天（毛利 ${Math.round(l.marginPct * 100)}%）`)
 }
 const fast = lanes.filter(l => l.marginPct >= 0.8 && l.days <= 2)
-console.log(`\n两天内、毛利率 ≥80% 的短线：${fast.length} 条（本金一天翻倍的"印钞机"候选）`)
+console.log(`\n两天内、毛利率 ≥80% 的短线：${fast.length} 条`)
 for (const l of fast.slice(0, 8)) {
   console.log(`  · ${l.from}→${l.to} ${l.good}  ${l.nm}nm ${l.days} 天  毛利 ${Math.round(l.marginPct * 100)}%`)
 }
+/*
+ * 【2026-12-12 撤掉"印钞机"这个词】
+ *
+ * 上一版这里写「本金一天翻倍的"印钞机"候选」。复查发现那是**单趟快照**：
+ * 表里所有数字都是"库存满、价格没动过"的那一瞬间。真跑第二趟时，
+ * 卖港的库存被你砸高（dynamicSellPrice 的 surge）、买港的库存被你抽低，
+ * 价差自己就塌了 —— 同一条线跑不了几趟。
+ *
+ * 量过的口径（`npm run sim:economy`，888 条「港口对×商品」样本）：
+ * 每件每航行日毛利中位数 近海 4.00 / 极远 2.52 = **0.63×**，
+ * 也就是说近海整体比远洋高 6 成，不是"一天翻倍"那种量级。
+ *
+ * 所以这张表只回答"哪些航线值得跑一趟"，不回答"能不能反复跑"。
+ * 判据不能替一个没量过的结论起名 —— 数字留着，形容词删掉。
+ */
+console.log('  （单趟口径：库存满、价格未动。反复跑的衰减不在这张表里，看 `npm run sim:economy`）')
+

@@ -118,13 +118,26 @@ for (const e of events) {
   })
 }
 
-// 反向：设置了但没有任何事件消费的旗标（不是错误，但值得知道）
+/*
+ * 反向：设置了但没有任何地方读的旗标（不是错误，但值得知道）。
+ *
+ * 2026-12-12 修：上一版只把 `triggerCondition.requiresFlags` 算作"消费"，
+ * 于是 `treasure_found` 被报成"只设置没人消费" —— 其实成就表第 111 行在用它
+ * （`check: s => (s.eventFlags?.treasure_found ?? 0) > 0`）。
+ * 判据从"有没有事件链下半段"改成"**src 里有没有任何地方读这个键**"，
+ * 与 `audit-dead-fields.mjs` 同口径：提到不算，代码读才算。
+ * 另外 `eventFlags` 本身是**容器字段名**，不是旗标，永远不该出现在这张表里。
+ */
 const consumed = new Set()
 for (const e of events) for (const f of e.triggerCondition?.requiresFlags ?? []) consumed.add(f)
-const unusedFlags = [...setters].filter(f => !consumed.has(f))
+for (const m of allSrc.matchAll(/\beventFlags(?:\?\.|\.)\s*([A-Za-z_]\w*)/g)) consumed.add(m[1])
+for (const m of allSrc.matchAll(/\beventFlags\s*\[\s*['"]([^'"]+)['"]\s*\]/g)) consumed.add(m[1])
+// 引擎里把 eventFlags 解成局部别名 `flags` 之后再读
+for (const m of allSrc.matchAll(/\bflags(?:\?\.|\.)\s*([A-Za-z_]\w*)/g)) consumed.add(m[1])
+const unusedFlags = [...setters].filter(f => !consumed.has(f) && f !== 'eventFlags')
 
 console.log(`事件 ${events.length} 条 · 场景键 ${sceneKeys.size} 个 · 船员 ${crewIds.size} 位`)
-console.log(`旗标：设置方 ${setters.size} 种，被 requiresFlags 消费 ${consumed.size} 种`)
+console.log(`旗标：设置方 ${setters.size} 种，被消费 ${consumed.size} 种（含成就与引擎读取）`)
 console.log(`\n问题 ${problems.length} 条：`)
 const byKind = {}
 for (const p of problems) (byKind[p.kind] ??= []).push(p)
