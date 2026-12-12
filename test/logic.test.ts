@@ -19988,11 +19988,17 @@ console.log('== 护送伏击：接单那一刻就买下的那一场（事件 254
     assert(prog > 0 && prog < 0.5, `伏击落在航程中段（minRouteProgress = ${prog}）`)
 
     /* ---- ② 后果封顶 ---- */
-    const G = GAME_BALANCE
-    const costOf = (o: typeof ambush.choices[number]['outcomes'][number]) =>
-      (-o.goldChange) + (-o.durabilityChange) * G.REPAIR_COST_PER_DURABILITY
-      + (-o.crewChange) * G.CREW_COST_PER_PERSON + (-o.foodChange) * G.FOOD_PRICE
-      + (-o.waterChange) * G.WATER_PRICE
+    /*
+     * 折算公式只有一份：`scripts/lib/eventRisk`。这里原来是**第三份手抄**——
+     * 单价的四个常数一旦改一处，测试会算出一个"对得上旧口径"的数然后继续绿。
+     * 那份公式的返回值是"价值"（正 = 好），本节的 `cost` 是"代价"（正 = 亏），
+     * 所以整体取负，各处用到 cost 的写法一字不动。
+     */
+    const { toGold } = await import('../scripts/lib/eventRisk')
+    const costOf = (o: typeof ambush.choices[number]['outcomes'][number]) => -toGold({
+      gold: o.goldChange ?? 0, dur: o.durabilityChange ?? 0, crew: o.crewChange ?? 0,
+      food: o.foodChange ?? 0, water: o.waterChange ?? 0,
+    })
     let capGold = 0, capDur = 0, capCrew = 0
     const rows: { text: string; ev: number; fame: number }[] = []
     for (const c of ambush.choices) {

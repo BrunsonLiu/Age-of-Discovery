@@ -34,15 +34,10 @@ import { routeFacts, voyageDays } from '../src/utils/voyage'
 import { taskGold, escortRewardMul } from '../src/utils/crewPerks'
 import { invalidateRouteGeometryCache } from '../src/utils/routePath'
 import { installNodeSeaMask } from './lib/seaMaskNode'
+/* 折算与"最优支"只有一份：`lib/eventRisk`。sim:tasks 也 import 它 —— 两边口径不许再分叉 */
+import { toGold, bestCostOf } from './lib/eventRisk'
 
 const B = GAME_BALANCE
-/** 把一次遭遇折算成金币：耐久按修船价、船员按补员价、粮水按补给单价 */
-const toGold = (d: { gold: number; dur: number; crew: number; food: number; water: number }) =>
-  d.gold
-  + d.dur * B.REPAIR_COST_PER_DURABILITY
-  + d.crew * B.CREW_COST_PER_PERSON
-  + d.food * B.FOOD_PRICE
-  + d.water * B.WATER_PRICE
 
 type ChoiceEV = { text: string; gold: number; dur: number; crew: number; food: number; water: number; morale: number; /** 正的"代价"，单位金 */ cost: number }
 
@@ -53,28 +48,17 @@ const drawPool = events.filter(e => !e.triggerCondition?.mandatory)
 const drawPirate = drawPool.filter(e => e.type === 'pirate')
 const mandatoryPirate = pirateEvents.filter(e => e.triggerCondition?.mandatory)
 
-/** 一条事件的最优支代价（正数） */
-const bestCostOf = (ev: typeof events[number]) =>
-  Math.min(...ev.choices.map(ch => {
-    let acc = 0
-    for (const o of ch.outcomes) {
-      acc += o.probability * toGold({
-        gold: o.goldChange ?? 0, dur: o.durabilityChange ?? 0, crew: o.crewChange ?? 0,
-        food: o.foodChange ?? 0, water: o.waterChange ?? 0,
-      })
-    }
-    return -acc
-  }))
+/** 一条事件的最优支代价（正数）—— 公式在 `lib/eventRisk`，与 sim:tasks 共用一份 */
 
 console.log('=== 一场海盗遭遇的期望代价（按真实概率与真实单价）===')
-const perChoice: Record<string, ChoiceEV[]> = {}
+/* 逐条业务的明细只打印不收集：这里原来还建了一个 `perChoice` 表并往里塞，
+   但全文再没有第二处读过它 —— 建了不读的表比不建更坏，它暗示后面还有一步汇总。 */
 for (const ev of pirateEvents) {
   const tc = ev.triggerCondition
   console.log(`\n· ${ev.title}  ${tc?.mandatory ? '**必触发**（mandatory）' : `触发 ${tc?.probability ?? '?'}`}${
     tc?.region ? ` / ${tc.region}` : ''}${
     tc?.minDay ? ` / ≥${tc.minDay} 天` : ''}${
     tc?.requiresTaskType ? ` / 需 ${tc.requiresTaskType} 在航` : ''}`)
-  perChoice[ev.title] = []
   for (const ch of ev.choices) {
     const ev0 = { gold: 0, dur: 0, crew: 0, food: 0, water: 0, morale: 0 }
     for (const o of ch.outcomes) {
@@ -89,7 +73,6 @@ for (const ev of pirateEvents) {
     /* 注意符号：outcome 里的数是"变化量"（负=损失），这里统一翻成**正的代价**，
        否则"最优支"会变成"最负的那一支"，结论正好反过来（第一版就是这么错的） */
     const row: ChoiceEV = { text: ch.text.slice(0, 12), ...ev0, cost: -toGold(ev0) }
-    perChoice[ev.title].push(row)
     console.log(
       `    ${row.text.padEnd(14)} 金 ${row.gold.toFixed(1).padStart(7)}`
       + `  耐久 ${row.dur.toFixed(1).padStart(6)}  船员 ${row.crew.toFixed(2).padStart(5)}`
