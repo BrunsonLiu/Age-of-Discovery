@@ -132,7 +132,7 @@ const truth = (portId, pairs) => page.evaluate(({ here, items }) => {
 check(await page.evaluate(() => !!(window.__prices && window.__prices.buy)),
   '价格函数来自页面钩子 __prices（不 import store，避免孤儿实例）')
 
-console.log('\n===== 卖页有货：卖到哪最赚 =====')
+console.log('\n===== 卖页有货：卖到哪更划算 =====')
 await page.evaluate((portId) => {
   const st = window.__gameStore.getState()
   const cargo = [1, 2, 3].map(g => ({ goodId: g, quantity: 6, fromPortId: portId }))
@@ -146,7 +146,7 @@ check(await page.evaluate(() => window.__gameStore.getState().fleet.cargo.length
   '货舱里那 3 件还在（确认脚本写的是真 store，不是孤儿实例）')
 
 const sale = await readRows('trade-leads')
-check(!!sale, '有货的卖页出现了「卖到哪最赚」表')
+check(!!sale, '有货的卖页出现了「卖到哪更划算」表')
 if (sale) {
   check(sale.rows.every(r => r.portId !== PORT), '没有一行指向本港（自己卖给自己没有意义）')
   check(sale.rows.every(r => r.gain > 0), '每一行都是正的差价')
