@@ -24,7 +24,7 @@ export const ports: Port[] = [
   { id: 13, name: 'Cartagena', nameCn: '卡塔赫纳', latitude: 10.3910, longitude: -75.5364, region: 'caribbean', description: '西班牙在加勒比海最重要的军事要塞和奴隶贸易中心', services: ['repair', 'supply', 'recruit', 'trade', 'shipyard'] },
   { id: 14, name: 'Veracruz', nameCn: '韦拉克鲁斯', latitude: 19.1738, longitude: -96.1342, region: 'caribbean', description: '墨西哥湾最重要的西班牙港口，新大陆财富的集散地', services: ['repair', 'supply', 'trade'] },
   { id: 15, name: 'Amsterdam', nameCn: '阿姆斯特丹', latitude: 52.3676, longitude: 4.9041, region: 'europe', description: '荷兰黄金时代的贸易中心，东印度公司的总部所在地', services: ['repair', 'supply', 'recruit', 'trade', 'shipyard'] },
-  { id: 16, name: 'Mombasa', nameCn: '蒙巴萨', latitude: -4.0500, longitude: 39.6667, region: 'africa', description: '东非斯瓦希里海岸的重要港口，象牙和香料贸易枢纽', services: ['supply', 'trade'] },
+  { id: 16, name: 'Mombasa', nameCn: '蒙巴萨', latitude: -4.0500, longitude: 39.6667, region: 'africa', description: '东非斯瓦希里海岸的重要港口，象牙从这里装船；丝绸和火枪卖得起价', services: ['supply', 'trade'] },
   { id: 17, name: 'Zanzibar', nameCn: '桑给巴尔', latitude: -6.1659, longitude: 39.1989, region: 'africa', description: '印度洋上的香料之岛，东非最重要的贸易中转站', services: ['supply', 'trade'] },
   { id: 18, name: 'Macau', nameCn: '澳门', latitude: 22.1987, longitude: 113.5439, region: 'asia', description: '葡萄牙在中国的据点，东西方文化交汇之地', services: ['repair', 'supply', 'trade'] },
   { id: 19, name: 'Batavia', nameCn: '巴达维亚', latitude: -6.2088, longitude: 106.8456, region: 'asia', description: '荷兰东印度公司在亚洲的总部，今天的雅加达', services: ['repair', 'supply', 'recruit', 'trade'] },
@@ -40,7 +40,7 @@ export const ports: Port[] = [
    * 2026-12-07 起一个港只认它自己那张全景（`harbor_guangzhou`），
    * 不再靠 `region: 'asia'` 继承一张共用的区域图。
    */
-  { id: 21, name: 'Guangzhou', nameCn: '广州', latitude: 23.1291, longitude: 113.2644, region: 'asia', description: '大明广东的市舶司所在，丝绸与瓷器的出海口；朝贡船队从这里南下满剌加', services: ['repair', 'supply', 'recruit', 'trade', 'shipyard'] },
+  { id: 21, name: 'Guangzhou', nameCn: '广州', latitude: 23.1291, longitude: 113.2644, region: 'asia', description: '大明广东的市舶司所在，丝绸的出海口；朝贡船队从这里南下满剌加', services: ['repair', 'supply', 'recruit', 'trade', 'shipyard'] },
 ]
 
 export const portGoods: PortGood[] = [
