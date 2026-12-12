@@ -615,8 +615,8 @@ export const events: GameEvent[] = [
     type: 'treasure',
     sceneKey: 'chart_unknown',
     title: '海图残片·加勒比',
-    description: '废弃哨塔的木板缝里藏着一卷羊皮纸——古海图的四分之一。边缘写着一行小字："散于三海，集之可启。"',
-    triggerCondition: { region: 'caribbean', minDay: 5, conflictsWithFlags: ['map_fragment_1'], probability: 0.05 },
+    description: '废弃哨塔的木板缝里藏着一卷羊皮纸——一幅古海图被撕下的三块之一。边缘有一行小字："散于三海，集之可启。"',
+    triggerCondition: { region: 'caribbean', minDay: 5, conflictsWithFlags: ['map_fragment_1'], probability: 0.5 },
     choices: [
       {
         text: '收好残片，继续航行',
@@ -638,9 +638,9 @@ export const events: GameEvent[] = [
     id: 205,
     type: 'treasure',
     sceneKey: 'chart_unknown',
-    title: '海图残片·黄金海岸',
-    description: '埃尔米纳城堡的石墙上嵌着一张古海图碎片——它与你手中的残片严丝合缝。',
-    triggerCondition: { region: 'africa', minDay: 5, conflictsWithFlags: ['map_fragment_2'], probability: 0.05 },
+    title: '海图残片·非洲',
+    description: '一处废弃要塞的石墙上嵌着一张古海图碎片——羊皮纸的质地、边缘那道断口，分明和别处的残片同出一源。',
+    triggerCondition: { region: 'africa', minDay: 5, conflictsWithFlags: ['map_fragment_2'], probability: 0.5 },
     choices: [
       {
         text: '拓下图案，继续赶路',
@@ -652,7 +652,7 @@ export const events: GameEvent[] = [
       {
         text: '向城堡的老人打听这张图的来历',
         outcomes: [
-          { probability: 0.6, goldChange: 5, foodChange: 0, waterChange: 0, moraleChange: 5, durabilityChange: 0, crewChange: 0, setsFlag: 'map_fragment_2', fameChange: 4, description: '老看守压低声音：几十年前有个西班牙船长总来此，带着"分成四份藏起来的图"。' },
+          { probability: 0.6, goldChange: 5, foodChange: 0, waterChange: 0, moraleChange: 5, durabilityChange: 0, crewChange: 0, setsFlag: 'map_fragment_2', fameChange: 4, description: '老看守压低声音：几十年前有个西班牙船长总来此，带着"分成三份藏起来的图"。' },
           { probability: 0.4, goldChange: 0, foodChange: 0, waterChange: 0, moraleChange: -5, durabilityChange: 0, crewChange: 0, setsFlag: 'map_fragment_2', fameChange: 4, description: '老人什么都不肯说，只反复叮嘱："别找齐。找齐的人，都走了同一片海。"' }
         ]
       }
@@ -663,8 +663,8 @@ export const events: GameEvent[] = [
     type: 'treasure',
     sceneKey: 'chart_unknown',
     title: '海图残片·东方',
-    description: '马六甲一间华人商行的库房里，老板娘拿旧海图垫茶壶——那羊皮纸的质地，和你收集的两块一模一样。',
-    triggerCondition: { region: 'asia', minDay: 5, conflictsWithFlags: ['map_fragment_3'], probability: 0.05 },
+    description: '一间华人商行的库房里，老板娘拿旧海图垫茶壶——那羊皮纸的质地，和别处的残片一模一样。',
+    triggerCondition: { region: 'asia', minDay: 5, conflictsWithFlags: ['map_fragment_3'], probability: 0.5 },
     choices: [
       {
         text: '花重金买下这张"茶壶垫"',
