@@ -70,7 +70,16 @@ for (const a of ports) {
     let best: Row | null = null
     for (const g of goods) {
       const buy = selectBuyPrice(baseState, a.id, g.id)
-      const sell = selectSellPrice(baseState, b.id, g.id)
+      /*
+       * 【2026-12-12：必须传起运港】
+       * `selectSellPrice` 的第 4 个参数是**起运港**，远洋溢价（`remoteBonusMul`，
+       * 门槛 800nm / 满额 5000nm / 封顶 +35%）只有传了它才算得进去。
+       * 这里原来只传三个参数，于是每一笔远洋都少算最多 35% 的卖价 ——
+       * 实测结论被写成「远洋/近海 = 0.40×」，而 `sim:economy` 同一套价格算出来是 0.63×。
+       * 0.40 那个数正好等于 sim 里「裸价（溢价上线前）」那一行：两个数不是巧合，
+       * 是**同一个漏参数**。修完两边应当收敛到同一个比值。
+       */
+      const sell = selectSellPrice(baseState, b.id, g.id, a.id)
       if (buy == null || sell == null) continue
       const margin = sell - buy
       if (margin <= 0) continue

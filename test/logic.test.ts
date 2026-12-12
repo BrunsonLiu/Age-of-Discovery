@@ -2476,27 +2476,36 @@ console.log('== 17j. 商会 90 档：滞销货七折回收 ==')
   assert(OFFER_PRICE_RATIO === 0.5, `基准出清价仍是底价五折（${OFFER_PRICE_RATIO}）`)
   assert(GUILD_BUYBACK_RATIO === 0.7, `商会 90 档是底价七折（${GUILD_BUYBACK_RATIO}）—— 文案写"七折"`)
 
-  // 找一件"只在某个港经营"的货：在别的港卖就是滞销
+  // 每个货都被哪些港经营
   const soldAt = new Map<number, number[]>()
   for (const pg of portGoods) {
     soldAt.set(pg.goodId, [...(soldAt.get(pg.goodId) ?? []), pg.portId])
   }
-  const rareGood = [...soldAt.entries()].find(([, ps]) => ps.length === 1)
-  assert(!!rareGood, '数据里存在"只在一个港经营"的商品（判据前提）')
-  const [goodId, onlyPort] = rareGood!
-  const otherPort = ports.find(p => p.id !== onlyPort[0] && !portGoods.some(pg => pg.portId === p.id && pg.goodId === goodId))!
-  assert(!!otherPort, '找到一座不经营它的港（滞销场景）')
+  /*
+   * 【2026-12-12：判据前提换了】
+   * 原来挑"只在一个港经营"的货当滞销样本。给雪茄补了塞维利亚买主之后，
+   * 全表再没有"只在一港经营"的货，这条前提就恒假了 ——
+   * 但这条检查需要的**本来不是那种货**，只是"某港不经营某货"这一对。
+   * 所以改成扫全表找第一对（货 × 不经营它的港）。
+   */
+  let goodId = -1
+  let otherPort: (typeof ports)[number] | undefined
+  for (const [gid, ps] of soldAt) {
+    const p = ports.find(pt => !ps.includes(pt.id))
+    if (p) { goodId = gid; otherPort = p; break }
+  }
+  assert(goodId > 0 && !!otherPort, '找到一对"某港不经营某货"（滞销场景的前提）')
   const base = goods.find(g => g.id === goodId)!.basePrice
 
   const mk = (guildRep: number) => ({
     ...baseState,
     factionRep: { crown: 0, guild: guildRep, scholars: 0, brethren: 0 },
-    fleet: { ...baseState.fleet, currentPortId: otherPort.id, isSailing: false },
+    fleet: { ...baseState.fleet, currentPortId: otherPort!.id, isSailing: false },
   }) as never
-  const p0 = selectSellPrice(mk(0), otherPort.id, goodId)!
-  const p29 = selectSellPrice(mk(29), otherPort.id, goodId)!
-  const p60 = selectSellPrice(mk(60), otherPort.id, goodId)!
-  const p90 = selectSellPrice(mk(90), otherPort.id, goodId)!
+  const p0 = selectSellPrice(mk(0), otherPort!.id, goodId)!
+  const p29 = selectSellPrice(mk(29), otherPort!.id, goodId)!
+  const p60 = selectSellPrice(mk(60), otherPort!.id, goodId)!
+  const p90 = selectSellPrice(mk(90), otherPort!.id, goodId)!
   assert(p0 === Math.round(base * 0.5), `滞销货默认按底价五折（${base} → ${p0}）`)
   /*
    * 29 分与 0 分同价（都没到档）；60 分起会贵一点，但那是**另一条特权**
@@ -2510,10 +2519,19 @@ console.log('== 17j. 商会 90 档：滞销货七折回收 ==')
   assert(p90 > p60, '七折确实比五折收得多（否则这条特权等于没做）')
 
   // 本港要的货不叠这个比例
-  const demanded = portGoods.find(pg => pg.portId === otherPort.id)!
-  const d0 = selectSellPrice(mk(0), otherPort.id, demanded.goodId)
-  const d90 = selectSellPrice(mk(90), otherPort.id, demanded.goodId)
-  assert(d0 === d90, `本港要的货不受这条影响（${d0} vs ${d90}）`)
+  const demanded = portGoods.find(pg => pg.portId === otherPort!.id)!
+  const d0 = selectSellPrice(mk(0), otherPort!.id, demanded.goodId)!
+  const d90 = selectSellPrice(mk(90), otherPort!.id, demanded.goodId)!
+  /*
+   * 【2026-12-12：从"完全相等"改成"差不到 5%"】
+   * 原来这里写 `d0 === d90`，能过是因为样本港恰好是开普敦、第一条货恰好是
+   * 香料，四舍五入把商会 60 档那 3% 的买卖特权吃掉了 —— **是运气，不是判据**。
+   * 换了滞销样本（雪茄补塞维利亚买主之后，"只在一港经营"的货没有了）之后立刻现原形：
+   * 58 vs 60，差 3.4%，正是那 3% 特权，与滞销七折（×1.4）无关。
+   * 要验的是"七折这条比例没叠上来"，所以判据是"差异远小于 1.4 倍"，不是"一分不差"。
+   */
+  assert(Math.abs(d90 - d0) / d0 < 0.05,
+    `本港要的货不叠滞销七折（${d0} → ${d90}，差 ${(((d90 - d0) / d0) * 100).toFixed(1)}%，只该有 60 档那 3%）`)
 
   // 结算侧：sellGood 真的按七折入账
   const st9 = useGameStore.getState()

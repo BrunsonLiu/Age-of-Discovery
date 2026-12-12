@@ -15,7 +15,8 @@
  *
  * 口径说明：
  *   · 买价 = selectBuyPrice（含 priceModifier 与热度）
- *   · 卖价 = selectSellPrice（本港同货买价 × 0.85，与游戏内一致）
+ *   · 卖价 = selectSellPrice(到达港, 货, **起运港**)（本港同货买价 × 0.85 × 距离溢价）
+ *     第四参数不许省：省了距离溢价就按 ×1 算，远洋卖价被压低最多 35%。
  *   · 件数 = min(起点库存, 一艘卡拉维尔 100 件)
  *   · 天数 = voyageDays（含风带与季节现象，与航程面板同一个函数）
  */
@@ -91,7 +92,15 @@ for (const a of ports) {
     let best: Lane | null = null
     for (const g of goods) {
       const buy = selectBuyPrice(baseState, a.id, g.id)
-      const sell = selectSellPrice(baseState, b.id, g.id)
+      /*
+       * 【2026-12-12：必须传起运港，否则整张表都少算远洋】
+       * `selectSellPrice(state, 到达港, 货, 起运港)` 的第四个参数决定
+       * 距离溢价（`remoteBonusMul`：800nm 以内 ×1，5000nm 吃满 ×1.35）。
+       * 原来只传三个参数，溢价一律按 ×1 算 —— 于是这张表把远洋的卖价压低最多 35%，
+       * 排在前面的永远是近海短线。玩家真正结算时是带着 `CargoItem.fromPortId` 的，
+       * 量尺必须量"发出去的那一套"。同一处漏参数在 `probe_economy.ts` 里也修了。
+       */
+      const sell = selectSellPrice(baseState, b.id, g.id, a.id)
       if (buy == null || sell == null) continue
       const margin = sell - buy
       if (margin <= 0) continue

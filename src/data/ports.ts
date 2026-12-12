@@ -53,7 +53,9 @@ export const portGoods: PortGood[] = [
   /* 火枪：任务 #22「加的斯的军械官要往哈瓦那送一批火枪」——原来哈瓦那不收火枪，
      6 支卖回去只值 282（比加的斯买价 360 还低），44 天净赚 9 金/天，是条陷阱单。 */
   { portId: 1, goodId: 7, price: 100, stock: 30, priceModifier: 1.4 },
-  { portId: 1, goodId: 8, price: 150, stock: 30, priceModifier: 1.3 },
+  /* 雪茄：库存 30 → 60（2026-12-12）。30 件只占三成舱，再好的价也凑不成
+     一趟远洋；60 件正好是一艘卡拉维尔的六成舱，能跟香料、丝绸抢舱位。 */
+  { portId: 1, goodId: 8, price: 150, stock: 60, priceModifier: 1.3 },
 
   /* ---- 皇家港(2)：海盗港，产朗姆酒，渴求火炮/火枪/丝绸 ---- */
   { portId: 2, goodId: 1, price: 6, stock: 250, priceModifier: 0.5 },
@@ -106,6 +108,16 @@ export const portGoods: PortGood[] = [
   { portId: 6, goodId: 5, price: 90, stock: 50, priceModifier: 1.6 },
   { portId: 6, goodId: 9, price: 260, stock: 30, priceModifier: 1.5 },
   { portId: 6, goodId: 3, price: 55, stock: 40, priceModifier: 1.3 },
+  /* 雪茄：宫廷里的奢侈品，只从哈瓦那来（2026-12-12 补）。
+     补之前这一行是**两个方向都死**的格子：哈瓦那买 195、全图最高只收 74，
+     买一支必亏 62%，没有任何任务/事件用它 —— 玩家在哈瓦那货架上看到的
+     是一个纯粹骗人的选项（全图 111 个港口经营行里唯一一条两向皆死的）。
+     价格按"跟香料远洋同一档"倒推：哈瓦那→塞维利亚 4121 海里 / 19 天，
+     卖价 = 340×1.25×0.85×距离溢价 1.277 ≈ 461，毛利 266/件，
+     整船 60 件 ≈ 840 金/天、单件 14.0 金/件/日（香料头名 15.55）。
+     库存 20 是上限而不是诱惑：一次卖 60 件会按 stockRatio 压价，
+     第二趟自己就变薄 —— 不许变成新的印钞机。 */
+  { portId: 6, goodId: 8, price: 340, stock: 20, priceModifier: 1.25 },
 
   /* ---- 里斯本(7)：产火炮/火枪，渴求香料/蔗糖/象牙 ---- */
   { portId: 7, goodId: 4, price: 75, stock: 70, priceModifier: 0.8 },
