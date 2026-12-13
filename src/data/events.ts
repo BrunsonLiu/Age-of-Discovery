@@ -293,7 +293,7 @@ export const events: GameEvent[] = [
     sceneKey: 'island',
     title: '未知岛屿',
     description: '薄雾中，一座从未在海图上标注的岛屿出现在眼前。瀑布从悬崖倾泻而下，远处似乎有炊烟——岛上可能有人居住！',
-    triggerCondition: { dangerLevelMin: 1, probability: 0.1 },
+    triggerCondition: { dangerLevelMin: 1, probability: 0.2 },
     choices: [
       {
         text: '登岛探索，与岛民接触',
@@ -319,7 +319,7 @@ export const events: GameEvent[] = [
     sceneKey: 'navy',
     title: '西班牙珍宝船队',
     description: '海平线上出现一支庞大船队——满载新大陆金银的盖伦船，有战舰护卫。',
-    triggerCondition: { region: 'caribbean', minDay: 10, probability: 0.06 },
+    triggerCondition: { region: 'caribbean', minDay: 10, probability: 0.2 },
     choices: [
       {
         text: '保持距离，礼貌地远远跟随',
@@ -781,7 +781,7 @@ export const events: GameEvent[] = [
     sceneKey: 'festival',
     title: '甲板狂欢',
     description: '厨子翻出珍藏的朗姆酒，提琴手拉起一支故乡舞曲，有人敲着木桶打拍子——今晚没有风暴、没有海盗。',
-    triggerCondition: { minDay: 8, probability: 0.1 },
+    triggerCondition: { minDay: 8, probability: 0.2 },
     choices: [
       {
         text: '加入狂欢，不醉不归',
