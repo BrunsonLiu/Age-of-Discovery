@@ -564,7 +564,7 @@ export const events: GameEvent[] = [
     sceneKey: 'ghostship',
     title: '幽灵船',
     description: '浓雾中，一艘船的轮廓无声滑入视野——没有灯火，没有桨声，帆索破烂如幽灵的衣裙。它径直朝你们漂来。',
-    triggerCondition: { minDay: 15, probability: 0.05 },
+    triggerCondition: { minDay: 15, probability: 0.15 },
     choices: [
       {
         text: '系缆登船，看个究竟',
@@ -715,7 +715,7 @@ export const events: GameEvent[] = [
     sceneKey: 'smuggle_night',
     title: '午夜走私者',
     description: '午夜，一艘无旗小船无声贴近船舷。斗笠下露出精明的脸："船长，做笔小买卖？禁运香料，比市价低一半。"',
-    triggerCondition: { minDay: 12, probability: 0.07 },
+    triggerCondition: { minDay: 12, probability: 0.15 },
     choices: [
       {
         text: '成交——便宜货没有不做的道理',
