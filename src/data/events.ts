@@ -1169,7 +1169,7 @@ export const events: GameEvent[] = [
     type: 'faction',
     sceneKey: 'navy_board',
     title: '王室的密令',
-    description: '塞维利亚宫务官递来火漆羊皮筒——国王要你把密函送到里斯本，期限十四天。擅启者，绞。',
+    description: '快船追上来，王室宫务官递过火漆羊皮筒——国王要你把密函送到里斯本，期限十四天。擅启者，绞。',
     triggerCondition: { factionMin: { crown: 30 }, minDay: 15, probability: 0.10 },
     choices: [
       {
@@ -1247,7 +1247,7 @@ export const events: GameEvent[] = [
     type: 'faction',
     sceneKey: 'festival',
     title: '兄弟会的请柬',
-    description: '皇家港沙滩上搭起篝火，独眼龙们举着朗姆酒碗喊："黑旗请客！"你的名字上了兄弟会的宾客册。',
+    description: '港外的沙滩上搭起篝火，独眼龙们举着朗姆酒碗喊："黑旗请客！"你的名字上了兄弟会的宾客册。',
     triggerCondition: { factionMin: { brethren: 30 }, minDay: 20, probability: 0.09 },
     choices: [
       {
@@ -1325,7 +1325,7 @@ export const events: GameEvent[] = [
     type: 'faction',
     sceneKey: 'tavern',
     title: '商会的仲裁',
-    description: '两艘商船的船长在酒馆里为你争执：一舱丝绸，一舱火药，都要抢同一艘货船的舱位。阿姆斯特丹行商会请你仲裁。',
+    description: '两艘商船的船长在酒馆里为你争执：一舱丝绸，一舱火药，都要抢同一艘货船的舱位。当地行会请你仲裁。',
     triggerCondition: { minDay: 25, probability: 0.08 },
     choices: [
       {
@@ -1360,7 +1360,7 @@ export const events: GameEvent[] = [
     type: 'crew',
     sceneKey: 'tavern',
     title: '老汤姆的旧账',
-    description: '拿骚酒馆里，穿军服的瘦子盯着老汤姆看，然后出门——普利茅斯军需官，二十年前"借"走的火药还挂在海军黑账上。',
+    description: '港口酒馆里，穿军服的瘦子盯着老汤姆看，然后出门——海军军需官。二十年前"借"走的火药，还挂在黑账上。',
     triggerCondition: { requiresCrew: ['boatswain'], minDay: 15, probability: 0.12 },
     choices: [
       {
@@ -1549,7 +1549,7 @@ export const events: GameEvent[] = [
     type: 'crew',
     sceneKey: 'smuggle_night',
     title: '胡安的老关系',
-    description: '托尔图加的雾夜里，一条小舢板靠上你的船。船上是胡安全——当年一起挂黑旗的老弟兄，只求借船号一用。',
+    description: '雾夜里，一条小舢板靠上你的船。船上是胡安全——当年一起挂黑旗的老弟兄，只求借船号一用。',
     triggerCondition: { requiresCrew: ['corsair'], minDay: 20, probability: 0.10 },
     choices: [
       {
