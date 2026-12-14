@@ -214,7 +214,7 @@ export const events: GameEvent[] = [
         outcomes: [
           { probability: 0.45, goldChange: 0, foodChange: -8, waterChange: -5, moraleChange: 0, durabilityChange: -5, crewChange: 0, description: '绕行多耗了补给，但成功避开飓风中心——远处的天际仍被乌云笼罩。' },
           { probability: 0.4, goldChange: 0, foodChange: -12, waterChange: -8, moraleChange: -5, durabilityChange: -15, crewChange: -1, description: '风暴范围超出预期，绕行途中仍遇强风，一名瞭望手受伤。' },
-          { probability: 0.15, goldChange: 0, foodChange: -20, waterChange: -12, moraleChange: -10, durabilityChange: -20, crewChange: -3, description: '绕行路线带你们闯进另一片危险海域，暗礁划破了船底。' }
+          { probability: 0.15, goldChange: 0, foodChange: -20, waterChange: -12, moraleChange: -10, durabilityChange: -20, crewChange: -3, description: '绕行路线带你们闯进另一片危险海域——暗礁划破船底，三个人被浪卷走。' }
         ]
       },
       {
@@ -248,7 +248,7 @@ export const events: GameEvent[] = [
         text: '全速逃跑，利用航线技巧摆脱',
         outcomes: [
           { probability: 0.5, goldChange: 0, foodChange: -5, waterChange: -3, moraleChange: 0, durabilityChange: -5, crewChange: 0, fameChange: -3, description: '你穿过浅滩区，海盗船不敢冒险追击，只能望洋兴叹。' },
-          { probability: 0.35, goldChange: 0, foodChange: -8, waterChange: -5, moraleChange: -5, durabilityChange: -10, crewChange: -1, description: '追逐持续数小时才甩掉海盗——补给消耗远超预算。' },
+          { probability: 0.35, goldChange: 0, foodChange: -8, waterChange: -5, moraleChange: -5, durabilityChange: -10, crewChange: -1, description: '追逐持续数小时才甩掉海盗——补给见了底，一个水手被炮风扫下桅杆。' },
           { probability: 0.15, goldChange: -50, foodChange: -10, waterChange: -8, moraleChange: -15, durabilityChange: -20, crewChange: -3, description: '海盗船更快，追上后一阵炮击——趁着夜色才勉强逃脱。' }
         ]
       },
@@ -358,7 +358,7 @@ export const events: GameEvent[] = [
         enemyShip: 'navy',
         outcomes: [
           { probability: 0.55, notoriety: { greed: 1 }, goldChange: 260, foodChange: 0, waterChange: 0, moraleChange: 5, durabilityChange: -8, crewChange: 0, factionChange: { crown: -12, brethren: 8 }, description: '掉队船的桅杆先断。舱里全是银锭——王室的名册上，从今夜起多了你的船。' },
-          { probability: 0.3, notoriety: { greed: 1 }, goldChange: 90, foodChange: 0, waterChange: -4, moraleChange: 0, durabilityChange: -18, crewChange: -1, factionChange: { crown: -12, brethren: 5 }, description: '打到一半护卫舰掉头回来了。你抢到两箱，代价是船尾吃了一发链弹。' },
+          { probability: 0.3, notoriety: { greed: 1 }, goldChange: 90, foodChange: 0, waterChange: -4, moraleChange: 0, durabilityChange: -18, crewChange: -1, factionChange: { crown: -12, brethren: 5 }, description: '打到一半护卫舰掉头回来了。你抢到两箱，代价是船尾吃了一发链弹，碎木打穿一个人。' },
           { probability: 0.15, notoriety: { greed: 1 }, goldChange: 0, foodChange: 0, waterChange: 0, moraleChange: -10, durabilityChange: -30, crewChange: -3, factionChange: { crown: -15, brethren: 3 }, description: '盖伦船的火力比预想的重。你拖着半沉的甲板逃进雨幕，三条人命留在那片海上。' }
         ]
       }
@@ -462,7 +462,7 @@ export const events: GameEvent[] = [
         text: '退回开普敦港湾避风',
         outcomes: [
           { probability: 0.65, goldChange: -40, foodChange: 5, waterChange: 5, moraleChange: 0, durabilityChange: -5, crewChange: 0, description: '退回开普敦避风是明智选择——付了停泊费与一批补给钱，船和人一个不少。' },
-          { probability: 0.35, goldChange: -55, foodChange: 3, waterChange: 3, moraleChange: -5, durabilityChange: -10, crewChange: -1, description: '返航途中也遇强风，修船与补给的账单更厚——但比在风暴里赌命便宜。' }
+          { probability: 0.35, goldChange: -55, foodChange: 3, waterChange: 3, moraleChange: -5, durabilityChange: -10, crewChange: -1, description: '返航途中也遇强风，断桅砸死一个人，修船的账单更厚——但比在风暴里赌命便宜。' }
         ]
       }
     ]
@@ -531,7 +531,7 @@ export const events: GameEvent[] = [
         outcomes: [
           { probability: 0.6, goldChange: 60, foodChange: 5, waterChange: 5, moraleChange: 15, durabilityChange: 0, crewChange: 0, description: '沿航迹找到一座葡萄牙补给站遗址——航海日志和香料样本完好。', historicalNote: '达伽马于1498年到达印度卡利卡特，开辟了欧洲到印度的海上航线，改变了世界贸易格局。' },
           { probability: 0.3, goldChange: 20, foodChange: 0, waterChange: 0, moraleChange: 5, durabilityChange: -5, crewChange: 0, description: '航迹在暗礁区消失，但收集到的洋流数据对未来航行大有裨益。' },
-          { probability: 0.1, goldChange: 0, foodChange: -5, waterChange: -3, moraleChange: -5, durabilityChange: -10, crewChange: -1, description: '航迹把你们引入危险海域——暗礁和漩涡让船只受损。' }
+          { probability: 0.1, goldChange: 0, foodChange: -5, waterChange: -3, moraleChange: -5, durabilityChange: -10, crewChange: -1, description: '航迹把你们引入危险海域——暗礁划破船底，一个人没捞上来。' }
         ]
       },
       {
@@ -582,7 +582,7 @@ export const events: GameEvent[] = [
       {
         text: '抛弃半数货物，引开巨妖',
         outcomes: [
-          { probability: 0.5, goldChange: -60, foodChange: -10, waterChange: 0, moraleChange: -5, durabilityChange: -10, crewChange: -1, description: '巨妖卷走货箱就退回了深海——船保住了，但商货沉入黑暗。' },
+          { probability: 0.5, goldChange: -60, foodChange: -10, waterChange: 0, moraleChange: -5, durabilityChange: -10, crewChange: 0, description: '巨妖卷走货箱就退回了深海——船保住了，但商货沉入黑暗。' },
           { probability: 0.3, goldChange: -100, foodChange: -15, waterChange: -5, moraleChange: -10, durabilityChange: -20, crewChange: -3, description: '巨妖对货物毫无兴趣，它要的是整艘船——你们边弃货边拼命划桨。' },
           { probability: 0.2, goldChange: 0, foodChange: -5, waterChange: 0, moraleChange: 5, durabilityChange: -5, crewChange: 0, description: '你们刚推下两箱货，它就叼走一箱咸鱼扬长而去——老水手直拍大腿。' }
         ]
@@ -595,8 +595,8 @@ export const events: GameEvent[] = [
         text: '擂鼓放歌，声势吓退它',
         requireAxis: { axis: 'bold', min: 3 },
         outcomes: [
-          { probability: 0.5, goldChange: 0, foodChange: 0, waterChange: 0, moraleChange: 12, durabilityChange: -8, crewChange: -1, notoriety: { bold: 1 }, description: '鼓声在雾里撞回来，它缓缓沉了下去。' },
-          { probability: 0.5, goldChange: 0, foodChange: -5, waterChange: -5, moraleChange: -8, durabilityChange: -22, crewChange: -3, notoriety: { bold: 1 }, description: '它不吃这套。鼓手被卷下海。' }
+          { probability: 0.5, goldChange: 0, foodChange: 0, waterChange: 0, moraleChange: 12, durabilityChange: -8, crewChange: 0, notoriety: { bold: 1 }, description: '鼓声在雾里撞回来，它缓缓沉了下去。' },
+          { probability: 0.5, goldChange: 0, foodChange: -5, waterChange: -5, moraleChange: -8, durabilityChange: -22, crewChange: -3, notoriety: { bold: 1 }, description: '它不吃这套。鼓手连人带鼓被卷下海，拽绳的两个也没了。' }
         ]
       },
       {
@@ -622,7 +622,7 @@ export const events: GameEvent[] = [
         text: '系缆登船，看个究竟',
         miniGame: 'lookout',
         outcomes: [
-          { probability: 0.5, goldChange: 30, foodChange: 5, waterChange: 3, moraleChange: 10, durabilityChange: 0, crewChange: -1, setsFlag: 'ghost_encounter', description: '那是被遗弃的葡萄牙轻帆船，舱里积满灰尘却整齐码着未开封的淡水和腌肉。' },
+          { probability: 0.5, goldChange: 30, foodChange: 5, waterChange: 3, moraleChange: 10, durabilityChange: 0, crewChange: 0, setsFlag: 'ghost_encounter', description: '那是被遗弃的葡萄牙轻帆船，舱里积满灰尘却整齐码着未开封的淡水和腌肉。' },
           { probability: 0.3, goldChange: 0, foodChange: 0, waterChange: 0, moraleChange: 15, durabilityChange: 0, crewChange: 0, setsFlag: 'ghost_encounter', description: '船上空无一人，只有一本写满疯癫字句的航海日志，最后一页反复写着："别回答。"' },
           { probability: 0.2, goldChange: 0, foodChange: -5, waterChange: -5, moraleChange: -20, durabilityChange: -10, crewChange: -3, description: '登船瞬间浓雾骤起，缆绳凭空消失！三名水手在雾中失散。' }
         ]
@@ -874,9 +874,9 @@ export const events: GameEvent[] = [
       {
         text: '追究首领，以正纲纪',
         outcomes: [
-          { probability: 0.45, notoriety: { cruel: 1 }, goldChange: 0, foodChange: 0, waterChange: 0, moraleChange: -5, durabilityChange: 0, crewChange: -3, description: '首领被当场拿下，按海律打了二十鞭、关进货舱——甲板上只剩服从，没有了笑声。' },
+          { probability: 0.45, notoriety: { cruel: 1 }, goldChange: 0, foodChange: 0, waterChange: 0, moraleChange: -5, durabilityChange: 0, crewChange: -3, description: '首领和两个死党被当场拿下，打了二十鞭、关进货舱——甲板上只剩服从，没有了笑声。' },
           { probability: 0.3, notoriety: { cruel: 1 }, goldChange: 0, foodChange: 0, waterChange: 0, moraleChange: -10, durabilityChange: 0, crewChange: -5, description: '几名死党连夜带着补给逃走了——你只捞回半袋咸肉。船稳了，人心散了。' },
-          { probability: 0.25, notoriety: { cruel: 1 }, goldChange: 20, foodChange: 0, waterChange: 0, moraleChange: 0, durabilityChange: 0, crewChange: -1, description: '首领供出一小袋私藏金币——他早给自己留了后路。' }
+          { probability: 0.25, notoriety: { cruel: 1 }, goldChange: 20, foodChange: 0, waterChange: 0, moraleChange: 0, durabilityChange: 0, crewChange: -1, description: '首领供出一小袋私藏金币，天亮时被赶下船——他早给自己留了后路。' }
         ]
       },
       {
@@ -934,16 +934,16 @@ export const events: GameEvent[] = [
       {
         text: '循声探索那座礁岛',
         outcomes: [
-          { probability: 0.4, goldChange: 120, foodChange: 5, waterChange: 5, moraleChange: 10, durabilityChange: -5, crewChange: -2, description: '礁岛背面藏着一艘遇难船的残骸，舱室里竟有完好的财货箱——歌声你们再没听到过。' },
-          { probability: 0.35, goldChange: 60, foodChange: 0, waterChange: 0, moraleChange: -5, durabilityChange: -10, crewChange: -4, description: '岛上一无所获，两名水手在礁洞里失踪半日——回来时反复念叨着听不懂的旋律。' },
-          { probability: 0.25, goldChange: 0, foodChange: -8, waterChange: -8, moraleChange: -15, durabilityChange: -20, crewChange: -6, description: '礁石比海图上密得多——船底被划开一道长口子，返航时歌声又出现了。' }
+          { probability: 0.4, goldChange: 120, foodChange: 5, waterChange: 5, moraleChange: 10, durabilityChange: -5, crewChange: -2, description: '礁岛背面藏着一艘遇难船的残骸，舱室里竟有完好的财货箱——两个跟着歌声走的人没回来。' },
+          { probability: 0.35, goldChange: 60, foodChange: 0, waterChange: 0, moraleChange: -5, durabilityChange: -10, crewChange: -2, description: '岛上一无所获。两名水手在礁洞里失踪半日，找回来时眼神空了，从此不敢夜里上甲板。' },
+          { probability: 0.25, goldChange: 0, foodChange: -8, waterChange: -8, moraleChange: -15, durabilityChange: -20, crewChange: -6, description: '礁石比海图上密得多——船底被划开一道长口子，六个人被歌声领下海，喊不回来。' }
         ]
       },
       {
         text: '鸣炮驱邪，以火制声',
         outcomes: [
           { probability: 0.6, goldChange: 0, foodChange: -2, waterChange: -2, moraleChange: 10, durabilityChange: -5, crewChange: 0, description: '炮声撕裂了黄昏——歌声戛然而止，只剩海鸥的尖叫。' },
-          { probability: 0.4, goldChange: 0, foodChange: -2, waterChange: -2, moraleChange: 5, durabilityChange: -10, crewChange: -1, description: '炮声驱散歌声，也震松了自己的帆索——但安静的海比任何歌声都金贵。' }
+          { probability: 0.4, goldChange: 0, foodChange: -2, waterChange: -2, moraleChange: 5, durabilityChange: -10, crewChange: 0, description: '炮声驱散歌声，也震松了自己的帆索——但安静的海比任何歌声都金贵。' }
         ]
       }
     ]
