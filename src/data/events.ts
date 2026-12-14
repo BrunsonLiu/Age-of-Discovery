@@ -324,7 +324,10 @@ export const events: GameEvent[] = [
       {
         text: '保持距离，礼貌地远远跟随',
         outcomes: [
-          { probability: 0.7, goldChange: 0, foodChange: -3, waterChange: -2, moraleChange: 0, durabilityChange: 0, crewChange: 0, description: '护卫舰见你们无敌意便不再理会——船队航线的情报记下了。', historicalNote: '西班牙珍宝船队从1566年开始，每年将新大陆财富运回西班牙。这是当时世界上最重要的财富通道。' },
+          /* 【2026-12-12】原来这里写「船队航线的情报记下了」——EventOutcome 里没有
+             任何"情报"字段，这句话承诺的东西不存在（就是"承诺一个没有机制的好处"）。
+             改成如实描述：这条选项买到的是"不出事"，不是收益。 */
+          { probability: 0.7, goldChange: 0, foodChange: -3, waterChange: -2, moraleChange: 0, durabilityChange: 0, crewChange: 0, description: '护卫舰见你们无敌意便不再理会——远远跟了两天，除了满帆的影子什么也没捞到。', historicalNote: '西班牙珍宝船队从1566年开始，每年将新大陆财富运回西班牙。这是当时世界上最重要的财富通道。' },
           { probability: 0.3, goldChange: 0, foodChange: -5, waterChange: -3, moraleChange: -5, durabilityChange: -5, crewChange: 0, description: '西班牙战舰发来警告炮弹——你们不得不白白绕路。' }
         ]
       },
@@ -335,6 +338,28 @@ export const events: GameEvent[] = [
           { probability: 0.4, goldChange: 30, foodChange: 5, waterChange: 5, moraleChange: 10, durabilityChange: 0, crewChange: 0, description: '你用朗姆酒换到优质航海仪器和银币——获利颇丰。' },
           { probability: 0.4, goldChange: 0, foodChange: -3, waterChange: -2, moraleChange: -5, durabilityChange: 0, crewChange: 0, description: '西班牙人傲慢地拒绝了贸易——水手们对这种轻蔑感到愤怒。' },
           { probability: 0.2, goldChange: -30, foodChange: -5, waterChange: -3, moraleChange: -10, durabilityChange: -10, crewChange: 0, description: '靠近被视为挑衅，护卫舰开炮驱赶——一发炮弹击中船尾。' }
+        ]
+      },
+      {
+        /*
+         * 【2026-12-12】炮战（cannon）此前**只挂在 #236**，而 #236 还要求先招到炮手
+         * （`requiresCrew: ['gunner']`）—— 实测 1/260，等于"做好了没人见得着"。
+         * 珍宝船队是它最自然的家：有护航的船队总会掉队的船，咬不咬是船长的决定，
+         * 不需要任何名船员。于是 cannon 有了第二个落点（加勒比 1/164）。
+         *
+         * 代价是真代价：王室 −12.45（#230 王室密令要 crown ≥ 30，抢一次就别想接），
+         * 兄弟会 +6.35，期望耐久 −14.3（约 71 金的修理费）。期望金 170、净 ≈ 99，
+         * 比"就地卖货"高得多 —— 但这是和整个西班牙帝国做生意，不是白捡。
+         *
+         * `isPirateRepelled` 只认 `boarding`，所以这条不会替玩家刷「海盗克星」。
+         */
+        text: '咬住掉队的那艘盖伦船',
+        miniGame: 'cannon',
+        enemyShip: 'navy',
+        outcomes: [
+          { probability: 0.55, notoriety: { greed: 1 }, goldChange: 260, foodChange: 0, waterChange: 0, moraleChange: 5, durabilityChange: -8, crewChange: 0, factionChange: { crown: -12, brethren: 8 }, description: '掉队船的桅杆先断。舱里全是银锭——王室的名册上，从今夜起多了你的船。' },
+          { probability: 0.3, notoriety: { greed: 1 }, goldChange: 90, foodChange: 0, waterChange: -4, moraleChange: 0, durabilityChange: -18, crewChange: -1, factionChange: { crown: -12, brethren: 5 }, description: '打到一半护卫舰掉头回来了。你抢到两箱，代价是船尾吃了一发链弹。' },
+          { probability: 0.15, notoriety: { greed: 1 }, goldChange: 0, foodChange: 0, waterChange: 0, moraleChange: -10, durabilityChange: -30, crewChange: -3, factionChange: { crown: -15, brethren: 3 }, description: '盖伦船的火力比预想的重。你拖着半沉的甲板逃进雨幕，三条人命留在那片海上。' }
         ]
       }
     ]
