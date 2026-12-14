@@ -33,10 +33,11 @@
 import { events } from '../src/data/events'
 import type { EventChoice } from '../src/types'
 
-const DIMS = ['goldChange', 'foodChange', 'waterChange', 'moraleChange', 'durabilityChange', 'crewChange', 'fame'] as const
+const DIMS = ['goldChange', 'foodChange', 'waterChange', 'moraleChange', 'durabilityChange', 'crewChange', 'fame', 'loyalty'] as const
 const LABEL: Record<string, string> = {
   goldChange: '金币', foodChange: '食物', waterChange: '淡水',
   moraleChange: '士气', durabilityChange: '耐久', crewChange: '船员', fame: '声望',
+  loyalty: '忠诚',
 }
 
 type Vec = Record<string, number>
@@ -46,7 +47,9 @@ function expected(choice: EventChoice): Vec {
   for (const d of DIMS) v[d] = 0
   for (const o of choice.outcomes) {
     for (const d of DIMS) {
-      v[d] += o.probability * (d === 'fame' ? (o.fameChange ?? 0) : (o[d] as number))
+      if (d === 'fame') v[d] += o.probability * (o.fameChange ?? 0)
+      else if (d === 'loyalty') v[d] += o.probability * (o.crewEvent?.loyaltyChange ?? 0)
+      else v[d] += o.probability * (o[d] as number)
     }
   }
   return v
@@ -60,7 +63,10 @@ function structural(choice: EventChoice): string[] {
     if (o.setsFlag) tags.push(`旗标:${o.setsFlag}`)
     if (o.factionChange) tags.push('派系')
     if (o.notoriety) tags.push('取向')
-    if (o.crewEvent) tags.push('船员')
+    // 只有"离船/死亡"算结构性效果 —— 那改变的是"你还有谁"。
+    // `loyaltyChange` **不算**：它是一个 0~100 的数，进了 DIMS 参与比较。
+    if (o.crewEvent?.leaves) tags.push('离船')
+    if (o.crewEvent?.dies) tags.push('死亡')
   }
   return [...new Set(tags)]
 }

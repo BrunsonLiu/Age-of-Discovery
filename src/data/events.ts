@@ -239,7 +239,7 @@ export const events: GameEvent[] = [
         text: '战斗准备！全舰迎敌',
         miniGame: 'boarding',
         outcomes: [
-          { probability: 0.45, goldChange: 30, foodChange: 0, waterChange: 0, moraleChange: 10, durabilityChange: -15, crewChange: -2, description: '激烈的接舷战后你们击退了海盗，还缴获了部分财宝。', historicalNote: '17世纪的加勒比海盗经常袭击西班牙宝船队。最著名的海盗如黑胡子和亨利·摩根都曾令整个加勒比闻风丧胆。' },
+          { probability: 0.45, goldChange: 140, foodChange: 0, waterChange: 0, moraleChange: 12, durabilityChange: -15, crewChange: -2, fameChange: 4, description: '激烈的接舷战后你们击退了海盗，还缴获了部分财宝。', historicalNote: '17世纪的加勒比海盗经常袭击西班牙宝船队。最著名的海盗如黑胡子和亨利·摩根都曾令整个加勒比闻风丧胆。' },
           { probability: 0.35, goldChange: 0, foodChange: -5, waterChange: -3, moraleChange: -5, durabilityChange: -25, crewChange: -5, description: '海盗战斗力超出预期——惨胜：船受损严重，多名水手负伤。' },
           { probability: 0.2, goldChange: -100, foodChange: -10, waterChange: -5, moraleChange: -20, durabilityChange: -40, crewChange: -10, description: '海盗登船后势如破竹，洗劫货舱后扬长而去。' }
         ]
@@ -247,7 +247,7 @@ export const events: GameEvent[] = [
       {
         text: '全速逃跑，利用航线技巧摆脱',
         outcomes: [
-          { probability: 0.5, goldChange: 0, foodChange: -5, waterChange: -3, moraleChange: 5, durabilityChange: -5, crewChange: 0, description: '你穿过浅滩区，海盗船不敢冒险追击，只能望洋兴叹。' },
+          { probability: 0.5, goldChange: 0, foodChange: -5, waterChange: -3, moraleChange: 0, durabilityChange: -5, crewChange: 0, fameChange: -3, description: '你穿过浅滩区，海盗船不敢冒险追击，只能望洋兴叹。' },
           { probability: 0.35, goldChange: 0, foodChange: -8, waterChange: -5, moraleChange: -5, durabilityChange: -10, crewChange: -1, description: '追逐持续数小时才甩掉海盗——补给消耗远超预算。' },
           { probability: 0.15, goldChange: -50, foodChange: -10, waterChange: -8, moraleChange: -15, durabilityChange: -20, crewChange: -3, description: '海盗船更快，追上后一阵炮击——趁着夜色才勉强逃脱。' }
         ]
@@ -1130,8 +1130,8 @@ export const events: GameEvent[] = [
       {
         text: '带伤赶路，到港再修',
         outcomes: [
-          { probability: 0.5, goldChange: 0, foodChange: -3, waterChange: -3, moraleChange: -5, durabilityChange: -10, crewChange: 0, description: '麻絮和沥青塞进船板缝继续赶路——每一道浪都让人心头一紧，但船撑住了。' },
-          { probability: 0.3, goldChange: 0, foodChange: -3, waterChange: -3, moraleChange: -5, durabilityChange: -5, crewChange: 0, description: '有惊无险。临时修补像创可贴——进港那天，船匠抱着船身亲了一口。' },
+          { probability: 0.5, goldChange: 90, foodChange: -3, waterChange: -3, moraleChange: -5, durabilityChange: -10, crewChange: 0, description: '赶在行情变卦前卸了货——码头一片喧嚷，没人知道船底那道缝。' },
+          { probability: 0.3, goldChange: 60, foodChange: -3, waterChange: -3, moraleChange: -5, durabilityChange: -5, crewChange: 0, description: '有惊无险。临时修补像创可贴——进港那天买主还在，船匠抱着船身亲了一口。' },
           { probability: 0.2, goldChange: -20, foodChange: -5, waterChange: -5, moraleChange: -10, durabilityChange: -20, crewChange: -1, description: '半路上一块船板彻底崩开——被迫荒滩搁浅抢修，一名水手扭伤了腰。' }
         ]
       }
@@ -1366,8 +1366,8 @@ export const events: GameEvent[] = [
       {
         text: '替汤姆了结：替他连本带利还上',
         outcomes: [
-          { probability: 0.7, goldChange: -150, foodChange: 0, waterChange: 0, moraleChange: 0, durabilityChange: 0, crewChange: 0, crewEvent: { member: 'boatswain', loyaltyChange: 25 }, description: '汤姆把那张欠条折成一只小船，放进海里。从此他守你的后舱像守自己的家门。' },
-          { probability: 0.3, goldChange: -150, foodChange: 0, waterChange: 0, moraleChange: 0, durabilityChange: 0, crewChange: 0, crewEvent: { member: 'boatswain', loyaltyChange: 15 }, description: '钱收下了，军需官也收下了。旧账清了，旧伤还在——汤姆的背从此更驼了一点，话更少了一点。' },
+          { probability: 0.7, goldChange: -150, foodChange: 0, waterChange: 0, moraleChange: 0, durabilityChange: 0, crewChange: 0, crewEvent: { member: 'boatswain', loyaltyChange: 30 }, factionChange: { crown: 8 }, description: '汤姆把那张欠条折成一只小船，放进海里。从此他守你的后舱像守自己的家门。' },
+          { probability: 0.3, goldChange: -150, foodChange: 0, waterChange: 0, moraleChange: 0, durabilityChange: 0, crewChange: 0, crewEvent: { member: 'boatswain', loyaltyChange: 25 }, factionChange: { crown: 8 }, description: '钱收下了，军需官也收下了——海军的黑账上划掉一笔，他记你的情。汤姆的背却更驼了一点。' },
         ],
       },
       {
@@ -1562,8 +1562,8 @@ export const events: GameEvent[] = [
       {
         text: '拒绝：你的船号不借人',
         outcomes: [
-          { probability: 0.6, goldChange: 0, foodChange: 0, waterChange: 0, moraleChange: 0, durabilityChange: 0, crewChange: 0, crewEvent: { member: 'corsair', loyaltyChange: -10 }, description: '胡安没劝你，只说了句"当年我也这么说"——听不出是夸还是贬。' },
-          { probability: 0.4, goldChange: 0, foodChange: 0, waterChange: 0, moraleChange: 0, durabilityChange: 0, crewChange: 0, crewEvent: { member: 'corsair', loyaltyChange: 5 }, description: '舢板消失在雾里。第二天听说湾里那条船被抄了，人吊在了桅杆上。' },
+          { probability: 0.6, goldChange: 0, foodChange: 0, waterChange: 0, moraleChange: 0, durabilityChange: 0, crewChange: 0, crewEvent: { member: 'corsair', loyaltyChange: -10 }, factionChange: { crown: 5, brethren: -4 }, description: '胡安没劝你，只说了句"当年我也这么说"——听不出是夸还是贬。' },
+          { probability: 0.4, goldChange: 0, foodChange: 0, waterChange: 0, moraleChange: 0, durabilityChange: 0, crewChange: 0, crewEvent: { member: 'corsair', loyaltyChange: 5 }, factionChange: { crown: 5, brethren: -4 }, description: '舢板消失在雾里。第二天听说湾里那条船被抄了，人吊在了桅杆上。' },
         ],
       },
       {
@@ -1667,8 +1667,8 @@ export const events: GameEvent[] = [
       {
         text: '用这笔钱给船员添过冬物资',
         outcomes: [
-          { probability: 0.7, goldChange: -100, foodChange: 0, waterChange: 0, moraleChange: 10, durabilityChange: 0, crewChange: 0, notoriety: { mercy: 2 }, description: '呢子、朗姆酒、新绳。冬天来的时候，全船没有一个人冻掉手指——这是比金币更保值的投资。' },
-          { probability: 0.3, goldChange: -100, foodChange: 0, waterChange: 0, moraleChange: 8, durabilityChange: 0, crewChange: 0, notoriety: { mercy: 1 }, description: '物资买贵了。班气得跳脚，骂完还是把账记得一笔不差。' },
+          { probability: 0.7, goldChange: 0, foodChange: 12, waterChange: 0, moraleChange: 10, durabilityChange: 6, crewChange: 0, notoriety: { mercy: 2 }, description: '呢子、朗姆酒、新绳。冬天来的时候，全船没有一个人冻掉手指——这是比金币更保值的投资。' },
+          { probability: 0.3, goldChange: 0, foodChange: 12, waterChange: 0, moraleChange: 8, durabilityChange: 6, crewChange: 0, notoriety: { mercy: 1 }, description: '物资换亏了半袋盐。班把账算了三遍，最后只嘟囔一句："至少他们今晚有朗姆酒。"' },
         ],
       },
     ],
@@ -1766,7 +1766,7 @@ export const events: GameEvent[] = [
         text: '照原航线直穿过去',
         outcomes: [
           { probability: 0.5, goldChange: 0, foodChange: 0, waterChange: 0, moraleChange: -6, durabilityChange: -20, crewChange: 0, crewEvent: { member: 'navigator', loyaltyChange: 12 }, description: '桅杆断了一截，两个人被浪卷进海里又捞上来。他掌了一夜舵，一句话没说。' },
-          { probability: 0.5, goldChange: 0, foodChange: 0, waterChange: 0, moraleChange: 0, durabilityChange: -8, crewChange: 0, crewEvent: { member: 'navigator', loyaltyChange: -15 }, description: '风暴没来，但全船都在传"老家伙胆子小"。他从此只说一半的话。' },
+          { probability: 0.5, goldChange: 0, foodChange: 0, waterChange: 0, moraleChange: 10, durabilityChange: 0, crewChange: 0, crewEvent: { member: 'navigator', loyaltyChange: -15 }, description: '风暴没来，年轻水手笑得更响。他从此只说一半的话——只说给还听的人。' },
         ],
       },
       {
