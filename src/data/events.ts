@@ -545,11 +545,25 @@ export const events: GameEvent[] = [
     triggerCondition: { dangerLevelMin: 3, probability: 0.05 },
     choices: [
       {
+        /*
+         * 【2026-12-14】这一条原来是全事件表里最贵的一个陷阱：
+         *   期望金 +28，换 期望耐久 −27.8（≈139 金修理费）+ 期望船员 −5.05。
+         * 而同一屏的「熄灯静默」只要 −9.0 耐久、−0.8 人。也就是说第一条选项
+         * 用 130 金 + 四条命 去买 28 金 —— 它偏偏排在第一，玩家天然会点。
+         *
+         * 改成"打是赌、不打是稳"：赢了不赔人（原来赢了也死三个），奖金够付修理；
+         * 输的那一支才是拆船。期望仍略亏于熄灯，但有了 150 金的尾部和 +15 士气，
+         * 玩家是在"搏一把"和"认怂"之间选，不是在"亏"和"不亏"之间选。
+         *
+         * 顺带把「砍断」改成「轰断」：选项写的是火炮齐射，结局却在用刀砍，
+         * 动词对不上（这条事件没有 cannon 小游戏 —— 炮战画面画的是敌舰，
+         * 巨妖不是船，硬接上去等于换一个谎）。
+         */
         text: '火炮齐射！斩断触手',
         outcomes: [
-          { probability: 0.35, goldChange: 80, foodChange: 0, waterChange: 0, moraleChange: 10, durabilityChange: -20, crewChange: -3, description: '最粗的触手应声而断，断腕里竟裹着沉船遗物箱——金银滚落甲板。', historicalNote: '北欧传说中的"克拉肯"很可能源自大王乌贼。19世纪的丹麦生物学家斯滕斯特鲁普首次用科学方法研究了这种巨兽。' },
-          { probability: 0.4, goldChange: 0, foodChange: 0, waterChange: 0, moraleChange: -5, durabilityChange: -25, crewChange: -5, description: '断腕的巨妖彻底狂怒，桅杆断裂、舷墙粉碎——整艘船像被巨人揉过一遍。' },
-          { probability: 0.25, goldChange: 0, foodChange: -10, waterChange: -5, moraleChange: -15, durabilityChange: -45, crewChange: -8, description: '腕足缠住船底往深海拖——砍断三根触手才挣脱，货舱已经进水。' }
+          { probability: 0.45, goldChange: 150, foodChange: 0, waterChange: 0, moraleChange: 15, durabilityChange: -10, crewChange: 0, description: '两轮齐射打断了最粗的腕足，断处竟裹着一只沉船遗物箱——金银滚落甲板。', historicalNote: '北欧传说中的"克拉肯"很可能源自大王乌贼。19世纪的丹麦生物学家斯滕斯特鲁普首次用科学方法研究了这种巨兽。' },
+          { probability: 0.35, goldChange: 0, foodChange: 0, waterChange: 0, moraleChange: -5, durabilityChange: -22, crewChange: -2, description: '断腕的巨妖彻底狂怒，桅杆断裂、舷墙粉碎——整艘船像被巨人揉过一遍。' },
+          { probability: 0.2, goldChange: 0, foodChange: -10, waterChange: -5, moraleChange: -15, durabilityChange: -45, crewChange: -6, description: '腕足缠住船底往深海拖——轰断三根触手才挣脱，货舱已经进水。' }
         ]
       },
       {
