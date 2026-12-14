@@ -437,19 +437,32 @@ export const events: GameEvent[] = [
     triggerCondition: { region: 'africa', minDay: 40, probability: 0.08 },
     choices: [
       {
+        /*
+         * 【2026-12-14】折成金币之后才看清：这一支（唯一带 storm 小游戏的）期望
+         * **−206 金**，而「退回开普敦避风」是 −48 金 —— 差 158 金，还多死三个人。
+         * 更糟的是"避风"在本作里**没有代价**：选项层没有时间字段，绕过去不扣天数，
+         * 于是"认怂"既省钱又保命，理性玩家永远不会去玩那场掌舵。
+         *
+         * 两头一起修：
+         *   · 穿越成功要有真回报 —— 抢在东岸货价最好的时候到（+80 金）、有声望（+6）。
+         *     storm 小游戏的手稳加成正好把概率往这一支推，玩法才有意义。
+         *   · 避风要真花钱 —— 停泊费与补给 −40 / −55（原来 −20 / −30，比修理费还便宜）。
+         * 折成金币后：穿越 −115、避风 −70。穿越仍略贵，但多了 45% 的 +80 尾部与声望，
+         * 是"博一把"对"认怂"，不是"亏"对"不亏"。
+         */
         text: '迎风而上，穿越好望角',
         miniGame: 'storm',
         outcomes: [
-          { probability: 0.4, goldChange: 0, foodChange: -8, waterChange: -5, moraleChange: 10, durabilityChange: -15, crewChange: -1, description: '你凭技术与勇气穿越好望角——水手们把你抛向空中欢呼。', historicalNote: '1488年，迪亚士成为第一个绕过好望角的欧洲人。他最初将其命名为"风暴角"。' },
-          { probability: 0.4, goldChange: 0, foodChange: -12, waterChange: -8, moraleChange: -5, durabilityChange: -30, crewChange: -4, description: '风暴猛烈超乎想象，桅杆折断、数名水手被卷走——代价惨重。' },
-          { probability: 0.2, goldChange: -30, foodChange: -15, waterChange: -10, moraleChange: -20, durabilityChange: -45, crewChange: -8, description: '好望角给了毁灭性打击——多名水手葬身海底。' }
+          { probability: 0.45, goldChange: 80, foodChange: -8, waterChange: -5, moraleChange: 12, durabilityChange: -12, crewChange: 0, fameChange: 6, description: '你凭技术与勇气穿越好望角——水手们把你抬上肩，东岸的货价正赶上最好的时候。', historicalNote: '1488年，迪亚士成为第一个绕过好望角的欧洲人。他最初将其命名为"风暴角"。' },
+          { probability: 0.35, goldChange: 0, foodChange: -10, waterChange: -6, moraleChange: -5, durabilityChange: -22, crewChange: -2, description: '风暴比预想的狠，桅杆断了一截、两名水手被卷走——但船总算过了角。' },
+          { probability: 0.2, goldChange: -30, foodChange: -12, waterChange: -8, moraleChange: -20, durabilityChange: -38, crewChange: -5, description: '好望角给了毁灭性打击——多名水手葬身海底，船是拖出来的。' }
         ]
       },
       {
         text: '退回开普敦港湾避风',
         outcomes: [
-          { probability: 0.65, goldChange: -20, foodChange: 5, waterChange: 5, moraleChange: 0, durabilityChange: -5, crewChange: 0, description: '退回开普敦避风是明智选择——花了停泊费，保全了船和人。' },
-          { probability: 0.35, goldChange: -30, foodChange: 3, waterChange: 3, moraleChange: -5, durabilityChange: -10, crewChange: -1, description: '返航途中也遇强风，修理补给花费不菲——但比在风暴里冒险安全。' }
+          { probability: 0.65, goldChange: -40, foodChange: 5, waterChange: 5, moraleChange: 0, durabilityChange: -5, crewChange: 0, description: '退回开普敦避风是明智选择——付了停泊费与一批补给钱，船和人一个不少。' },
+          { probability: 0.35, goldChange: -55, foodChange: 3, waterChange: 3, moraleChange: -5, durabilityChange: -10, crewChange: -1, description: '返航途中也遇强风，修船与补给的账单更厚——但比在风暴里赌命便宜。' }
         ]
       }
     ]
@@ -1898,24 +1911,33 @@ export const events: GameEvent[] = [
     triggerCondition: { requiresCrew: ['merchant'], minDay: 20, probability: 0.10 },
     choices: [
       {
+        /*
+         * 【2026-12-14】这一条原来**白拿 600 金**：两个结局都付 600，差别只有士气。
+         * "按她的航线走"在引擎里没有任何代价（选项层没有时间、没有航线字段），
+         * 于是"交出三个月的航向"这句最重的台词，机制上一分钱不花。
+         * 现在她付的是租金，不是恩赐：三个月的补给与停泊自己掏（−15 粮 −10 水），
+         * 水手怨声（士气 −2 / −8），船也跑浅水道（耐久 −5）。
+         * 折成金币 535，比"自己跑这半舱"的 490 多 45 —— 用 7.4 点士气换 16 点忠诚。
+         */
         text: '接受，按她的航线走',
         outcomes: [
-          { probability: 0.6, goldChange: 600, foodChange: 0, waterChange: 0, moraleChange: 0, durabilityChange: 0, crewChange: 0, factionChange: { guild: 6 }, crewEvent: { member: 'merchant', loyaltyChange: 20 }, description: '三个月跑的都是她熟的水道，风平浪静。她临走留下一张名单：这些港口别去。' },
-          { probability: 0.4, goldChange: 600, foodChange: 0, waterChange: 0, moraleChange: -6, durabilityChange: 0, crewChange: 0, crewEvent: { member: 'merchant', loyaltyChange: 10 }, description: '航线绕得离谱，水手怨声载道。钱到手了，人心散了一角。' },
+          { probability: 0.6, goldChange: 600, foodChange: -15, waterChange: -10, moraleChange: -2, durabilityChange: -5, crewChange: 0, factionChange: { guild: 6 }, crewEvent: { member: 'merchant', loyaltyChange: 20 }, description: '三个月跑的都是她熟的水道，风平浪静——补给与停泊都是你自付。她临走留下一张名单：这些港口别去。' },
+          { probability: 0.4, goldChange: 600, foodChange: -15, waterChange: -10, moraleChange: -8, durabilityChange: -5, crewChange: 0, crewEvent: { member: 'merchant', loyaltyChange: 10 }, description: '航线绕得离谱，水手怨声载道。钱到手了，半舱补给也烧光了。' },
         ],
       },
-      {
-        text: '只租三成舱位',
-        outcomes: [
-          { probability: 0.7, goldChange: 300, foodChange: 0, waterChange: 0, moraleChange: 0, durabilityChange: 0, crewChange: 0, crewEvent: { member: 'merchant', loyaltyChange: 12 }, description: '她接受了三成，也接受了你的航线。她说："做生意先看人，不看舱。"' },
-          { probability: 0.3, goldChange: 300, foodChange: 0, waterChange: 0, moraleChange: 0, durabilityChange: 0, crewChange: 0, crewEvent: { member: 'merchant', loyaltyChange: 5 }, description: '她只租了一半时间就走了。你后来才知道，她同时谈了三家。' },
-        ],
-      },
+      /*
+       * 原来中间那条「只租三成舱位」（300 金、走自己的航线）已经**删掉**：
+       * 它的每一个数都落在另外两条之间 —— 600 与 0 的缩水版，不回答任何新问题。
+       *
+       * 而"拒绝"原来给 0 金：拿 600 金去买一句"船听我的"，比例 40:1
+       * （600 金 ≫ 3 点士气 ≈ 15 金），玩家永远不会点它。现在它有自己的生意 ——
+       * 那半舱装自己的货，走自己的航线，赚得比租金差一点，但船还是自己的。
+       */
       {
         text: '拒绝：船听我的',
         outcomes: [
-          { probability: 0.5, goldChange: 0, foodChange: 0, waterChange: 0, moraleChange: 3, durabilityChange: 0, crewChange: 0, crewEvent: { member: 'merchant', loyaltyChange: -10 }, description: '她走了，没再说什么。当晚有人在你舱门外嘟囔：六百金啊，够换半条船。' },
-          { probability: 0.5, goldChange: 0, foodChange: 0, waterChange: 0, moraleChange: 3, durabilityChange: 0, crewChange: 0, crewEvent: { member: 'merchant', loyaltyChange: 10 }, description: '她收回契约时说了一句：钱可以等，船长不能等。' },
+          { probability: 0.5, goldChange: 520, foodChange: 0, waterChange: 0, moraleChange: 3, durabilityChange: 0, crewChange: 0, crewEvent: { member: 'merchant', loyaltyChange: -10 }, description: '你把那半舱装满了自己的货，走自己的航线——价钱比她的租金还硬气。她临走没说话。' },
+          { probability: 0.5, goldChange: 460, foodChange: 0, waterChange: 0, moraleChange: 3, durabilityChange: 0, crewChange: 0, crewEvent: { member: 'merchant', loyaltyChange: 10 }, description: '行情不如预期，但水手们说：宁可少赚，也不给别人当驳船。' },
         ],
       },
     ],
