@@ -1263,10 +1263,25 @@ export const events: GameEvent[] = [
         ],
       },
       {
+        /*
+         * 【2026-12-14】这条的失败结局一直写着「炮战后三个水手挂了彩」——
+         * **描述了炮战，却不给玩家打**：文案跑在算法前面（#233 是通缉令，
+         * 王室声望 ≤ −30，缉私船咬上来，你只能挨着）。
+         * 现在接上 `cannon`：真的打一场，手稳的人把「+400 金」拉过来，
+         * 手抖的人才会掉那三个水手。对面是**皇家缉私船**，所以 enemyShip 是 navy。
+         *
+         * 顺带把两条结局都改成"打完之后"的语气 —— 原来成功那条写的是
+         * 「通缉令成了最好的广告」，跟一场炮战没关系，玩了小游戏却看到一句
+         * 没打过仗的话，等于白打。现在炮声本身就是那块招牌。
+         *
+         * 打沉缉私船是要付政治代价的：王室 −15（原来 −5），兄弟会 +10 不变。
+         */
         text: '继续走货，把通缉令当招牌',
+        miniGame: 'cannon',
+        enemyShip: 'navy',
         outcomes: [
-          { probability: 0.5, goldChange: 400, foodChange: 0, waterChange: 0, moraleChange: 5, durabilityChange: 0, crewChange: 0, notoriety: { bold: 1 }, factionChange: { brethren: 10, crown: -5 }, description: '通缉令成了最好的广告——码头上开始有人喊你"那个值五百块的人"。' },
-          { probability: 0.5, goldChange: 0, foodChange: 0, waterChange: 0, moraleChange: -5, durabilityChange: -20, crewChange: -3, factionChange: { crown: -10 }, description: '一艘缉私船咬住了你——炮战后三个水手挂了彩，但货舱里的东西一件没少。' },
+          { probability: 0.5, goldChange: 400, foodChange: 0, waterChange: 0, moraleChange: 5, durabilityChange: 0, crewChange: 0, notoriety: { bold: 1 }, factionChange: { brethren: 10, crown: -15 }, description: '缉私船沉了，它的炮和扣押货搬上船。炮声就是最好的招牌——码头上开始有人喊你"打沉过缉私船的人"。' },
+          { probability: 0.5, goldChange: 0, foodChange: 0, waterChange: 0, moraleChange: -5, durabilityChange: -20, crewChange: -3, factionChange: { crown: -10 }, description: '你甩开了它，代价是船尾吃的几发链弹——炮战后三个水手挂了彩，货舱一件没少。' },
         ],
       },
       {
