@@ -479,7 +479,7 @@ export const events: GameEvent[] = [
         text: '利用海峡地形设伏反击',
         miniGame: 'boarding',
         outcomes: [
-          { probability: 0.45, goldChange: 40, foodChange: 0, waterChange: 0, moraleChange: 15, durabilityChange: -10, crewChange: -2, description: '你诱敌进入狭窄水道，海盗船无法展开队形——火炮击沉了它。', historicalNote: '马六甲海峡自古海盗出没。明代郑和下西洋时在此遭遇海盗，著名海盗陈祖义被郑和擒获斩首。' },
+          { probability: 0.45, goldChange: 40, foodChange: 0, waterChange: 0, moraleChange: 15, durabilityChange: -10, crewChange: -2, description: '你诱敌进入狭窄水道，海盗船无法展开队形——两舷同时跳帮，清空它的甲板，缴来一门炮。', historicalNote: '马六甲海峡自古海盗出没。明代郑和下西洋时在此遭遇海盗，著名海盗陈祖义被郑和擒获斩首。' },
           { probability: 0.35, goldChange: 0, foodChange: -5, waterChange: -3, moraleChange: -5, durabilityChange: -20, crewChange: -4, description: '设伏被识破，海盗从侧翼包抄——狭窄水域里的战斗异常惨烈。' },
           { probability: 0.2, goldChange: -80, foodChange: -10, waterChange: -5, moraleChange: -20, durabilityChange: -35, crewChange: -7, description: '海盗用暗礁和浅滩把你引入陷阱——船搁浅后他们蜂拥而上。' }
         ]
@@ -1966,6 +1966,10 @@ export const events: GameEvent[] = [
       },
       {
         text: '只准他用望远镜看一夜',
+        /* 【2026-12-14】lookout（灯号记忆序列）原来只挂在 #202 一处，实测
+           164 天遇一次，是全游戏最稀的小游戏。这条选项的结局本来就在说
+           「记下三颗星的位置」——记忆方位正是 lookout 的玩法本身。 */
+        miniGame: 'lookout',
         outcomes: [
           { probability: 0.6, goldChange: 0, foodChange: 0, waterChange: 0, moraleChange: 0, durabilityChange: 0, crewChange: 0, crewEvent: { member: 'pathfinder', loyaltyChange: 15 }, description: '他在桅顶站了一夜，记下三颗星的位置。第二天他说：往南，一定会撞上陆地。' },
           { probability: 0.4, goldChange: 0, foodChange: 0, waterChange: 0, moraleChange: -3, durabilityChange: 0, crewChange: 0, crewEvent: { member: 'pathfinder', loyaltyChange: 8 }, description: '一整夜的雾。他下来时脸色发白，说那三颗星"不应该在那里"。' },
