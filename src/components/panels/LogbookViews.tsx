@@ -850,9 +850,17 @@ export function AtlasView() {
                 setCenter([r.lat, r.lng])
                 return
               }
+              /*
+               * 【2026-12-15 已拾起的：把那一段来历（note）留在册子里读】
+               * 原来这里只做 `setCenter → setActivePanel(null) → closeRecords()` ——
+               * 点已点亮的遗物 = 合上册子，什么字都不给。可 `note`（那件东西的
+               * 史实 / 神话，最长近百字）在此之前只在拾起瞬间那条 3.5 秒通知里闪过一次
+               * （discovery 类还被截成一行），之后常驻可读的地方只剩"报呈公会后的档案"。
+               * 册子里点开是玩家**主动来读**的时刻，与上面传说"已应验翻到原文"、
+               * 漂流物"已捞给出 hint"同一套写法：不关册子，把文字交给底部回执条。
+               */
+              setDetail(r.note)
               setCenter([r.lat, r.lng])
-              setActivePanel(null)
-              closeRecords()
             }}
           />
         ))}

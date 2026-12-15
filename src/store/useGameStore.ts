@@ -907,9 +907,17 @@ export function advanceRivals(rivals: Rival[], day: number): { rivals: Rival[]; 
       portGain = rng < 0.35 ? 1 : 0
     }
     const pool = RIVAL_ACTIONS[r.style]
-    const action = pool[Math.floor(rng * pool.length)]
+    /*
+     * 【2026-12-15 行动与见闻拆成两次独立掷骰】
+     * 原来三件事共用同一个 `rng`：涨钱档位、行动下标 `floor(rng*5)`、以及
+     * 「rng < 0.4 才写成见闻」。于是**见闻永远只会抽到 pool[0] / pool[1]**
+     * —— 每个对手 5 条行动文案里有 3 条（60%）写了却永远不会出现在「酒馆里传的话」里，
+     * 而 player 在册子里读到的传闻永远是同样两句。
+     * 现在行动抽签与见闻判定各自掷骰，5 条都进得了传闻。
+     */
+    const action = pool[Math.floor(Math.random() * pool.length)]
     // 约四成的行动会写成见闻，推送给玩家
-    if (rng < 0.4) {
+    if (Math.random() < 0.4) {
       news.push({
         id: `rival-${r.id}-${day}-${Math.random().toString(36).slice(2, 6)}`,
         day,
@@ -933,6 +941,46 @@ export function advanceRivals(rivals: Rival[], day: number): { rivals: Rival[]; 
     }
   })
   return { rivals: next, news }
+}
+
+/** 一次「被超过」：哪个对手、哪一项、你的数、他的数 */
+export interface RivalOvertake {
+  rivalId: string
+  name: string
+  label: string
+  mine: number
+  theirs: number
+}
+
+/**
+ * 座次被超过的判据（纯函数，供 advanceDay 与判据共用）。
+ *
+ * 三项各自比（与 utils/rivalRank 同口径，不合成综合分）：
+ * **上一跳之前他不高于你（≤ 你），这一跳之后高于你（> 你）**，才算"被超过"。
+ * 之前就已经在你前面的不重复报；从持平到领先算一次（此刻他排到了你前面）。
+ * 这是状态转移判据，不存旗标 —— 反复易手就反复报，那正是"座次变了"。
+ */
+export function rivalOvertakes(
+  before: Rival[],
+  after: Rival[],
+  mine: { gold: number; fame: number; ports: number },
+): RivalOvertake[] {
+  const metrics: { label: string; mine: number; pick: (r: Rival) => number }[] = [
+    { label: '金币', mine: mine.gold, pick: r => r.gold },
+    { label: '声望', mine: mine.fame, pick: r => r.fame },
+    { label: '探索', mine: mine.ports, pick: r => r.portsFound },
+  ]
+  const out: RivalOvertake[] = []
+  for (const b of before) {
+    const a = after.find(r => r.id === b.id)
+    if (!a) continue
+    for (const m of metrics) {
+      if (m.pick(b) <= m.mine && m.pick(a) > m.mine) {
+        out.push({ rivalId: a.id, name: a.name, label: m.label, mine: m.mine, theirs: m.pick(a) })
+      }
+    }
+  }
+  return out
 }
 
 type StoreNotification = GameStore['notifications'][number]
@@ -1913,6 +1961,32 @@ export const useGameStore = create<GameStore>()(
               timestamp: Date.now(),
             }]
           }
+          /*
+           * 【2026-12-15 被追上的那一刻要说出来】
+           * 帮助页写着「被追上就加把劲」，可对手超过你的那一刻屏幕上是静的 ——
+           * 座次表只有主动翻到「船长」页才看得到。判据在 rivalOvertakes（纯函数，
+           * 单测直接钉住三种情形），这里只负责每个对手合并成一条通知。
+           */
+          const overtakes = rivalOvertakes(state.rivals, tick.rivals, {
+            gold: newFleet.gold,
+            fame: newFleet.fame,
+            ports: state.discoveredPorts.length,
+          })
+          const byRival = new Map<string, RivalOvertake[]>()
+          for (const o of overtakes) {
+            const list = byRival.get(o.rivalId) ?? []
+            list.push(o)
+            byRival.set(o.rivalId, list)
+          }
+          for (const [rid, list] of byRival) {
+            newNotifications = [...newNotifications, {
+              id: `rival-overtake-${rid}-${newDay}`,
+              type: 'warning' as const,
+              title: `${list[0].name}超过了你`,
+              message: `${list.map(o => `${o.label}：你 ${o.mine}，他 ${o.theirs}`).join('；')}。`,
+              timestamp: Date.now(),
+            }]
+          }
         }
 
         // 暴风雨的日常代价：啃船底、压士气（放在航行块之后，避免被断粮士气结算覆盖）
@@ -2498,6 +2572,36 @@ export const useGameStore = create<GameStore>()(
             newNotoriety[key] = Math.max(0, newNotoriety[key] + (delta ?? 0))
           }
         }
+        /*
+         * 【2026-12-15 授予称号的那一刻要有回执】
+         * 取向到 3 就授称号（data/titles.ts），但在这之前，「称号」只出现在
+         * 舰队面板的一行小字里：结算屏的 `notoriety-unlock` 只报带「门槛选项」的轴
+         * （bold / secret 各一条），冷酷 / 仁慈 / 贪婪三条到 3 点时屏幕上什么都没发生，
+         * 玩家直到打开舰队面板才发现自己多了一个名字。
+         *
+         * 判据是前后差分：currentTitle(before) → currentTitle(after)，换了名字就报一次。
+         * 与 crossedGates 同规 —— **状态转移本身就是判据**，不存"报过没有"的旗标，
+         * 读档、重开、换设备都不会重复报；也不多造一个永远没人清理的事件。
+         * 并列时 currentTitle 取表序靠前的那条（titles.ts 注释），所以拿到更高的一条
+         * 或反超成另一条时，这里同样只报真正换名的那一次。
+         */
+        const prevTitle = currentTitle(state.notoriety)
+        const nextTitle = currentTitle(newNotoriety)
+        const titleNotifs: GameStore['notifications'] = []
+        if (nextTitle && nextTitle.id !== prevTitle?.id) {
+          useFxStore.getState().fx(
+            { kind: 'banner', tone: 'gold', text: `海上人称 · ${nextTitle.name}`, sub: nextTitle.effect },
+            'milestone',
+          )
+          useFxStore.getState().cue('milestone')
+          titleNotifs.push({
+            id: `title-${nextTitle.id}-${Date.now()}`,
+            type: 'achievement',
+            title: `海上人称 · ${nextTitle.name}`,
+            message: nextTitle.effect,
+            timestamp: Date.now(),
+          })
+        }
         // 名船员个人事件结算：忠诚变化 / 离船 / 死亡
         let newRoster = state.crewRoster
         const crewNotifs: GameStore['notifications'] = []
@@ -2538,7 +2642,7 @@ export const useGameStore = create<GameStore>()(
           notoriety: newNotoriety,
           crewRoster: newRoster,
           stats: { ...state.stats, eventsSurvived: state.stats.eventsSurvived + 1 },
-          notifications: [...state.notifications, ...crewNotifs],
+          notifications: [...state.notifications, ...crewNotifs, ...titleNotifs],
         })
       }),
 

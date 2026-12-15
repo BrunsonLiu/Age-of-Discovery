@@ -6,7 +6,7 @@ import { SCENE_KEYS } from '../src/components/events/EventScene'
 import { applyTraitToOutcome, priceMultiplier, traits } from '../src/data/traits'
 import { checkAchievements, achievements, ACHIEVEMENT_GROUPS } from '../src/data/achievements'
 import { GAME_BALANCE } from '../src/data/gameConfig'
-import { RIVALS } from '../src/data/rivals'
+import { RIVALS, RIVAL_ACTIONS } from '../src/data/rivals'
 import { rankOf, standings } from '../src/utils/rivalRank'
 import { OFFICERS } from '../src/data/officers'
 import { effectiveFleetSpeed, calculateDailyConsumption, calculateSailingDays, dailyDistanceNm, daysForDistance, haversineNm, routeProgressOf } from '../src/utils/navigation'
@@ -126,7 +126,7 @@ import {
   STANCES, forecastSegment, stanceLedgers, segmentCountFor, segmentIndexFor, nextSegmentBoundary,
   dailyFoodUse, dailyWaterUse, dailyWearRate, settleWear, describeStanceTradeoff,
 } from '../src/utils/segment'
-import { generateRouteIntel, settleOfficerWages, advanceRivals, selectBuyPrice, selectSellPrice, selectPriceTone, OFFER_PRICE_RATIO, dynamicSellPrice, selectBestDeal, selectCargoSale, selectDealTalentBonus, selectReturnLeg, tickCrewLoyalty } from '../src/store/useGameStore'
+import { generateRouteIntel, settleOfficerWages, advanceRivals, rivalOvertakes, selectBuyPrice, selectSellPrice, selectPriceTone, OFFER_PRICE_RATIO, dynamicSellPrice, selectBestDeal, selectCargoSale, selectDealTalentBonus, selectReturnLeg, tickCrewLoyalty } from '../src/store/useGameStore'
 import { repairCost, taskGold, supplyCost, supplyAmounts, intelCost, recruitOffer, CARPENTER_COST_MUL, MERCHANT_REWARD_MUL, INTERPRETER_FACTION_MUL, PATHFINDER_DISCOVERY_MUL } from '../src/utils/crewPerks'
 import { FACTIONS, factionAttitude, portFaction, nextPerks, ownedPerks } from '../src/data/factions'
 import { CREW_CHARS, CREW_CHAR_MAP } from '../src/data/crewChars'
@@ -18564,6 +18564,128 @@ console.log('== 帧率撑不住时，画质预设是最后一道闸 ==')
   // 事件级 notorietyMin：引擎有实现，数据里也必须有使用，否则整段是死机制
   const engine = readFileSync(join(process.cwd(), 'src', 'utils', 'eventEngine.ts'), 'utf8')
   assert(/triggerCondition\.notorietyMin/.test(engine), '④ 引擎里的事件级取向门槛还在')
+}
+
+/* ============ 2026-12-15「没感知的系统」补上的回执与修正 ============ */
+/*
+ * 一轮专项：称号/取向、图鉴拾遗、对手座次 —— 写给玩家却几乎碰不到 / 感受不到的部分。
+ * 判据各钉一条"状态真的变了 → 屏幕上真的说话"：
+ *   ① 取向到 3 点授予称号的那一下要回执。原先只有带门槛选项的 bold/secret 在结算屏
+ *      有一行 notoriety-unlock；冷酷 / 仁慈 / 贪婪三条到 3 点屏幕上什么都没发生，
+ *      而三条轴里只有贪婪者带数值效果（titles.ts），其余是纯叙事 —— 文案不能夸大。
+ *   ② 图鉴里点已拾起的遗物要能读回来历（note）。原来点了只是合上册子，而 note
+ *      只在拾起瞬间那条 3.5 秒通知里闪过一次（还被截成一行）。
+ *   ③ 对手「被追上」要有一声（帮助页写着"被追上就加把劲"，原先是静默的），
+ *      且行动池 5 条文案要真的都进得了传闻（原来与见闻判定共用同一个 rng，
+ *      见闻永远只抽得到 pool[0]/pool[1]，60% 的文案是死的）。
+ */
+{
+  const storeSrc = readFileSync(join(process.cwd(), 'src', 'store', 'useGameStore.ts'), 'utf8')
+  assert(/const prevTitle = currentTitle\(state\.notoriety\)/.test(storeSrc)
+    && /const nextTitle = currentTitle\(newNotoriety\)/.test(storeSrc)
+    && /nextTitle\.id !== prevTitle\?\.id/.test(storeSrc),
+    '① 称号回执按前后差分判（状态转移，不存旗标）')
+
+  const gs = useGameStore.getState()
+  const saved = {
+    notoriety: gs.notoriety,
+    notifications: gs.notifications,
+    fleet: gs.fleet,
+    stats: gs.stats,
+    eventFlags: gs.eventFlags,
+    factionRep: gs.factionRep,
+    crewRoster: gs.crewRoster,
+    achievements: gs.achievements,
+    gamePhase: gs.gamePhase,
+  }
+  const zero = { goldChange: 0, foodChange: 0, waterChange: 0, moraleChange: 0, durabilityChange: 0 }
+  // 冷酷 2 +1：没有门槛选项的轴也要在跨 3 时说话
+  useGameStore.setState({
+    notoriety: { cruel: 2, mercy: 0, greed: 0, bold: 0, secret: 0 },
+    notifications: [],
+    fleet: { ...gs.fleet, isSailing: false },
+  })
+  useGameStore.getState().applyEventOutcome({ ...zero, notoriety: { cruel: 1 } })
+  const afterCruel = useGameStore.getState()
+  assert(afterCruel.notoriety.cruel === 3, '① 冷酷 2 → 3 入账')
+  assert(afterCruel.notifications.filter(n => n.title === '海上人称 · 铁腕者').length === 1,
+    `① 冷酷到 3：授予铁腕者并给出一次回执（实际 ${afterCruel.notifications.filter(n => n.title.includes('海上人称')).length} 条）`)
+  // 3 + 1 = 4：已经叫铁腕者了，不再重复报
+  useGameStore.getState().applyEventOutcome({ ...zero, notoriety: { cruel: 1 } })
+  assert(useGameStore.getState().notifications.filter(n => n.title === '海上人称 · 铁腕者').length === 1,
+    '① 已授予之后不再重复回执（+1 到 4 不报）')
+  // 没过阈值：不报
+  useGameStore.setState({
+    notoriety: { cruel: 1, mercy: 0, greed: 0, bold: 0, secret: 0 },
+    notifications: [],
+  })
+  useGameStore.getState().applyEventOutcome({ ...zero, notoriety: { mercy: 2 } })
+  assert(useGameStore.getState().notifications.filter(n => n.title.startsWith('海上人称')).length === 0,
+    '① 没到 3 点不授称号、不报')
+  // 复原，免得影响后面的用例
+  useGameStore.setState({ ...saved })
+
+  // ② 图鉴已拾遗物 → 读出 note
+  // 只看代码，不看注释（注释里会引用旧实现/旧文案作说明，不能拿它当违规证据）
+  const stripComments = (s: string) =>
+    s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')
+  const lv = stripComments(readFileSync(join(process.cwd(), 'src', 'components', 'panels', 'LogbookViews.tsx'), 'utf8'))
+  assert(/setDetail\(r\.note\)/.test(lv), '② 图鉴点已拾起的遗物，把来历（note）交给回执条')
+  const relicBlock = lv.slice(lv.indexOf('RELICS.map(r => ('), lv.indexOf('个人纪录'))
+  assert(relicBlock.length > 0 && /setDetail\(r\.note\)/.test(relicBlock) && !/setActivePanel\(null\)/.test(relicBlock),
+    '② 已拾遗物不再一点就合上册子（否则 note 写出来就跟着面板一起消失）')
+  assert(RELICS.every(r => r.note.trim().length >= 20), '② 九件遗物都有可读的来历（note 非空）')
+
+  // ②bis 文案要与实现一致：只有贪婪者带数值，且卖价是"高"不是"降"
+  const hoarder = TITLES.find(t => t.id === 'hoarder')!
+  assert(/买价便宜 4%/.test(hoarder.effect) && /卖价高约 4%/.test(hoarder.effect),
+    `②bis 贪婪者 effect 写的是实际方向（实际「${hoarder.effect}」）`)
+  assert(TITLES.filter(t => /\d+%/.test(t.effect)).length === 1,
+    '②bis 只有贪婪者一个称号带数值（其余四个是叙事，不能被讲成数值堆叠）')
+  const helpSrc2 = stripComments(readFileSync(join(process.cwd(), 'src', 'components', 'intro', 'HelpPanel.tsx'), 'utf8'))
+  assert(/只有贪婪者带一点数值效果（买价便宜 4%、卖价高约 4%）/.test(helpSrc2),
+    '②bis 帮助页与 titles.effect 说同一件事（旧的「毛利 +4%」已删）')
+  assert(!/毛利 \+4%/.test(helpSrc2) && !/买卖价再降 4%/.test(helpSrc2),
+    '②bis 帮助页不再出现与实现相反的「毛利 +4%」「买卖价再降」')
+
+  // ③ 对手：被超过的判据
+  const mk = (id: string, gold: number, fame: number, portsFound: number) => ({
+    id, name: `对手-${id}`, title: '', style: 'steady' as const, gold, fame, portsFound,
+    lastAction: '', lastActionDay: 0,
+  })
+  const mine = { gold: 500, fame: 20, ports: 5 }
+  {
+    const o1 = rivalOvertakes([mk('a', 400, 10, 3)], [mk('a', 600, 10, 3)], mine)
+    assert(o1.length === 1 && o1[0].label === '金币' && o1[0].mine === 500 && o1[0].theirs === 600,
+      `③ 对手金币 400 → 600 超过你的 500 → 报一次（实际 ${JSON.stringify(o1)}）`)
+    assert(rivalOvertakes([mk('a', 600, 10, 3)], [mk('a', 700, 10, 3)], mine).length === 0,
+      '③ 早就在你前面的不重复报')
+    assert(rivalOvertakes([mk('a', 500, 10, 3)], [mk('a', 520, 10, 3)], mine).length === 1,
+      '③ 从持平到领先算一次（此刻排到了你前面）')
+    const o2 = rivalOvertakes([mk('a', 400, 10, 4)], [mk('a', 600, 10, 6)], mine)
+    assert(o2.map(x => x.label).join(',') === '金币,探索',
+      `③ 三项各自判，不合成综合分（实际 ${o2.map(x => x.label).join(',')}）`)
+    assert(rivalOvertakes([mk('a', 400, 10, 3)], [mk('a', 400, 10, 3)], mine).length === 0,
+      '③ 没涨过你不报')
+  }
+  // ③bis 行动池 5 条都要进得了传闻（旧实现只会出现 pool[0]/pool[1]）
+  {
+    const seen = new Map<string, Set<string>>()
+    for (const r of RIVALS) seen.set(r.id, new Set())
+    for (let i = 0; i < 400; i++) {
+      const tick = advanceRivals(RIVALS, i * 2)
+      for (const n of tick.news) {
+        const r = RIVALS.find(x => x.id === n.rivalId)!
+        const action = n.text.replace(new RegExp(`^${r.name}`), '').replace(/。$/, '')
+        seen.get(r.id)!.add(action)
+      }
+    }
+    for (const r of RIVALS) {
+      const poolSize = RIVAL_ACTIONS[r.style].length
+      assert(seen.get(r.id)!.size === poolSize,
+        `③bis ${r.name} 的 ${poolSize} 条行动都进得了传闻（400 跳实测 ${seen.get(r.id)!.size} 条）`)
+    }
+  }
 }
 
 /* ============ 金盆洗手（R1）：入口两步确认、相位独立、账本同源 ============ */

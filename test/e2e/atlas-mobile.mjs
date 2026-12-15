@@ -93,12 +93,22 @@ for (const vp of VIEWPORTS) {
   check(cells.docWidth <= cells.W + 1, `${vp.name}：无横向溢出（${cells.docWidth}/${cells.W}）`)
 
   // ①b 底栏不许出现键盘提示（844×390 宽度过 md，旧实现会把「1–8 换面板 · Esc」写出来）
+  /*
+   * 【2026-12-15 改判：底栏断言只剩「框在、且不写键位」】
+   * 原来还有一条 `!!foot.text`（底栏必须有文字）。2026-12-08 的 1bfe2bd 把底栏那句
+   * 通用说明整条删了（"每靠一次岸就多一页"——它挂在成就/对手页签上是错的，
+   * 删后只留随状态变的「⏸ 海面暂停」），而本用例造的状态是**靠岸中**（isSailing: false），
+   * 触屏又不显示右侧键盘提示 → 底栏按设计就是空的（那条框留着，让"空"读作留白）。
+   * 这条断言从此永远红，红的是测试不是界面（假红）。现在改为量**框还在**（有高度），
+   * 键位那条照旧。
+   */
   const foot = await page.evaluate(() => {
     const bar = document.querySelector('[data-testid="logbook-screen"] > div:last-child')
     const t = (bar?.innerText || '').replace(/\s+/g, ' ').trim()
-    return { text: t, hasKeys: /1–8 换面板|Esc/.test(t) }
+    const r = bar?.getBoundingClientRect()
+    return { text: t, hasKeys: /1–8 换面板|Esc/.test(t), h: r ? Math.round(r.height) : 0 }
   })
-  check(!!foot.text, `${vp.name}：册子底栏有文字（「${foot.text.slice(0, 24)}」）`)
+  check(foot.h >= 32, `${vp.name}：册子底栏的框还在（高 ${foot.h}px，靠岸时按设计为空）`)
   check(!foot.hasKeys, `${vp.name}：触屏底栏不写 1–8 / Esc 键位（「${foot.text.slice(0, 30)}」）`)
 
   // ② 点一个「没拾到」的遗物：册子留着、回执贴底出现

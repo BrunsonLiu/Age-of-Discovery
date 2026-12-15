@@ -107,6 +107,30 @@ await page.evaluate(() => {
 })
 check(await until(() => document.body.innerText.includes('去了自然就点亮')), '未点亮格子点下去有详情回执')
 
+/*
+ * 【2026-12-15】已拾起的遗物：点开要能读回它的来历（note）。
+ * 原来这一格点下去只做 setCenter + 关册子 + closeRecords —— 点了什么字都没有；
+ * 而 note 只在拾起瞬间那条 3.5 秒通知里闪过一次（discovery 类还被截成一行）。
+ * 判据：点它 → 来历出现在回执条里，且册子仍然开着（否则文字跟着面板一起消失）。
+ */
+{
+  const relicNote = await page.evaluate(async () => {
+    const imp = (p) => import(`/Age-of-Discovery/src/${p}`).catch(() => import(`/src/${p}`))
+    const m = await imp('data/relics.ts')
+    const r = m.RELICS[0]
+    window.__gameStore.setState({ collectedRelics: [r.id] })
+    return { id: r.id, note: r.note }
+  })
+  await until((id) => !!document.querySelector(`[data-testid="atlas-relic-${id}"]`), 6000, relicNote.id)
+  await page.evaluate((id) => document.querySelector(`[data-testid="atlas-relic-${id}"]`)?.click(), relicNote.id)
+  const snippet = relicNote.note.slice(0, 14)
+  check(await until((t) => [...document.querySelectorAll('p')].some((p) => (p.textContent || '').includes(t)), 6000, snippet),
+    '点已拾起的遗物 → 回执条读出它的来历（note）')
+  check(await page.evaluate(() => !!document.querySelector('[data-testid="logbook-screen"]')),
+    '读来历时册子还开着（不是一点就合上）')
+  await page.evaluate(() => window.__gameStore.setState({ collectedRelics: [] }))
+}
+
 await page.evaluate(() => [...document.querySelectorAll('[role=tab]')].find(b => b.textContent.includes('日志'))?.click())
 check(await until(() => document.body.innerText.includes('还没写下第一页')), '「日志」页保留原来的船长日记空态')
 
