@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { HARBOR_STYLES } from '../deck/deckHarbor'
 
 /**
@@ -311,6 +312,80 @@ export function createPortModelKit(): PortModelKit {
 }
 
 /**
+ * 把一个组里的**静态子网格按「材质 + 阴影标志」合并**，压掉 draw call。
+ *
+ * 【为什么需要】一个港口模型是 12~17 个独立 Mesh（4 间屋 + 4 个屋顶 + 塔 + 门柱 +
+ * 旗 + 底座 + 船坞三件…），一艘船是 12~13 个（船体/甲板/3 桅/3 帆/3 横桁/斜桅/旗）。
+ * 每个 Mesh 在主渲染与阴影深度 pass 里各占一次 draw call —— 实测 21 个港全发现、
+ * 停泊（含阴影 pass）单帧 **508 次 draw call**，其中 300+ 次来自这些不单独动的小件。
+ *
+ * 【为什么能合并】这些零件本身不动，动的是外层 Group（船整组在摇、港口的
+ * `town` 子组带朝向、`drydock` 只是分组名）。把几何烘进**父级局部坐标**后
+ * 同材质合成一个 Mesh，组级动画与 `getObjectByName('drydock')` 都不受影响。
+ * 旗（`flags`）需要单独绕 Y 摆，由 `keep` 排除；Sprite（烟）不是 Mesh，自然跳过。
+ *
+ * 【为什么 key 里要带 castShadow / receiveShadow】「只省性能、不改画面」的硬要求：
+ * 屋顶原来不投影、也没有人接收它的阴影，合并后若沿用整组的 `castShadow = true`，
+ * 屋顶/门柱也会开始投影 —— 那是画面变化。按阴影标志分桶后，合并出的 Mesh
+ * 继承桶里的原值，阴影深度 pass 画出来的东西一个不差。
+ *
+ * 【为什么不 dispose 原件的 geometry/material】套件几何与材质是 21 个港 / 5 艘船
+ * 共用的（`createPortModelKit` / `createShipModelKit`），每合一次就 dispose 一次
+ * 会把别的港口正在用的 GPU 缓冲也释放掉。原件只是从父级摘下来，内存由套件
+ * 自己经 `disposables` 统一释放；合并出的新几何由 cleanup 的 `scene.traverse` 释放。
+ */
+function mergeStaticParts(root: THREE.Object3D, keep: (m: THREE.Mesh) => boolean = () => false): void {
+  const buckets = new Map<string, { mat: THREE.Material; cast: boolean; recv: boolean; meshes: THREE.Mesh[] }>()
+  for (const child of root.children) {
+    if (!(child instanceof THREE.Mesh) || child.children.length > 0) continue
+    const mesh = child as THREE.Mesh
+    if (Array.isArray(mesh.material)) continue
+    if (keep(mesh)) continue
+    const mat = mesh.material
+    const key = `${mat.uuid}|${mesh.castShadow ? 1 : 0}|${mesh.receiveShadow ? 1 : 0}`
+    const b = buckets.get(key)
+    if (b) b.meshes.push(mesh)
+    else buckets.set(key, { mat, cast: mesh.castShadow, recv: mesh.receiveShadow, meshes: [mesh] })
+  }
+  for (const { mat, cast, recv, meshes } of buckets.values()) {
+    // 同材质同阴影标志只有 1 件时合并没有收益（还多一份几何克隆）
+    if (meshes.length < 2) continue
+    const geos: THREE.BufferGeometry[] = []
+    for (const m of meshes) {
+      m.updateMatrix()
+      const g = m.geometry.clone()
+      // 属性对齐（与 deck/mergeStatic 同一规则）：mergeGeometries 要求每份几何属性一致
+      for (const attr of Object.keys(g.attributes)) {
+        if (!['position', 'normal', 'uv', 'color'].includes(attr)) g.deleteAttribute(attr)
+      }
+      if (!g.getAttribute('normal')) g.computeVertexNormals()
+      if (!g.getAttribute('uv')) {
+        g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.getAttribute('position').count * 2), 2))
+      }
+      if (!g.getAttribute('color')) {
+        const n = g.getAttribute('position').count
+        g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3).fill(1), 3))
+      }
+      g.applyMatrix4(m.matrix)
+      geos.push(g)
+    }
+    const merged = mergeGeometries(geos, false)
+    for (const g of geos) g.dispose()
+    if (!merged) continue
+    const out = new THREE.Mesh(merged, mat)
+    out.castShadow = cast
+    out.receiveShadow = recv
+    out.userData.mergedFrom = meshes.length
+    // 合并后 geometry.type 一律是 BufferGeometry；把原件的几何类型留在 userData 里，
+    // 探针/测试仍能认出「这团是房屋（Box）还是屋顶（Cone）」（port-palette 读配色）
+    const srcTypes = new Set(meshes.map((m) => m.geometry.type))
+    out.userData.mergedSrc = srcTypes.size === 1 ? [...srcTypes][0] : 'mixed'
+    root.add(out)
+    for (const m of meshes) root.remove(m)
+  }
+}
+
+/**
  * 造一个港口微缩模型。
  *
  * 【三档规模的差异放在"轮廓"上，不是"尺度微调"上】
@@ -568,6 +643,16 @@ export function makePortModel(kit: PortModelKit, port: PortModelInput): THREE.Gr
     })
   }
 
+  /*
+   * 灯位算完再合并：窗/码头灯/信标的位置来自 houseAnchors / poleAnchors /
+   * beaconAnchors 的 world matrix（`g.updateMatrixWorld(true)` 已算好）。
+   * 合并会把原件从 town / drydock 里摘下来，必须在取完锚点之后做。
+   * 旗留在 town 里单独摆（flags 引用不变），烟是 Sprite 不受影响。
+   */
+  mergeStaticParts(town, (m) => flags.includes(m))
+  const dockGroup = g.getObjectByName('drydock')
+  if (dockGroup) mergeStaticParts(dockGroup)
+
   g.userData.portScale = scale
   g.userData.portId = port.id
   g.userData.baseTopR = baseTopR
@@ -593,16 +678,29 @@ export function animatePortLife(group: THREE.Group, t: number, detail: boolean):
     | undefined
   if (!life) return
 
+  /*
+   * 远景（或未发现港口）整港早退：原来的写法每个远景港每帧仍在算全部旗的
+   * flagYaw（21 个港 = 21 次 sin + 写 rotation），然后才在烟那层 `if (!detail) continue`。
+   * 旗在 dist≥22 下只有一两个像素，停转看不出来；烟只在「从近变远」那一帧
+   * 关一次（visible 已是 false 就不再碰它）。
+   */
+  if (!detail) {
+    for (let i = 0; i < life.puffs.length; i++) {
+      const sp = life.puffs[i]
+      if (sp.visible) sp.visible = false
+    }
+    return
+  }
+
   // 旗：幅度小、频率快，读作"风里的布"
   for (let i = 0; i < life.flags.length; i++) {
     life.flags[i].rotation.y = flagYaw(t, life.seed + i)
   }
 
-  // 烟：远景就别画了
+  // 烟：远景在调用方就用 detail=false 拦掉了，这里只画近景
   for (let i = 0; i < life.puffs.length; i++) {
     const sp = life.puffs[i]
-    sp.visible = detail
-    if (!detail) continue
+    sp.visible = true
     const pose = smokePose(i, t, life.seed)
     sp.position.set(
       (sp.userData.baseX as number) + pose.sway,
@@ -772,6 +870,15 @@ export function makeShipModel(kit: ShipModelKit): THREE.Group {
   bs.rotation.x = Math.PI / 2 - 0.22
   bs.position.set(0, 0.22, 0.74)
   g.add(bs)
+
+  /*
+   * 静态小件按「材质 + 阴影标志」合并：玩家船 13 → 6 个 Mesh、商船 12 → 5 个
+   * （桅/横桁/斜桅同材质，横桁与斜桅不投影、三根桅投影 → 拆成两个桶；三面帆一桶；
+   * 船体、甲板、红帆旗各自单件）。组本身的 name / scale / position / rotation
+   * 全不动 —— 摇晃、缩放、`getObjectByName('map3d-ship')` 与 e2e 读的字段照旧。
+   * 红旗是单件（flagMat 只有它一个），桶里只 1 件不参与合并。
+   */
+  mergeStaticParts(g)
 
   g.scale.setScalar(0.8)
   return g

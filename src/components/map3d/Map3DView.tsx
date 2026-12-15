@@ -218,6 +218,15 @@ const LAND_PARCHMENT_MIX = 0.25
  * 2 只：1 只读作"一个黑点在转"，3 只以上在微缩尺度上开始像虫群。
  */
 const BIRDS_PER_PORT = 2
+/**
+ * 阴影贴图最短刷新间隔（毫秒）。
+ *
+ * 【为什么是 30 而不是 1000/30≈33.3】60fps 下每帧 16.7ms，两帧 = 33.4ms。
+ * 阈值卡在 33.3 时，帧间隔只要有一帧抖到 16.6ms，两帧合计就不够、要拖到第三帧
+ * （50ms），阴影掉到 20Hz 且抖动。取 30ms：16.7×2 = 33.4 ≥ 30 稳定两帧一次（30Hz），
+ * 30fps 时每帧一次（仍是 30Hz，不会漏），20fps 时跟着每帧走。
+ */
+const SHADOW_REFRESH_MS = 30
 
 /** 主光的两种色温端点（正午暖白 / 深夜冷蓝） */
 const SUN_COLOR_DAY = new THREE.Color(0xfff1dc)
@@ -495,6 +504,15 @@ export default function Map3DView() {  const mountRef = useRef<HTMLDivElement>(n
        * （换 ambient 会连带改海色，已经排除过）。
        */
       renderer.shadowMap.type = THREE.PCFSoftShadowMap
+      /*
+       * 阴影贴图不跟着主循环每帧重算，由 tick 按 SHADOW_REFRESH_MS（30Hz）置 needsUpdate。
+       *
+       * 【为什么】阴影是一整趟场景深度 pass：其余投影体（港口底座/屋/塔/干船坞 +
+       * 5 艘船的船体/桅/帆）每一次都要重画一遍。而画面上在动的投影物只有船身摇晃、
+       * 旗摆动、NPC 移动——在 30Hz 下阴影最多滞后 1 帧（33ms），肉眼读不出；
+       * 停泊时连船身摇晃都只是亚像素级。原来每帧都重算，等于每帧多交一整趟 pass。
+       */
+      renderer.shadowMap.autoUpdate = false
       renderer.toneMapping = THREE.ACESFilmicToneMapping
       renderer.toneMappingExposure = 1.42
       renderer.outputColorSpace = THREE.SRGBColorSpace
@@ -1386,6 +1404,12 @@ export default function Map3DView() {  const mountRef = useRef<HTMLDivElement>(n
         ...Object.values(portKit.roofMat),
         shipKit.hull, shipKit.deck, shipKit.mast, shipKit.sail, shipKit.yard, shipKit.bowsprit,
         shipKit.hullMat, shipKit.deckMat, shipKit.mastMat, shipKit.sailMat,
+        // npcKit 原来漏登记：4 艘商船与玩家船各建了一套几何/材质，cleanup 只释放了
+        // shipKit 那套，商船那套（合并静态件之后已不在 scene 的 Mesh 上，scene.traverse
+        // 也扫不到）会随每次进出 3D 永久留在显存里。
+        npcKit.hull, npcKit.deck, npcKit.mast, npcKit.sail, npcKit.yard, npcKit.bowsprit,
+        npcKit.flag, npcKit.flagMat,
+        npcKit.hullMat, npcKit.deckMat, npcKit.mastMat, npcKit.sailMat,
       )
 
       /*
@@ -1414,6 +1438,12 @@ export default function Map3DView() {  const mountRef = useRef<HTMLDivElement>(n
       scene.add(birds)
       disposables.push(birdGeo, birdMat, birdTex)
       const birdDummy = new THREE.Object3D()
+      /*
+       * 每个海鸥实例上一帧是不是「亮着」的（1 = 在画面里飞，0 = 已缩成 0 藏起来）。
+       * 原来每帧给 21 个港 × 2 只鸟无条件写一遍矩阵（远景/未发现港也照写零矩阵，
+       * 再整块 needsUpdate），这里只在「从有到无」那一帧写一次零矩阵。
+       */
+      const birdShown = new Uint8Array(ports.length * BIRDS_PER_PORT)
 
       const portGroup = new THREE.Group()
       const portObjects: { group: THREE.Group; id: number; label: ScreenLabel }[] = []
@@ -2203,6 +2233,8 @@ export default function Map3DView() {  const mountRef = useRef<HTMLDivElement>(n
       const frameMsBuf: number[] = []
       let lastRatioChangeAt = 0
       let lastQualityDropAt = 0
+      /** 上一次触发阴影重算的时刻（0 → 首帧必算一次；见 SHADOW_REFRESH_MS） */
+      let lastShadowAt = 0
 
       /*
        * ---- 画质档位 → 后处理与分辨率 ----
@@ -2869,12 +2901,14 @@ export default function Map3DView() {  const mountRef = useRef<HTMLDivElement>(n
           const tSec = tNow / 1000
           const detail = camState.dist < 22
           let bi = 0
+          let birdsDirty = false
           for (const po of portObjects) {
             animatePortLife(po.group, tSec, detail && po.group.visible)
             const tier = po.group.userData.portScale as string | undefined
             const hasBird = tier === 'major' || tier === 'medium'
+            const showBird = detail && hasBird && po.group.visible
             for (let k = 0; k < BIRDS_PER_PORT; k++) {
-              if (detail && hasBird && po.group.visible) {
+              if (showBird) {
                 const pose = birdPose(k, tSec, po.id)
                 birdDummy.position.set(
                   po.group.position.x + pose.dx,
@@ -2883,16 +2917,24 @@ export default function Map3DView() {  const mountRef = useRef<HTMLDivElement>(n
                 )
                 birdDummy.rotation.set(0, pose.yaw, 0)
                 birdDummy.scale.setScalar(1)
-              } else {
-                // 未发现 / 太远：缩成 0（InstancedMesh 的实例数固定，只能这样隐藏）
+                birdDummy.updateMatrix()
+                birds.setMatrixAt(bi, birdDummy.matrix)
+                birdShown[bi] = 1
+                birdsDirty = true
+              } else if (birdShown[bi]) {
+                // 未发现 / 太远：缩成 0（InstancedMesh 的实例数固定，只能这样隐藏）。
+                // 只在「这一只刚从飞着变成藏起来」那一帧写，之后不再每帧重写零矩阵。
                 birdDummy.position.set(0, -50, 0)
                 birdDummy.scale.setScalar(0)
+                birdDummy.updateMatrix()
+                birds.setMatrixAt(bi, birdDummy.matrix)
+                birdShown[bi] = 0
+                birdsDirty = true
               }
-              birdDummy.updateMatrix()
-              birds.setMatrixAt(bi++, birdDummy.matrix)
+              bi++
             }
           }
-          birds.instanceMatrix.needsUpdate = true
+          if (birdsDirty) birds.instanceMatrix.needsUpdate = true
         }
 
         // 「当前所在港口」光环：位置 + 脉冲 + 贴合底座尺寸
@@ -3024,6 +3066,16 @@ export default function Map3DView() {  const mountRef = useRef<HTMLDivElement>(n
         legendLayer.update(tNow / 1000, 1 - skyAt(tNow, state.routeProgress ?? 0).lit)
         // 漂流物与标签共用同一台相机、同一个临时向量（不另分配）
         seaLayer.update(camera, width, height, tmpV)
+
+        /*
+         * 阴影贴图 30Hz 刷新：到点才让 three 在这一帧重画深度 pass（autoUpdate 已在
+         * 初始化时关掉，three 画完一次会把 needsUpdate 自己清回 false）。
+         * 必须放在 post.render 之前 —— needsUpdate 只在 render 时被读取。
+         */
+        if (tNow - lastShadowAt >= SHADOW_REFRESH_MS) {
+          lastShadowAt = tNow
+          renderer.shadowMap.needsUpdate = true
+        }
 
         post.render(scene, camera)
         /* 首帧真的画出来了：这时撤加载层，玩家看不到"黑着等" */

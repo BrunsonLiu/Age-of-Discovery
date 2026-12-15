@@ -86,7 +86,9 @@ const read = await page.evaluate(() => {
     const row = {}
     o.traverse((c) => {
       if (!c.isMesh || !c.material?.color) return
-      const t = c.geometry?.type
+      // 静态小件按材质合并后 geometry.type 是 BufferGeometry；mergeStaticParts 把原件
+      // 类型记在 userData.mergedSrc（未合并的单件仍直接读 geometry.type）。配色仍读真实材质。
+      const t = c.userData?.mergedSrc ?? c.geometry?.type
       if (t === 'BoxGeometry' && !row.wall) row.wall = c.material.color.getHexString()
       if (t === 'ConeGeometry' && !row.roof) row.roof = c.material.color.getHexString()
     })

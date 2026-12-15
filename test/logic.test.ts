@@ -20473,5 +20473,100 @@ console.log('== 护送伏击：接单那一刻就买下的那一场（事件 254
     'post.debugSettings 读的是实际 uniform（e2e 验档位是否应用）')
 }
 
+/* ============ 3D 不值得花的开销（2026-12-15 续） ============ */
+/*
+ * 【为什么】21 港全发现、停泊（含阴影 pass）单帧 508 次 draw call（无头 Chrome /
+ * Intel UHD 630 / 1440×900 / pr=1）：
+ *   · 21 个港口模型各 12~17 个独立 Mesh、5 艘船各 12~13 个 —— 静态小件逐件提交；
+ *   · 阴影贴图每帧重算一整趟深度 pass（145 个投影体）；
+ *   · animatePortLife 对远景港照样算旗角，birds 对 40 只鸟每帧重写零矩阵；
+ *   · seaLayer3d 每帧对每个图标反投影查陆（停在锚点上时结果其实与相机无关）。
+ * 改后：单帧均值 508 → 277（主 pass 363 → 238；阴影 30Hz 只要一半帧付 79 个投影体），
+ * 可见 mesh 339 → 213，投影体 145 → 79；停泊 >33ms 帧 23/215 → 5/232（54.1 → 58.4fps）。
+ * 三角形总数不变（主 pass 240448 / 240208，与改前一致 = 没有丢几何）。
+ * 运行时另有 map3d-check 预算段验 mergedFrom 网格 / mergedCast / shadowMap.autoUpdate。
+ */
+{
+  const modelsSrc = stripComments(readFileSync(join(process.cwd(), 'src', 'components', 'map3d', 'models.ts'), 'utf8'))
+  assert(/from 'three\/examples\/jsm\/utils\/BufferGeometryUtils\.js'/.test(modelsSrc),
+    'models.ts 用 three 的 mergeGeometries 合并静态件')
+  const mergeIdx = modelsSrc.indexOf('function mergeStaticParts(')
+  assert(mergeIdx > 0, 'models.ts 定义 mergeStaticParts')
+  const mergeRegion = modelsSrc.slice(mergeIdx, mergeIdx + 3200)
+  assert(/`\$\{mat\.uuid\}\|\$\{mesh\.castShadow \? 1 : 0\}\|\$\{mesh\.receiveShadow \? 1 : 0\}`/.test(mergeRegion),
+    '合并按「材质 + castShadow + receiveShadow」分桶（只省 draw call、不改投影/受影）')
+  assert(/out\.castShadow = cast/.test(mergeRegion) && /out\.receiveShadow = recv/.test(mergeRegion),
+    '合并出的 Mesh 继承原件的阴影标志')
+  assert(/out\.userData\.mergedSrc = srcTypes\.size === 1 \? \[\.\.\.srcTypes\]\[0\] : 'mixed'/.test(mergeRegion),
+    '合并网格把原件几何类型留在 userData.mergedSrc（port-palette 靠它认房屋/屋顶）')
+  const ppSrc = stripComments(readFileSync(join(process.cwd(), 'test', 'e2e', 'port-palette.mjs'), 'utf8'))
+  assert(/const t = c\.userData\?\.mergedSrc \?\? c\.geometry\?\.type/.test(ppSrc),
+    'port-palette 读配色时先看 mergedSrc（合并件与未合并单件都认得出，仍读真实材质颜色）')
+  assert(!/m\.geometry\.dispose\(\)/.test(mergeRegion),
+    '合并不 dispose 原件几何（套件几何是 21 港 / 5 船共用的）')
+  const townMergeIdx = modelsSrc.indexOf('mergeStaticParts(town, (m) => flags.includes(m))')
+  const lightsIdx = modelsSrc.indexOf('g.userData.portLights = lights')
+  assert(townMergeIdx > 0 && lightsIdx > townMergeIdx,
+    'makePortModel 合并 town 的静态小件（旗要单独摆，排除在外），且在灯位取完锚点之后才合并')
+  const shipAddIdx = modelsSrc.indexOf('g.add(bs)')
+  const shipMergeIdx = modelsSrc.indexOf('mergeStaticParts(g)', shipAddIdx)
+  const shipScaleIdx = modelsSrc.indexOf('g.scale.setScalar(0.8)', shipAddIdx)
+  assert(shipMergeIdx > shipAddIdx && shipMergeIdx < shipScaleIdx,
+    'makeShipModel 在缩放前合并静态件（组级 scale/name/rotation 不动，e2e 读 ship.scale.x）')
+
+  const lifeIdx = modelsSrc.indexOf('export function animatePortLife(')
+  const lifeRegion = modelsSrc.slice(lifeIdx, lifeIdx + 1600)
+  const lifeEarly = lifeRegion.indexOf('if (!detail) {')
+  const flagIdx = lifeRegion.indexOf('flagYaw(t, life.seed + i)')
+  assert(lifeEarly > 0 && flagIdx > lifeEarly,
+    'animatePortLife 远景（!detail）早退，不算旗角')
+  assert(/if \(sp\.visible\) sp\.visible = false/.test(lifeRegion),
+    '烟在远景只关一次（从近变远那一帧），之后不再每帧写 visible')
+
+  const m3dSrc = stripComments(readFileSync(join(process.cwd(), 'src', 'components', 'map3d', 'Map3DView.tsx'), 'utf8'))
+  assert(/renderer\.shadowMap\.autoUpdate = false/.test(m3dSrc),
+    '3D 阴影贴图关闭每帧自动重算')
+  assert(/const SHADOW_REFRESH_MS = 30/.test(m3dSrc), '阴影刷新间隔 30ms（60fps 下两帧一次 = 30Hz）')
+  const tickIdx = m3dSrc.indexOf('const tick = () => {')
+  const shadowSetIdx = m3dSrc.indexOf('renderer.shadowMap.needsUpdate = true')
+  const renderCallIdx = m3dSrc.indexOf('post.render(scene, camera)')
+  assert(tickIdx > 0 && shadowSetIdx > tickIdx && renderCallIdx > shadowSetIdx,
+    'tick 里按 SHADOW_REFRESH_MS 置 needsUpdate，且在 post.render 之前（render 时才被读取）')
+  assert(/if \(tNow - lastShadowAt >= SHADOW_REFRESH_MS\)/.test(m3dSrc),
+    '阴影重算由 lastShadowAt 节流（lastShadowAt=0 → 首帧必算一次）')
+  assert(/const birdShown = new Uint8Array\(ports\.length \* BIRDS_PER_PORT\)/.test(m3dSrc),
+    'birds 用 birdShown 记录每只鸟上一帧是否可见')
+  assert(/if \(birdsDirty\) birds\.instanceMatrix\.needsUpdate = true/.test(m3dSrc)
+    && !/^\s*birds\.instanceMatrix\.needsUpdate = true/m.test(m3dSrc),
+    'birds 只在有实例变动时标 needsUpdate（不再每帧无条件重写 40 个零矩阵）')
+  const npcIdx = m3dSrc.indexOf('const npcKit = createShipModelKit')
+  const birdGeoIdx = m3dSrc.indexOf('const birdGeo =')
+  const dispRegion = m3dSrc.slice(npcIdx, birdGeoIdx)
+  assert(/npcKit\.hull, npcKit\.deck, npcKit\.mast, npcKit\.sail, npcKit\.yard, npcKit\.bowsprit/.test(dispRegion)
+    && /npcKit\.hullMat, npcKit\.deckMat, npcKit\.mastMat, npcKit\.sailMat/.test(dispRegion),
+    'npcKit 的几何/材质补进 disposables（原来漏了，每次进出 3D 泄漏一套）')
+
+  const seaSrc = stripComments(readFileSync(join(process.cwd(), 'src', 'components', 'map3d', 'seaLayer3d.ts'), 'utf8'))
+  assert(/const anchorLandCache = new Map<string, boolean>\(\)/.test(seaSrc),
+    'seaLayer3d 有锚点海陆缓存')
+  assert(/Math\.hypot\(pt\.x - pt\.ax, pt\.y - pt\.ay\) < 0\.01/.test(seaSrc),
+    '只有停在锚点（<0.01px）才走锚点缓存')
+  assert(/land = isOnLand\(pt\.lat, pt\.lng\)/.test(seaSrc) && /land = onLandAt\(pt\.x, pt\.y\)/.test(seaSrc),
+    '锚点用 isOnLand(lat,lng)（与相机无关），被推离锚点才反投影 onLandAt')
+  assert(!/if \(!onLandAt\(pt\.x, pt\.y\)\) continue/.test(seaSrc),
+    '不再对每个图标每帧无条件反投影查陆')
+
+  const landSrc = stripComments(readFileSync(join(process.cwd(), 'src', 'utils', 'landCheck.ts'), 'utf8'))
+  assert(/import \{ pointInRingBanded \} from '\.\/terrainDecor'/.test(landSrc),
+    'landCheck 复用 terrainDecor 的经度分带索引（单一来源）')
+  assert(/function pointInRing\(lat: number, lng: number, ring: \[number, number\]\[\]\): boolean \{\s*return pointInRingBanded\(lat, lng, ring\)\s*\}/.test(landSrc),
+    'landCheck.pointInRing 直接转发 pointInRingBanded（与 naive 逐点一致的比对在 terrainDecor 那节）')
+  const ringIdx = landSrc.indexOf('function pointInRing(')
+  const ringPolyIdx = landSrc.indexOf('function pointInPolygon(')
+  assert(ringIdx > 0 && ringPolyIdx > ringIdx
+    && !/for \(let i = 0, j = ring\.length - 1/.test(landSrc.slice(ringIdx, ringPolyIdx)),
+    'landCheck 不再自带整圈射线法')
+}
+
 console.log(`\n最终结果：${passed} 通过 / ${failed} 失败`)
 if (failed > 0) process.exit(1)

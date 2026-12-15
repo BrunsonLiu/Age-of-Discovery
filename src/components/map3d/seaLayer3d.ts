@@ -131,6 +131,9 @@ interface Item {
   /** 真实投影锚点（屏幕像素） */
   ax: number
   ay: number
+  /** 锚点的世界坐标：停在锚点时海陆判定直接查它，不用反投影（见锚点缓存） */
+  lat: number
+  lng: number
   visible: boolean
 }
 
@@ -147,6 +150,16 @@ export function createSeaLayer3d(
   const nodes = new Map<string, Node>()
   /** 复用的反投影向量，避免每帧 new 一个 Vector3 */
   const rayDir = new THREE.Vector3()
+  /**
+   * 锚点海陆缓存：键 `lat,lng`（4 位小数 ≈ 11m）→ isOnLand。
+   *
+   * 【为什么可以缓存而反投影不行】相机跟着船走时，屏幕上同一个点反投回海面
+   * 平面得到的世界坐标每帧都在变；但**图标停在锚点上**（无疏散偏移）时，
+   * 「把锚点投影到屏幕、再反投回同一海面平面」数学上就是锚点本身，
+   * 与相机位置无关 —— 结果只取决于锚点经纬度。所以按锚点缓存是精确的，
+   * 不是近似（只有被松弛推离锚点的图标才需要实时反投影查陆）。
+   */
+  const anchorLandCache = new Map<string, boolean>()
 
   const makeNode = (
     id: string,
@@ -225,7 +238,7 @@ export function createSeaLayer3d(
         const ax = ((tmpV.x + 1) / 2) * width
         const ay = ((-tmpV.y + 1) / 2) * height
         const onScreen = ax > -HIT && ax < width + HIT && ay > -HIT && ay < height + HIT
-        items.push({ id: spot.id, node, ax, ay, visible: !behind && onScreen })
+        items.push({ id: spot.id, node, ax, ay, lat: spot.lat, lng: spot.lng, visible: !behind && onScreen })
       }
 
       for (const s of statics) {
@@ -258,7 +271,7 @@ export function createSeaLayer3d(
         const ax = ((tmpV.x + 1) / 2) * width
         const ay = ((-tmpV.y + 1) / 2) * height
         const onScreen = ax > -HIT && ax < width + HIT && ay > -HIT && ay < height + HIT
-        items.push({ id: s.id, node, ax, ay, visible: !behind && onScreen, passive: !!s.passive })
+        items.push({ id: s.id, node, ax, ay, lat: s.lat, lng: s.lng, visible: !behind && onScreen, passive: !!s.passive })
       }
 
       /*
@@ -281,7 +294,7 @@ export function createSeaLayer3d(
       const pts = vis
         .sort((a, b) => a.id.localeCompare(b.id))
         // 锚点要一起带进松弛：疏散后的偏移上限与「落陆地就退回」都要用到它
-        .map(it => ({ node: it.node, x: it.ax, y: it.ay, ax: it.ax, ay: it.ay }))
+        .map(it => ({ node: it.node, x: it.ax, y: it.ay, ax: it.ax, ay: it.ay, lat: it.lat, lng: it.lng }))
 
       for (let iter = 0; iter < 6; iter++) {
         let moved = false
@@ -344,7 +357,26 @@ export function createSeaLayer3d(
       }
       if (landReady) {
         for (const pt of pts) {
-          if (!onLandAt(pt.x, pt.y)) continue
+          /*
+           * 停在锚点上（没有疏散位移）→ 海陆判定就是锚点自己的经纬度，查一次缓存；
+           * 被松弛推离锚点了才走实时反投影 onLandAt。原来每帧对每个可见图标都
+           * 反投影 + 遍历大洲多边形一圈，航行 5 秒的 CPU 采样里 pointInRing 约 300ms。
+           * 阈值 0.01px：浮点误差级，等价于「正好停在锚点」。
+           */
+          let land: boolean
+          if (Math.hypot(pt.x - pt.ax, pt.y - pt.ay) < 0.01) {
+            const key = `${pt.lat.toFixed(4)},${pt.lng.toFixed(4)}`
+            const hit = anchorLandCache.get(key)
+            if (hit === undefined) {
+              land = isOnLand(pt.lat, pt.lng)
+              anchorLandCache.set(key, land)
+            } else {
+              land = hit
+            }
+          } else {
+            land = onLandAt(pt.x, pt.y)
+          }
+          if (!land) continue
           /*
            * 不能简单退回锚点：实测那样做两两中心距掉到 34px，热区又互相盖住
            * （debris-3d.mjs 抓到）。以锚点为圆心绕一圈，找一个既在海面、

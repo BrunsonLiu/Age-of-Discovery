@@ -1,6 +1,7 @@
 import { ports } from '@/data/ports'
 import { loadSeaMask, loadPortChannels, isSeaMaskLoaded } from '@/utils/seaRoute'
 import { unpackLand, type LandPack } from '@/utils/landPack'
+import { pointInRingBanded } from './terrainDecor'
 
 interface Polygon {
   rings: [number, number][][]
@@ -48,19 +49,19 @@ function extractPolygons(geojson: GeoJSON.FeatureCollection | GeoJSON.Feature | 
   return out
 }
 
+/**
+ * 射线法判定点是否在环内 —— 走 terrainDecor 的**经度分带索引**（单一来源）。
+ *
+ * 【为什么不自带一份朴素整圈扫描】原来的实现每条边都要从第 0 个顶点扫到最后一个，
+ * 欧亚大陆那种环上万条边；一个落在大环 bbox 里、其实在海上的点也要扫完整圈。
+ * 实测 3D 航行时 seaLayer3d 每帧给靠拢的漂流物反投影查陆，pointInRing 在 4.4 秒的
+ * CPU 采样里占 148~171ms（JS 函数第一名）。地形撒点两年前就为解决同一个问题
+ * 写了 `pointInRingBanded`（按经度带分桶，结果与朴素版逐点相同，单测拿真实
+ * 多边形比对过 naive vs banded）；索引按顶点数组 WeakMap 缓存，这里直接复用，
+ * 不再维护第三份射线法。
+ */
 function pointInRing(lat: number, lng: number, ring: [number, number][]): boolean {
-  let inside = false
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const lngI = ring[i][0], latI = ring[i][1]
-    const lngJ = ring[j][0], latJ = ring[j][1]
-    // 经度相同的边会让分母为 0 —— 交点纬度算出来是 NaN，
-    // 比较恒为 false，射线法依然正确（那种边不产生穿越）。
-    if (lngI === lngJ) continue
-    const intersect = (lngI > lng) !== (lngJ > lng) &&
-      lat < ((latJ - latI) * (lng - lngI)) / (lngJ - lngI) + latI
-    if (intersect) inside = !inside
-  }
-  return inside
+  return pointInRingBanded(lat, lng, ring)
 }
 
 function pointInPolygon(lat: number, lng: number, polygon: Polygon): boolean {

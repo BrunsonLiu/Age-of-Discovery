@@ -1199,11 +1199,18 @@ await page.screenshot({ path: `${SHOTS}/map3d-切回2D.png` })
     gl.drawArrays = oa
     let casters = 0
     let terrainCasters = 0
+    let merged = 0
+    let mergedCast = 0
     window.__map3d.scene.traverse(o => {
       if (o.isMesh && o.castShadow) casters++
       if (o.isMesh && o.castShadow && /^map3d-(land|land-wall|lid)/.test(o.name)) terrainCasters++
+      if (o.isMesh && o.userData.mergedFrom) { merged++; if (o.castShadow) mergedCast++ }
     })
-    return { calls: s.calls, tris: Math.round(s.tris), casters, terrainCasters }
+    return {
+      calls: s.calls, tris: Math.round(s.tris), casters, terrainCasters,
+      merged, mergedCast,
+      shadowAuto: r.shadowMap.autoUpdate,
+    }
   })
   check(!!budget, '3D 场景可读（能拿到 renderer）')
   /*
@@ -1224,6 +1231,19 @@ await page.screenshot({ path: `${SHOTS}/map3d-切回2D.png` })
    */
   check(budget.calls <= 340, `单帧 draw call ≤ 340（实测 ${budget.calls}；所有图层全开）`)
   check(budget.casters > 20, `建筑与船仍在投影（${budget.casters} 个投影体）—— 削的是地形，不是阴影本身`)
+  /*
+   * 【合并真的跑到运行期了没有】models.ts 按「材质 + 阴影标志」把港口/船的静态小件
+   * 合成几个 Mesh。源码守卫只能证明代码写着，这里证明场景里真的出现了带
+   * `userData.mergedFrom` 的合并网格、而且其中确实有投影体（阴影没有被合并丢掉）。
+   * 合并前这类网格为 0；正常 21 个港 + 5 艘船合计 50+ 个。
+   */
+  check(budget.merged >= 40, `港口/船的静态小件已按材质合并（${budget.merged} 个合并网格，要求 ≥40）`)
+  check(budget.mergedCast >= 20, `合并网格保留了投影标志（${budget.mergedCast} 个投影体，要求 ≥20）`)
+  /*
+   * 阴影贴图改为 30Hz 刷新（autoUpdate=false，tick 按 SHADOW_REFRESH_MS 置 needsUpdate）。
+   * 这里只钉住「开关确实是关的」；30Hz 的节奏由源码守卫与 tick 逻辑保证。
+   */
+  check(budget.shadowAuto === false, `阴影贴图不每帧重算（shadowMap.autoUpdate=${budget.shadowAuto}，应为 false）`)
 }
 
 console.log(`\n结果：${pass} 通过 / ${fail} 失败`)
