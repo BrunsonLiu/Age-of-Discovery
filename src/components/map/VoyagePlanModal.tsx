@@ -133,7 +133,12 @@ export default function VoyagePlanModal() {
   const cancelVoyage = useGameStore(s => s.cancelVoyage)
   const buyRouteIntel = useGameStore(s => s.buyRouteIntel)
   const weather = useGameStore(s => s.weather)
-  const shipPos = useGameStore(s => s.shipPosition)
+  /*
+   * 船位只给「出航前三日预报」用，而那时船停着不动（pendingVoyage 非空）。
+   * 组件在 gamePhase !== 'start' 后一直挂载，若无条件订阅船位，航行中每帧
+   * 都会重渲染整个弹窗（它却在 return null）。改成只在有待定航程时订阅。
+   */
+  const shipPos = useGameStore(s => (s.pendingVoyage ? s.shipPosition : null))
   const stance = useGameStore(s => s.stance)
   /* 参观模式在"两段走"的中间态里要特殊处理（见下面 route 为 null 的分支） */
   const gameMode = useGameStore(s => s.gameMode)

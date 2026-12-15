@@ -18,6 +18,8 @@
  * 只放行 partialize 认可的字段，函数永远留在 current 里。
  */
 
+import type { PersistStorage, StorageValue } from 'zustand/middleware'
+
 export const SAVE_KEY = 'age-of-discovery-save'
 /** 与 useGameStore.ts 的 persist version 保持一致；升版本时两处一起改 */
 export const SAVE_VERSION = 23
@@ -71,6 +73,131 @@ export function createSafeStorage(
     removeItem(key) {
       if (!kv) return
       try { kv.removeItem(key) } catch (e) { report('remove', e) }
+    },
+  }
+}
+
+/** 所有活动中的合并存储的「外部改写 → 丢弃待写缓存」回调（见 applySaveText） */
+const coalescedResetters = new Set<() => void>()
+
+/**
+ * 航行时**每帧都在变**的存档字段。
+ *
+ * `shipPosition` / `routeProgress` 由 SailingController 的 rAF 循环每帧写入
+ * （实测航行中约 113 次/秒），其余字段只在玩家动作、过天、到港时才变。
+ * 合并写入只对「除这两项之外全都没变」的 set 生效（见 createCoalescedSaveStorage）。
+ */
+export const FRAME_VOLATILE_SAVE_FIELDS = ['shipPosition', 'routeProgress'] as const
+
+/** 逐帧字段的合并落盘间隔（毫秒）：最多丢 1 秒的船位，换掉 113 次/秒的整份序列化 */
+export const FRAME_SAVE_COALESCE_MS = 1000
+
+/**
+ * 把 persist 的存储包一层「逐帧字段合并写入」。
+ *
+ * 【为什么需要】zustand 的 persist 把**每一次** `set()` / `setState()` 都当成
+ * 整份存档变更：`partialize` → `JSON.stringify(整份)` → `localStorage.setItem`。
+ * 而 SailingController 的帧循环每帧写两次 state（船位 + 航线进度），实测航行中
+ * **113 次/秒** 整份序列化 + 写盘（6 秒 681 次、2.1MB 字符串）。存档晚期的日志 /
+ * 事件簿比开局大一个量级，这个数字还会涨。
+ *
+ * 【判据：除逐帧字段外全都同引用】partialize 是浅拷贝——没变的切片保留原引用，
+ * 所以 `Object.is` 逐键比对（跳过 `volatileKeys`）就能区分「只有船在动」和
+ * 「存档真的变了」。前者**不序列化**、只记下最新值并在一秒后补写一次；
+ * 后者同步写盘——买入、过天、到港、写日志的落盘时机与之前完全一致，
+ * 不依赖任何延迟，导出/读档的 e2e 断言不受影响。
+ *
+ * 【兜底：trailing flush + pagehide】被合并的写一定会调度一次尾写（不会只记不写）；
+ * 页面隐藏 / 卸载时立即补写，关闭标签页最多丢 1 秒船位（船位本来也由
+ * `routeOrigin + routeProgress` 决定，读档后 SailingController 会按位置反推里程）。
+ */
+export function createCoalescedSaveStorage<S>(
+  inner: PersistStorage<S>,
+  options: { delayMs?: number; volatileKeys?: readonly string[] } = {},
+): PersistStorage<S> {
+  const delayMs = options.delayMs ?? FRAME_SAVE_COALESCE_MS
+  const volatile = new Set<string>(options.volatileKeys ?? FRAME_VOLATILE_SAVE_FIELDS)
+  let lastWritten: StorageValue<S> | null = null
+  let pending: { name: string; value: StorageValue<S> } | null = null
+  let timer: ReturnType<typeof setTimeout> | null = null
+
+  /**
+   * 外部直接改写了存档（目前只有导入 applySaveText：写 localStorage → reload）时，
+   * 必须丢掉这边的待写缓存：否则 pagehide 的兜底 flush 会把内存里的旧进度
+   * 盖回刚导入的那份档上（e2e 实测：导入 gold=7777，刷新后读回旧值 21000）。
+   * 重置后 lastWritten 为空 → 下一次 set 也会同步写，不会继续拿旧值做比较。
+   */
+  const reset = () => {
+    if (timer) { clearTimeout(timer); timer = null }
+    pending = null
+    lastWritten = null
+  }
+  coalescedResetters.add(reset)
+
+  const writeNow = (name: string, value: StorageValue<S>) => {
+    lastWritten = { state: value.state, version: value.version }
+    void inner.setItem(name, value)
+  }
+  const flush = () => {
+    if (timer) { clearTimeout(timer); timer = null }
+    const p = pending
+    pending = null
+    if (p) writeNow(p.name, p.value)
+  }
+  /** 除逐帧字段外的所有键都还是同一份引用？（版本号不同也算变了） */
+  const onlyVolatileChanged = (prev: StorageValue<S> | null, next: StorageValue<S>): boolean => {
+    if (!prev) return false
+    if (prev.version !== next.version) return false
+    const a = (prev.state ?? {}) as Record<string, unknown>
+    const b = (next.state ?? {}) as Record<string, unknown>
+    for (const k of Object.keys(b)) {
+      if (volatile.has(k)) continue
+      if (!Object.is(a[k], b[k])) return false
+    }
+    for (const k of Object.keys(a)) {
+      if (volatile.has(k)) continue
+      if (!(k in b)) return false
+    }
+    return true
+  }
+
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('pagehide', flush)
+    window.addEventListener('visibilitychange', () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') flush()
+    })
+  }
+
+  return {
+    getItem(name) {
+      const res = inner.getItem(name)
+      // 异步存储（Promise）不做合并：原样透传
+      if (res && typeof (res as PromiseLike<StorageValue<S> | null>).then === 'function') return res
+      lastWritten = (res as StorageValue<S> | null) ?? null
+      return res
+    },
+    setItem(name, value) {
+      if (onlyVolatileChanged(lastWritten, value)) {
+        pending = { name, value }
+        if (!timer) {
+          timer = setTimeout(() => {
+            timer = null
+            const p = pending
+            pending = null
+            if (p) writeNow(p.name, p.value)
+          }, delayMs)
+        }
+        return
+      }
+      if (timer) { clearTimeout(timer); timer = null }
+      pending = null
+      writeNow(name, value)
+    },
+    removeItem(name) {
+      if (timer) { clearTimeout(timer); timer = null }
+      pending = null
+      lastWritten = null
+      return inner.removeItem(name)
     },
   }
 }
@@ -199,5 +326,8 @@ export function applySaveText(text: string): ParseResult {
   } catch {
     return { ok: false, error: '写入本地存储失败（可能是隐私模式或空间不足）' }
   }
+  // 刚写的这份才是磁盘上的真相：让 persist 的合并缓存放掉待写旧值，
+  // 否则 reload 触发的 pagehide flush 会把旧进度盖回去
+  for (const r of coalescedResetters) r()
   return parsed
 }

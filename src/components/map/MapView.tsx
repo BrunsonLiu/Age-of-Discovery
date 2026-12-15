@@ -229,8 +229,16 @@ function MapController() {
   const storeCenter = useMapStore((s) => s.center)
   const zoom = useMapStore((s) => s.zoom)
   const isMobile = useIsMobile()
-  const shipPosition = useGameStore((s) => s.shipPosition)
   const currentPortId = useGameStore((s) => s.fleet.currentPortId)
+  /*
+   * 只有「窄屏 + 还停在默认视野」时中心才跟玩家走（见下方 center 的注释），
+   * 而桌面端永远用 storeCenter —— 这里却原来无条件订阅 shipPosition：
+   * 航行中船每动一帧，整棵 MapController 就重渲染一次（连带 here 新数组）。
+   * 改成：需要跟随（follow）时才订阅逐帧船位，否则选择器恒返 null。
+   */
+  const isDefaultView = storeCenter[0] === DEFAULT_CENTER[0] && storeCenter[1] === DEFAULT_CENTER[1]
+  const follow = isMobile && isDefaultView
+  const shipPosition = useGameStore((s) => (follow ? s.shipPosition : null))
 
   /** 玩家此刻在哪：港内是所在港口，航行中是船位 */
   const here = useMemo<[number, number] | null>(() => {
@@ -255,8 +263,7 @@ function MapController() {
    *
    * `isDefaultView` 的含义是"玩家还没拖过地图"（拖过就持久化成别的值了）。
    */
-  const isDefaultView = storeCenter[0] === DEFAULT_CENTER[0] && storeCenter[1] === DEFAULT_CENTER[1]
-  const center = (isMobile && isDefaultView && here) ? here : storeCenter
+  const center = follow && here ? here : storeCenter
   // 拆成标量再进依赖数组：center 是数组，每次渲染都是新引用
   const centerLat = center[0]
   const centerLng = center[1]

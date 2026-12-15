@@ -234,7 +234,8 @@ export default function ResourceCluster() {
   const stance = useGameStore((s) => s.stance)
   const officers = useGameStore((s) => s.officers)
   const currentRoute = useGameStore((s) => s.currentRoute)
-  const routeProgress = useGameStore((s) => s.routeProgress)
+  /* 航线进度按整数百分比订阅（与底栏 / 舰队面板同一口径，见 BottomBar 的同名注释） */
+  const progressPct = useGameStore((s) => Math.round(s.routeProgress * 100))
   const weather = useGameStore((s) => s.weather)
   const addNotification = useGameStore((s) => s.addNotification)
   const setSelectedPortId = useMapStore((s) => s.setSelectedPortId)
@@ -245,7 +246,7 @@ export default function ResourceCluster() {
   const needDays = currentRoute
     ? daysToDestination({
         routeDistanceNm: currentRoute.distance,
-        progress: routeProgress,
+        progress: progressPct / 100,
         fleet,
         officers,
         windFavor: currentRoute.windFavor,

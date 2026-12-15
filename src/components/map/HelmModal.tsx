@@ -77,8 +77,14 @@ export default function HelmModal() {
   const stance = useGameStore((s) => s.stance)
   const isSailing = useGameStore((s) => s.fleet.isSailing)
   const fleetMorale = useGameStore((s) => s.fleet.morale)
-  const shipPosition = useGameStore((s) => s.shipPosition)
   const currentRoute = useGameStore((s) => s.currentRoute)
+  /*
+   * 操舵挑战组件在 gamePhase !== 'start' 后一直挂载（懒加载块），但只有
+   * 「待操舵 + 航行中」才显示。原来无条件订阅船位 → 航行中每帧重渲染
+   * 整棵（含 hooks）。这里先算出 isOpen，再只在打开时订阅船位。
+   */
+  const helmOpen = !!pendingHelm && isSailing
+  const shipPosition = useGameStore((s) => (helmOpen ? s.shipPosition : null))
   const finishHelmRun = useGameStore((s) => s.finishHelmRun)
   const skipHelmRun = useGameStore((s) => s.skipHelmRun)
   // 操舵用的是旗舰的精绘精灵

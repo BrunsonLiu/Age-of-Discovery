@@ -15,8 +15,13 @@ import { phenomenonAt } from '@/data/seaPhenomena'
 export default function WeatherBadge() {
   const weather = useGameStore(s => s.weather)
   const fleet = useGameStore(s => s.fleet)
-  const shipPosition = useGameStore(s => s.shipPosition)
   const [open, setOpen] = useState(false)
+  /*
+   * 船位只喂给展开后的三日预报；徽章本体（天候名/风速/航季/航速）与船位无关。
+   * 收起时不订阅逐帧船位——不然航行中每帧都重算 weatherForecast + 重渲染徽章。
+   * 展开时照常跟随船位（预报是本船前方的天气，值得实时）。
+   */
+  const shipPosition = useGameStore(s => (open ? s.shipPosition : null))
   const info = WEATHER_INFO[weather.kind]
   /*
    * 航季徽标。
@@ -36,7 +41,7 @@ export default function WeatherBadge() {
     ? shipPosition?.[1]
     : ports.find(p => p.id === fleet.currentPortId)?.longitude
 
-  const forecast = lat != null && lng != null
+  const forecast = open && lat != null && lng != null
     ? weatherForecast(weather, fleet.day, lat, lng, prevailingWindBearing(lat), 3)
     : []
 

@@ -24,7 +24,11 @@ import { pxPerNmAt } from '@/utils/mapScale'
  *
  * 【为什么标"约"】中性风 + 定方针只是基准；真跑起来顺风更远、逆风更近。
  */
+/** 圈标签图标按文案缓存：同一句「约 N 天」复用同一个 divIcon（避免每次渲染 setIcon） */
+const ringIconCache = new Map<string, L.DivIcon>()
 function ringIcon(text: string) {
+  const cached = ringIconCache.get(text)
+  if (cached) return cached
   const S = 40
   const html = `<div style="
     width:${S}px;height:${S}px;display:flex;align-items:center;justify-content:center;
@@ -33,19 +37,38 @@ function ringIcon(text: string) {
     background:rgba(27,20,8,0.86);border:1px solid rgba(139,111,62,0.7);border-radius:999px;
     white-space:nowrap;padding:0 4px;
   ">${text}</div>`
-  return L.divIcon({ html, className: 'voyage-ring-icon', iconSize: [S, 20], iconAnchor: [S / 2, 10] })
+  const icon = L.divIcon({ html, className: 'voyage-ring-icon', iconSize: [S, 20], iconAnchor: [S / 2, 10] })
+  ringIconCache.set(text, icon)
+  return icon
 }
 
 export function VoyageRings() {
   const show = useMapStore((s) => s.showVoyageRings)
-  const pos = useGameStore((s) => s.shipPosition)
+  /*
+   * 航程圈默认关闭，但组件一直挂在地图里：原先直接订阅 shipPosition，
+   * 航行中每帧都触发整个 useMemo（两圈 × 360 个圆点 + 标签方位）与组件重渲染，
+   * 画都看不见却在烧主线程。现在：
+   *  · 关闭时选择器返回空串 → 不订阅逐帧船位、不重渲染；
+   *  · 开启时船位量化到 0.05°（≈3 海里）网格——圈半径以百海里计，
+   *    中心差半格不可辨，但重算从每帧一次降到每走约 3 海里一次。
+   */
+  const posKey = useGameStore((s) => {
+    if (!show || !s.shipPosition) return ''
+    const q = (v: number) => (Math.round(v / 0.05) * 0.05).toFixed(4)
+    return `${q(s.shipPosition[0])},${q(s.shipPosition[1])}`
+  })
+  const pos = useMemo<[number, number] | null>(() => {
+    if (!posKey) return null
+    const [lat, lng] = posKey.split(',').map(Number)
+    return [lat, lng]
+  }, [posKey])
   const fleet = useGameStore((s) => s.fleet)
   const officers = useGameStore((s) => s.officers)
   const weather = useGameStore((s) => s.weather)
   const map = useMap()
 
   const rings = useMemo(() => {
-    if (!pos) return []
+    if (!show || !pos) return []
     const w = WEATHER_INFO[weather.kind]
     const weatherMul = (w?.sailMul ?? 1) * weatherFavorFactor(weather.kind)
     const nmPerDay = dailyDistanceNm(fleet, officers, 1, STANCES.steady.speedMul, weatherMul)
@@ -68,7 +91,7 @@ export function VoyageRings() {
       const points = circleLatLngs(pos[0], pos[1], r.nm)
       return { ...r, points, label: points[idx] }
     })
-  }, [pos, fleet, officers, weather, map])
+  }, [show, pos, fleet, officers, weather, map])
 
   if (!show || rings.length === 0) return null
 

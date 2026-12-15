@@ -1,4 +1,4 @@
-import { Fragment, useMemo } from 'react'
+import { Fragment, useMemo, useRef } from 'react'
 import { Polyline, Marker } from 'react-leaflet'
 import L from 'leaflet'
 import { useGameStore } from '@/store/useGameStore'
@@ -29,14 +29,69 @@ function createArrowIcon(angle: number, color: string) {
   })
 }
 
+/** 终点星标：静态 HTML，模块级只造一次（原先每帧重建 divIcon → Marker setIcon） */
+const WAYPOINT_DEST_ICON = L.divIcon({
+  html: `<div style="
+    width:20px;height:20px;
+    display:flex;align-items:center;justify-content:center;
+    color:#3d2810;font-size:18px;font-weight:bold;
+    text-shadow:0 0 4px rgba(244,228,193,0.6);
+  ">✦</div>`,
+  className: 'waypoint-dest-icon',
+  iconSize: [20, 20],
+  iconAnchor: [10, 10],
+})
+
+/** 航线样式表：静态字符串，模块级生成一次（原先每帧重造 <style> 文本） */
+const ROUTE_LINE_STYLE = `
+  .route-arrow-icon {
+    background: none !important;
+    border: none !important;
+  }
+  .waypoint-dest-icon {
+    background: none !important;
+    border: none !important;
+  }
+  .route-selected-animated {
+    animation: routeDash 1.5s linear infinite;
+  }
+  .waypoint-route-animated {
+    animation: waypointDash 1.2s linear infinite;
+  }
+  @keyframes routeDash {
+    to { stroke-dashoffset: -40; }
+  }
+  @keyframes waypointDash {
+    to { stroke-dashoffset: -52; }
+  }
+`
+
 export function RouteLine() {
   const currentPortId = useGameStore((s) => s.fleet.currentPortId)
   const currentRoute = useGameStore((s) => s.currentRoute)
   const selectRoute = useGameStore((s) => s.selectRoute)
   const waypoint = useGameStore((s) => s.waypoint)
   const isSailing = useGameStore((s) => s.fleet.isSailing)
-  const shipPosition = useGameStore((s) => s.shipPosition)
   const routeOrigin = useGameStore((s) => s.routeOrigin)
+  /*
+   * 船位只在「没有 routeOrigin」时才是画线起点（航行中起点固定在出航位置）。
+   * 正常航行 routeOrigin 非空 → 选择器返回 null → 船每帧移动都不触发本组件重渲染；
+   * 这样每帧跑箭头 icon / Polyline 的协调与 setIcon 都没了。
+   */
+  const shipPosition = useGameStore((s) => (s.routeOrigin ? null : s.shipPosition))
+  /*
+   * 箭头图标的缓存：each render 都 `L.divIcon()` 新对象 → Marker 每次都 setIcon。
+   * 按「角度(0.1°) + 颜色」Memo，重渲染时复用同一个 divIcon 实例。
+   */
+  const arrowIconCache = useRef(new Map<string, L.DivIcon>())
+  const getArrowIcon = (angle: number, color: string): L.DivIcon => {
+    const key = `${angle.toFixed(1)}|${color}`
+    const cached = arrowIconCache.current.get(key)
+    if (cached) return cached
+    const icon = createArrowIcon(angle - 90, color)
+    arrowIconCache.current.set(key, icon)
+    return icon
+  }
 
   const availableRoutes = useMemo(() => {
     if (!currentPortId) return []
@@ -144,7 +199,7 @@ export function RouteLine() {
                 <Marker
                   key={`${route.id}-arrow-${ai}`}
                   position={pos}
-                  icon={createArrowIcon(angle - 90, isSelected ? '#f0d88a' : color)}
+                  icon={getArrowIcon(angle, isSelected ? '#f0d88a' : color)}
                   interactive={false}
                 keyboard={false}
                 />
@@ -180,18 +235,6 @@ export function RouteLine() {
 
         if (points.length === 0) return null
 
-        const destIcon = L.divIcon({
-          html: `<div style="
-            width:20px;height:20px;
-            display:flex;align-items:center;justify-content:center;
-            color:#3d2810;font-size:18px;font-weight:bold;
-            text-shadow:0 0 4px rgba(244,228,193,0.6);
-          ">✦</div>`,
-          className: 'waypoint-dest-icon',
-          iconSize: [20, 20],
-          iconAnchor: [10, 10],
-        })
-
         return (
           <Fragment key="waypoint-route">
             <Polyline
@@ -208,35 +251,14 @@ export function RouteLine() {
             />
             <Marker
               position={[waypoint.latitude, waypoint.longitude]}
-              icon={destIcon}
+              icon={WAYPOINT_DEST_ICON}
               interactive={false}
             keyboard={false}
             />
           </Fragment>
         )
       })()}
-      <style>{`
-        .route-arrow-icon {
-          background: none !important;
-          border: none !important;
-        }
-        .waypoint-dest-icon {
-          background: none !important;
-          border: none !important;
-        }
-        .route-selected-animated {
-          animation: routeDash 1.5s linear infinite;
-        }
-        .waypoint-route-animated {
-          animation: waypointDash 1.2s linear infinite;
-        }
-        @keyframes routeDash {
-          to { stroke-dashoffset: -40; }
-        }
-        @keyframes waypointDash {
-          to { stroke-dashoffset: -52; }
-        }
-      `}</style>
+      <style>{ROUTE_LINE_STYLE}</style>
     </>
   )
 }

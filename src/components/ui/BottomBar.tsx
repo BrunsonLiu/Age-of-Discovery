@@ -91,7 +91,12 @@ export default function BottomBar({ compact = false }: { compact?: boolean }) {
   }, [showShipCard, showUtilities])
   const fleet = useGameStore((s) => s.fleet)
   const currentRoute = useGameStore((s) => s.currentRoute)
-  const routeProgress = useGameStore((s) => s.routeProgress)
+  /*
+   * 航线进度只按**整数百分比**订阅：航行中 store 里的 routeProgress 每帧都在变，
+   * 整条底栏（桌面 + 手机两套 DOM）原本每帧重渲染一次。显示本来就是取整百分比，
+   * 剩余天数用同一份整数百分比换算——与资源条、舰队面板同口径。
+   */
+  const progressPct = useGameStore((s) => Math.round(s.routeProgress * 100))
   const waypoint = useGameStore((s) => s.waypoint)
   const simSpeed = useGameStore((s) => s.simSpeed)
   const setSimSpeed = useGameStore((s) => s.setSimSpeed)
@@ -144,7 +149,7 @@ export default function BottomBar({ compact = false }: { compact?: boolean }) {
   const daysLeft = currentRoute
     ? daysToDestination({
         routeDistanceNm: currentRoute.distance,
-        progress: routeProgress,
+        progress: progressPct / 100,
         fleet,
         officers,
         windFavor: currentRoute.windFavor,
@@ -153,7 +158,6 @@ export default function BottomBar({ compact = false }: { compact?: boolean }) {
         weather,
       })
     : 0
-  const progressPct = Math.round(routeProgress * 100)
   const stanceProfile = STANCES[stance]
 
   /*

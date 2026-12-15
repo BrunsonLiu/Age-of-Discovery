@@ -88,6 +88,17 @@ function createShipIcon(sailing: boolean, bearing: number, shipType: string) {
   return L.divIcon({ html, className: 'ship-marker-icon', iconSize: [ICON_BOX, ICON_BOX], iconAnchor: [ICON_BOX / 2, ICON_BOX / 2] })
 }
 
+/**
+ * 船只精灵的样式表：静态字符串，模块级只生成一次。
+ * 原先写在渲染体里，每帧（随船位变化）重新创建一次 <style> 的文本。
+ */
+const SHIP_MARKER_STYLE = `
+  .ship-marker-icon { background: none !important; border: none !important; }
+  @keyframes shipPulse { 0%, 100% { transform: scale(1); opacity: 0.6; } 50% { transform: scale(1.3); opacity: 0.1; } }
+  @keyframes shipSway { 0%, 100% { transform: rotate(0deg) translateY(0px); } 25% { transform: rotate(0.5deg) translateY(-2px); } 75% { transform: rotate(-0.5deg) translateY(1px); } }
+  @keyframes wakeDrift { 0%, 100% { opacity: 0.78; transform: translateX(-50%) scale(1); } 50% { opacity: 1; transform: translateX(-50%) scale(1.03); } }
+`
+
 function ShipCameraFollow({ position }: { position: [number, number] | null }) {
   const map = useMap()
   const isSailing = useGameStore(s => s.fleet.isSailing)
@@ -148,6 +159,20 @@ export function ShipAnimation() {
     return flagship?.type || 'galleon'
   }, [fleet.ships, fleet.flagshipId])
 
+  /*
+   * 【icon 不许每帧新建】Leaflet 的 Marker 一旦收到新的 icon 对象就
+   * `setIcon()` —— 拆掉重插整个图标 DOM、重写 innerHTML（实测剖析版 6 秒里
+   * `set innerHTML` 自耗时 96ms）。而船位每帧都变，bearing 每帧重算，
+   * 图标其实只在「船型 / 是否航行 / 朝向取整到 1°」变化时才不一样。
+   * 朝向量化到 1°（视觉分辨不出 0.5° 的差），重新建 DOM 从 ~60 次/秒降到
+   * 航向真的转过一度时。DOM 里用的是取整后的角度，dev 钩子仍记录精确 bearing。
+   */
+  const bearingDeg = Math.round(bearing)
+  const shipIcon = useMemo(
+    () => createShipIcon(fleet.isSailing, bearingDeg, shipType),
+    [fleet.isSailing, bearingDeg, shipType],
+  )
+
   if (!position || !isFinite(position[0]) || !isFinite(position[1])) return null
 
   // dev 调试钩子：让无头浏览器实测能读到地图上的实际船头朝向
@@ -164,13 +189,8 @@ export function ShipAnimation() {
   return (
     <>
       <ShipCameraFollow position={position} />
-      <Marker position={position} icon={createShipIcon(fleet.isSailing, bearing, shipType)} zIndexOffset={1000} keyboard={false} />
-      <style>{`
-        .ship-marker-icon { background: none !important; border: none !important; }
-        @keyframes shipPulse { 0%, 100% { transform: scale(1); opacity: 0.6; } 50% { transform: scale(1.3); opacity: 0.1; } }
-        @keyframes shipSway { 0%, 100% { transform: rotate(0deg) translateY(0px); } 25% { transform: rotate(0.5deg) translateY(-2px); } 75% { transform: rotate(-0.5deg) translateY(1px); } }
-        @keyframes wakeDrift { 0%, 100% { opacity: 0.78; transform: translateX(-50%) scale(1); } 50% { opacity: 1; transform: translateX(-50%) scale(1.03); } }
-      `}</style>
+      <Marker position={position} icon={shipIcon} zIndexOffset={1000} keyboard={false} />
+      <style>{SHIP_MARKER_STYLE}</style>
     </>
   )
 }

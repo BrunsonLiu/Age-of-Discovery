@@ -43,7 +43,8 @@ export default function FleetPanel() {
   const setActivePanel = useGameStore(s => s.setActivePanel)
   const selectRoute = useGameStore(s => s.selectRoute)
   const setCenter = useMapStore(s => s.setCenter)
-  const routeProgress = useGameStore(s => s.routeProgress)
+  /* 航线进度按整数百分比订阅（与底栏 / 资源条同一口径，见 BottomBar 的同名注释） */
+  const progressPct = useGameStore(s => Math.round(s.routeProgress * 100))
   const setFlagship = useGameStore(s => s.setFlagship)
   const officers = useGameStore(s => s.officers)
   const stance = useGameStore(s => s.stance)
@@ -82,7 +83,7 @@ export default function FleetPanel() {
   const voyageNeedDays = currentRoute
     ? daysToDestination({
         routeDistanceNm: currentRoute.distance,
-        progress: routeProgress,
+        progress: progressPct / 100,
         fleet,
         officers,
         windFavor: currentRoute.windFavor,
@@ -793,10 +794,10 @@ export default function FleetPanel() {
             <div className="border-t border-gold-700/30 pt-2 min-[1024px]:col-span-2">
               <div className="flex items-center justify-center gap-1.5 text-gold-400 font-serif text-sm">
                 <Sailboat size={13} aria-hidden="true" />
-                航行中... {Math.round(routeProgress * 100)}%
+                航行中... {progressPct}%
               </div>
               <div className="h-1.5 bg-black/30 rounded-full mt-1 overflow-hidden">
-                <div className="h-full bg-gold-500 rounded-full transition-all duration-500" style={{ width: `${routeProgress * 100}%` }} />
+                <div className="h-full bg-gold-500 rounded-full transition-all duration-500" style={{ width: `${progressPct}%` }} />
               </div>
             </div>
           )}

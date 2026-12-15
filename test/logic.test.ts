@@ -1904,8 +1904,130 @@ assert(/\$\{achievements\.length\} 项成就/.test(helpSrc), '帮助里的成就
   // 接线本身：persist 必须真的用这层包装，否则上面那几条只是测了个没人用的函数
   const storeSrc = readFileSync(join(process.cwd(), 'src', 'store', 'useGameStore.ts'), 'utf8')
   const code = stripComments(storeSrc)
-  assert(/storage: createJSONStorage\(/.test(code), 'persist 的 storage 用 createJSONStorage（不是默认 localStorage）')
+  assert(/storage:\s*createCoalescedSaveStorage\(\s*createJSONStorage\(/.test(code),
+    'persist 的 storage = 合并逐帧写入(createJSONStorage)（不是默认 localStorage，也不是裸写）')
   assert(/createSafeStorage\(/.test(code), 'createJSONStorage 里包的是 createSafeStorage')
+}
+
+/* ============ 航行卡顿：逐帧 persist 合并 + 常驻条 A* 降频（2026-12-15） ============ */
+/*
+ * 【实测基线（剖析版 1440×900 · 6 秒航行）】
+ *  · localStorage.setItem 681 次（≈113 次/秒），每帧两次 set 都整份序列化写盘；
+ *  · A* 几何重建 227 次 / 合计 3709ms（每次 ~16ms），来自 useVoyageNext 拿每帧船位
+ *    重算 routeFacts；CPU profile 里搜索弧长/插值占主线程一半以上；
+ *  · 帧间隔中位数 33.3ms（≈30fps，正常 16.7ms）。
+ *
+ * 判据分两层：
+ *  ① 行为——createCoalescedSaveStorage 只把「除逐帧字段外都没变」的写合并成尾写，
+ *     真正的存档变化必须同步落盘（否则导出/读档会读到旧档）；
+ *  ② 接线——三处源头都真的换掉了（不是测了个没人用的函数）。
+ */
+{
+  const { createCoalescedSaveStorage, FRAME_VOLATILE_SAVE_FIELDS, applySaveText } =
+    await import('../src/utils/saveFile')
+  assert(FRAME_VOLATILE_SAVE_FIELDS.includes('shipPosition') && FRAME_VOLATILE_SAVE_FIELDS.includes('routeProgress'),
+    '逐帧合并字段表含 shipPosition / routeProgress')
+
+  type S = { a: number; shipPosition: [number, number] | null; routeProgress: number }
+  const wrote: { state: S; version?: number }[] = []
+  const inner = {
+    getItem: () => null,
+    setItem: (_n: string, v: { state: S; version?: number }) => { wrote.push(v) },
+    removeItem: () => {},
+  }
+  const storage = createCoalescedSaveStorage(inner as never, { delayMs: 30 }) as unknown as {
+    getItem: (n: string) => unknown
+    setItem: (n: string, v: { state: S; version?: number }) => void
+    removeItem: (n: string) => void
+  }
+
+  const base: S = { a: 1, shipPosition: [10, 20], routeProgress: 0.1 }
+  storage.setItem('k', { state: base, version: 23 })
+  assert(wrote.length === 1, '首次写入（没有上一次可比较）同步落盘')
+
+  // 只有逐帧字段变（其余字段同引用）→ 不立刻写，合并成一次尾写
+  for (let i = 1; i <= 5; i++) {
+    storage.setItem('k', { state: { ...base, shipPosition: [10 + i, 20], routeProgress: i / 100 }, version: 23 })
+  }
+  assert(wrote.length === 1, `逐帧字段连写 5 次：同步写了 ${wrote.length - 1} 次（应为 0，全部合并）`)
+  await new Promise(r => setTimeout(r, 60))
+  assert(wrote.length === 2, `尾写补上且只补一次（实际总写 ${wrote.length} 次）`)
+  assert(wrote[1].state.shipPosition?.[0] === 15 && wrote[1].state.routeProgress === 0.05,
+    '尾写带的是最后一份值（不是第一次被跳过的值）')
+
+  // 非逐帧字段变化 → 必须同步写（导出 / 读档 / 存档 e2e 的落盘时机不受合并影响）
+  const prev = wrote[wrote.length - 1].state
+  storage.setItem('k', { state: { ...prev, a: 2 }, version: 23 })
+  assert(wrote.length === 3 && wrote[2].state.a === 2, '普通字段变了 → 同步落盘（不等尾写）')
+
+  // 版本号变化 → 同步写（迁移结果不能拖）
+  const cur = wrote[wrote.length - 1].state
+  storage.setItem('k', { state: { ...cur, shipPosition: [11, 21] }, version: 22 })
+  assert(wrote.length === 4 && wrote[3].version === 22, '版本号变了 → 同步落盘')
+
+  // 被合并的写之后来了一个同步写 → 待写的旧值作废，不许多写一次覆盖新值
+  const cur2 = wrote[wrote.length - 1].state
+  storage.setItem('k', { state: { ...cur2, shipPosition: [12, 22] }, version: 22 })  // 被合并
+  storage.setItem('k', { state: { ...cur2, shipPosition: [13, 23], a: 3 }, version: 22 }) // 同步
+  const afterSync = wrote.length
+  await new Promise(r => setTimeout(r, 60))
+  assert(wrote.length === afterSync, '同步写会取消待写（不会事后用旧值盖回去）')
+  assert(wrote[wrote.length - 1].state.a === 3, '同步写的内容还在（没被尾写覆盖）')
+
+  /*
+   * 外部导入：applySaveText 直接写 localStorage 再 reload。如果合并缓存里还挂着
+   * 待写旧值，reload 的 pagehide flush 会在导入之后把它盖回去
+   * （2026-12-15 logbook.mjs 实测：导入 gold=7777，刷新后读回旧值 21000）。
+   */
+  {
+    const prevLS = (globalThis as { localStorage?: unknown }).localStorage
+    const fakeKV = new Map<string, string>()
+    ;(globalThis as { localStorage?: unknown }).localStorage = {
+      getItem: (k: string) => fakeKV.get(k) ?? null,
+      setItem: (k: string, v: string) => { fakeKV.set(k, v) },
+      removeItem: (k: string) => { fakeKV.delete(k) },
+    }
+    try {
+      const cur = wrote[wrote.length - 1].state
+      const beforeImp = wrote.length
+      storage.setItem('k', { state: { ...cur, shipPosition: [99, 99] }, version: 22 }) // 只有逐帧字段 → 挂起待写
+      assert(wrote.length === beforeImp, '导入前先挂起一份待写')
+      const imp = applySaveText(JSON.stringify({ version: 23, state: { fleet: { gold: 7777 } } }))
+      assert(imp.ok, '造一份合法存档用于导入测试')
+      await new Promise(r => setTimeout(r, 60))
+      assert(wrote.length === beforeImp,
+        `外部导入后旧待写不许再落盘（多写了 ${wrote.length - beforeImp} 次）`)
+      assert(fakeKV.get('age-of-discovery-save')?.includes('7777') === true, '导入内容留在 localStorage 里')
+      // 导入丢弃缓存后，下一次写入必须同步（不把新值当旧值比较）
+      storage.setItem('k', { state: { a: 9, shipPosition: [1, 1], routeProgress: 0 }, version: 22 })
+      assert(wrote.length === beforeImp + 1 && wrote[wrote.length - 1].state.a === 9,
+        '导入后下一次 set 同步落盘')
+    } finally {
+      if (prevLS === undefined) delete (globalThis as { localStorage?: unknown }).localStorage
+      else (globalThis as { localStorage?: unknown }).localStorage = prevLS
+    }
+  }
+
+  // 源码接线：三处源头都换了
+  const hookSrc = readFileSync(join(process.cwd(), 'src', 'hooks', 'useVoyageNext.ts'), 'utf8')
+  assert(/quantizeHere\(/.test(hookSrc) && /s\.fleet\.isSailing/.test(hookSrc),
+    'useVoyageNext 航行中用网格量化船位（不再每帧拿原始船位重算 routeFacts）')
+  assert(/const hereKey = useGameStore\(/.test(hookSrc),
+    'useVoyageNext 按量化 key 订阅（停泊不订阅逐帧船位）')
+  const shipSrc = readFileSync(join(process.cwd(), 'src', 'components', 'map', 'ShipAnimation.tsx'), 'utf8')
+  assert(/const shipIcon = useMemo\(/.test(shipSrc),
+    'ShipAnimation 的 divIcon 按 是否航行/朝向取整/船型 记忆（不每帧 setIcon 拆 DOM）')
+  assert(!/icon=\{createShipIcon\(/.test(shipSrc),
+    'Marker 不再在渲染体里直接调 createShipIcon（那等于每帧新 icon 对象）')
+  const routeSrc = readFileSync(join(process.cwd(), 'src', 'components', 'map', 'RouteLine.tsx'), 'utf8')
+  assert(/s\.routeOrigin \? null : s\.shipPosition/.test(routeSrc),
+    'RouteLine 只在没有 routeOrigin 时才订阅逐帧船位（正常航行不随船逆转重渲染）')
+  const clickSrc = readFileSync(join(process.cwd(), 'src', 'components', 'map', 'MapClickHandler.tsx'), 'utf8')
+  assert(!/useGameStore\(s => s\.shipPosition\)/.test(clickSrc) && /useGameStore\.getState\(\)/.test(clickSrc),
+    'MapClickHandler 点击时读 getState，不订阅逐帧船位')
+  const barSrc = readFileSync(join(process.cwd(), 'src', 'components', 'ui', 'BottomBar.tsx'), 'utf8')
+  assert(/Math\.round\(s\.routeProgress \* 100\)/.test(barSrc) && !/s\.routeProgress\)/.test(barSrc),
+    'BottomBar 的进度按整数百分比订阅（不每帧重渲染整条底栏）')
 }
 
 /*

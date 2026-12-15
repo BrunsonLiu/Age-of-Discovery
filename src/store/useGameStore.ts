@@ -106,7 +106,7 @@ import { nationById, legendPending, nextChapter, tributeState, DEFAULT_NATION } 
 import { phenomenonAt, phenomenonEventBias, SEA_PHENOMENA, routePhenomenonFactor } from '@/data/seaPhenomena'
 import { newlyReached } from '@/data/voyageMilestones'
 import { appendLogbook, findClueFor, makeArrivalEntry, makeDepartureEntry, makeDonationEntry, makeEchoEntry, makeLegendEntry, makeTitleEntry, makeTributeEntry, markAllRead } from '@/data/logbook'
-import { SAVE_KEY, SAVE_VERSION, createSafeStorage } from '@/utils/saveFile'
+import { SAVE_KEY, SAVE_VERSION, createSafeStorage, createCoalescedSaveStorage } from '@/utils/saveFile'
 
 const createStartingShip = (name = '圣玛利亚号'): Ship => ({
   id: 1,
@@ -3403,15 +3403,23 @@ export const useGameStore = create<GameStore>()(
        * React 事件里抛出的异常等于白屏。这里换成"永不抛"的包装，
        * 并在第一次失败时告诉玩家一句实话：这一局不会保存。
        */
-      storage: createJSONStorage(() =>
-        createSafeStorage(
-          typeof localStorage !== 'undefined' ? localStorage : null,
-          () => {
-            useFxStore.getState().fx(
-              { kind: 'float', tone: 'danger', text: '无法写入存档', sub: '浏览器拒绝了本地存储，这一局不会保存' },
-              'error',
-            )
-          },
+      /*
+       * 【逐帧字段合并写入（2026-12-15）】航行时 SailingController 每帧写两次
+       * state（船位 + 航线进度），persist 每次都把整份存档序列化并写盘——
+       * 实测 113 次/秒。外层 createCoalescedSaveStorage 只在「除逐帧字段外
+       * 全都没变」时把落盘合并成每秒一次；其余状态变化仍然同步写。
+       */
+      storage: createCoalescedSaveStorage(
+        createJSONStorage(() =>
+          createSafeStorage(
+            typeof localStorage !== 'undefined' ? localStorage : null,
+            () => {
+              useFxStore.getState().fx(
+                { kind: 'float', tone: 'danger', text: '无法写入存档', sub: '浏览器拒绝了本地存储，这一局不会保存' },
+                'error',
+              )
+            },
+          ),
         ),
       ),
       onRehydrateStorage: () => (state, error) => {

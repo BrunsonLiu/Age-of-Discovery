@@ -7,19 +7,20 @@ import { useFxStore as useFx } from '@/store/useFxStore'
 import type { Waypoint } from '@/types'
 
 export default function MapClickHandler() {
-  const fleet = useGameStore(s => s.fleet)
-  const shipPosition = useGameStore(s => s.shipPosition)
-  const discoveredPorts = useGameStore(s => s.discoveredPorts)
-  const setWaypoint = useGameStore(s => s.setWaypoint)
-  const sailToWaypoint = useGameStore(s => s.sailToWaypoint)
-  const changeCourse = useGameStore(s => s.changeCourse)
-  const setActivePanel = useGameStore(s => s.setActivePanel)
-  const addNotification = useGameStore(s => s.addNotification)
-  const setSelectedPortId = useMapStore(s => s.setSelectedPortId)
-
+  /*
+   * 【点击时再读 store，不做订阅】原先这里订阅了 fleet / shipPosition /
+   * discoveredPorts：航行中船位每帧变 → 整个组件每帧重渲染，而它返回 null、
+   * 点击回调也用不到那一刻的旧值——玩家点地图时取的应该是**点击当下**的状态。
+   * 现在全部走 getState()，组件挂载后不再随船移动重渲染。
+   */
   useMapEvents({
     click(e) {
       const { lat, lng } = e.latlng
+      const fleet = useGameStore.getState().fleet
+      const shipPosition = useGameStore.getState().shipPosition
+      const discoveredPorts = useGameStore.getState().discoveredPorts
+      const { setWaypoint, sailToWaypoint, changeCourse, setActivePanel, addNotification } = useGameStore.getState()
+      const setSelectedPortId = useMapStore.getState().setSelectedPortId
 
       const nearbyPort = ports.find(p => {
         const dLat = p.latitude - lat
