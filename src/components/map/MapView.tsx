@@ -31,7 +31,7 @@ import OceanLabels from './OceanLabels'
 import RhumbLines from './RhumbLines'
 import VintageMapOverlay from './VintageMapOverlay'
 import { loadLandData, fetchLandGeojsonForRender } from '@/utils/landCheck'
-import { buildPaperSprite, landPaperPatternMarkup } from '@/utils/paperTexture'
+import { landPaperPatternMarkup, PAPER_SPRITE } from '@/utils/paperTexture'
 import { fetchBordersGeojson } from '@/utils/mapGeoJson'
 import { prefetch3D, prefetch3DLater } from '@/utils/prefetch3d'
 import { installVectorPerf } from '@/utils/leafletVectorPerf'
@@ -207,8 +207,9 @@ function LandPaperPattern() {
     const ensure = () => {
       const svg = map.getPanes().overlayPane?.querySelector('svg')
       if (!svg || svg.querySelector('#landPaper')) return
-      const sprite = buildPaperSprite()
-      if (!sprite) return
+      // 贴图已由 scripts/gen_paper_sprite.mjs 预烘焙（不再在地图首帧现场画 canvas，
+      // 实测那一步同步占主线程 191ms），index.html 里提前 preload 过。
+      const sprite = `${import.meta.env.BASE_URL}${PAPER_SPRITE}`
       const NS = 'http://www.w3.org/2000/svg'
       const defs = document.createElementNS(NS, 'defs')
       // 标记由 paperTexture 生成并单测锁死「尺寸必须等于单元、不能用 slice」——
@@ -389,7 +390,8 @@ export default function MapView() {
    * 3D 那边乘的是同一份 seaTint（见 utils/season），所以切视图颜色一致。
    */
   const gameDay = useGameStore(s => s.fleet.day)
-  const seaTile = weatherKind === 'storm' ? 'sea-tile-storm.png' : 'sea-tile.png'
+  // 2026-12-15：PNG 66KB → WebP q90 17KB（逐像素 PSNR 45，平铺接缝与标准差不变）
+  const seaTile = weatherKind === 'storm' ? 'sea-tile-storm.webp' : 'sea-tile.webp'
   const seaBg = `${import.meta.env.BASE_URL}assets/sea/${seaTile}`
   const [geoData, setGeoData] = useState<{
     land: GeoJSON.GeoJsonObject | null

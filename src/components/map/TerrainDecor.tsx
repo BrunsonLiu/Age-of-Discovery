@@ -4,6 +4,7 @@ import L from 'leaflet'
 import { buildTerrainSymbolsChunked, hasSnow, rankMaxForZoom, type TerrainSymbol } from '@/utils/terrainDecor'
 import { loadElevationSampler, type ElevationSampler } from '@/utils/elevation'
 import { runInIdleChunks } from '@/utils/idleChunks'
+import { whenMapDrawn } from '@/utils/mapReady'
 
 /**
  * 地形装饰层：把 terrainDecor 生成的山丘 / 树丛画到地图上。
@@ -192,10 +193,20 @@ export default function TerrainDecor({ geojson }: { geojson: GeoJSON.GeoJsonObje
   const [elev, setElev] = useState<{ ready: boolean; fn: ElevationSampler | null }>({ ready: false, fn: null })
   useEffect(() => {
     let alive = true
-    loadElevationSampler(`${import.meta.env.BASE_URL}data/elev-map.webp`).then((fn) => {
-      if (alive) setElev({ ready: true, fn })
+    /*
+     * 【2026-12-15：高程图（126KB）等地图画出来再取，别抢首屏带宽】
+     * 它是一个**装饰层**的输入（山/树画在哪），不是"能不能看见地图"的条件；
+     * 原先它在 TerrainDecor 一挂载（陆地刚到、地图还没画完）就去 fetch，
+     * 正好和海岸线/国界/字体挤在同一个首帧窗口里。
+     * 等 `whenMapDrawn`（全项目唯一的地图可看判据）之后再取，地图先出来，
+     * 符号随后按原来的空闲分片补齐 —— 观测不到"跳一下"，只观测到地图更早可看。
+     */
+    const cancel = whenMapDrawn(() => {
+      loadElevationSampler(`${import.meta.env.BASE_URL}data/elev-map.webp`).then((fn) => {
+        if (alive) setElev({ ready: true, fn })
+      })
     })
-    return () => { alive = false }
+    return () => { alive = false; cancel() }
   }, [])
 
   /*

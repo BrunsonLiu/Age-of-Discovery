@@ -11,6 +11,10 @@
     <!-- 启动屏样式单独放 public：必须在主 CSS 包之前到，但不走 HTML 内联样式代理。
          1KB 的文件由浏览器提前请求，React/CSS 包到达后 #root 被清空，启动屏自动消失。 -->
     <link rel="stylesheet" href="/boot.css" />
+    <!-- 【不要 preload 纸纹贴图（2026-12-15 实测）】paper_tile.webp（34KB）试过放这里：
+         它和 boot.css / 主包抢慢 4G 的起始拥塞窗口，主包下完从 398ms 拖到 444ms，
+         FCP 340 → 444ms；而地图要到 ~900ms 才注入 <pattern>，那时再去取
+         照样在「地图可看」（~1450ms）之前到货。不是首帧要用的东西就别抢首帧带宽。 -->
     <!--
       字体：
         Pirata One    标题（手写风）

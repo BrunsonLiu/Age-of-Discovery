@@ -15,9 +15,9 @@
 近看能看见笔触，但绝不抢走海岸线和航线的注意力。
 
 无缝：用 3×3 画布绘制再裁中心（溢出部分保证相邻 tile 边界连续）。
-输出：
-  public/assets/sea/sea-tile.png         常规
-  public/assets/sea/sea-tile-storm.png   暴风雨（更深、更乱、浪线更密）
+输出（WebP q90：512² 平铺贴图，2026-12-15 从 PNG 换成 WebP，66KB→17KB / 110KB→33KB）：
+  public/assets/sea/sea-tile.webp         常规
+  public/assets/sea/sea-tile-storm.webp   暴风雨（更深、更乱、浪线更密）
 """
 import os
 import math
@@ -96,12 +96,12 @@ def main():
     # 常规海：低饱和青灰（#3d5a5e 附近）——比陆地的暖黄冷、比深夜亮，
     # 玩家一眼能分辨"水"和"地"，但海面不抢戏。
     normal = make_tile((61, 90, 94), storm=False)
-    normal.save(os.path.join(OUT_DIR, 'sea-tile.png'), optimize=True)
+    normal.save(os.path.join(OUT_DIR, 'sea-tile.webp'), 'WEBP', quality=90, method=6)
     # 暴风雨版：更深更冷
     storm = make_tile((38, 58, 64), storm=True)
-    storm.save(os.path.join(OUT_DIR, 'sea-tile-storm.png'), optimize=True)
-    print('written:', os.path.join(OUT_DIR, 'sea-tile.png'), normal.size)
-    print('written:', os.path.join(OUT_DIR, 'sea-tile-storm.png'), storm.size)
+    storm.save(os.path.join(OUT_DIR, 'sea-tile-storm.webp'), 'WEBP', quality=90, method=6)
+    print('written:', os.path.join(OUT_DIR, 'sea-tile.webp'), normal.size)
+    print('written:', os.path.join(OUT_DIR, 'sea-tile-storm.webp'), storm.size)
 
 
 if __name__ == '__main__':

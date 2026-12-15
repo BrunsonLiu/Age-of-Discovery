@@ -9,6 +9,8 @@
     "build:clean": "node scripts/clean-build.mjs",
     "font:subset": "python scripts/make_font_subset.py",
     "data:pack-land": "node scripts/pack_land.mjs",
+    "data:pack-borders": "node scripts/pack_borders.mjs",
+    "gen:paper": "node scripts/gen_paper_sprite.mjs",
     "lint": "eslint .",
     "preview": "vite preview",
     "check": "tsc -b --noEmit",

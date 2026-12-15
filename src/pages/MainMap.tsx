@@ -22,7 +22,6 @@ import BgmController from '@/components/ui/BgmController'
 import IntroScreen from '@/components/intro/IntroScreen'
 import { TUTORIAL_STEP_COUNT } from '@/constants/tutorial'
 import TutorialOverlay from '@/components/intro/TutorialOverlay'
-import HelpPanel from '@/components/intro/HelpPanel'
 import DialogueOverlay from '@/components/ui/DialogueOverlay'
 import WindParticles from '@/components/map/WindParticles'
 import { useKeyboardControls } from '@/hooks/useKeyboardControls'
@@ -71,6 +70,12 @@ const VoyagePlanModal = lazy(() => import('@/components/map/VoyagePlanModal'))
 const SegmentDecision = lazy(() => import('@/components/map/SegmentDecision'))
 const HelmModal = lazy(() => import('@/components/map/HelmModal'))
 const EventCard = lazy(() => import('@/components/events/EventCard'))
+/*
+ * 帮助面板也是懒加载块（2026-12-15）：它 28KB 的正文只在他按「?」/点帮助时才看，
+ * 原先是静态 import 躺在首屏主包里（主包 gzip 省下约 8KB，也少解析一整个组件）。
+ * 预取放在地图画出来之后的空闲批里，点开时 chunk 通常已经在内存。
+ */
+const HelpPanel = lazy(() => import('@/components/intro/HelpPanel'))
 
 /**
  * 开局期间把上面这些块悄悄取回来（幂等：同一 specifier 的 import() 只会发一次请求）。
@@ -137,6 +142,7 @@ function prefetchSurface(): void {
     void import('@/components/map/SegmentDecision')
     void import('@/components/map/HelmModal')
     void import('@/components/events/EventCard')
+    void import('@/components/intro/HelpPanel')
   }
   const ric = (window as unknown as {
     requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number
@@ -943,7 +949,9 @@ export default function MainMap() {
          * 现在与其他五块同一种形态，`Z.PANEL_FULL` 与它们同级（互斥）。
          */
         <div className="absolute inset-0" style={{ zIndex: Z.PANEL_FULL }}>
-          <HelpPanel />
+          <Suspense fallback={null}>
+            <HelpPanel />
+          </Suspense>
         </div>
       )}
 
@@ -1033,19 +1041,25 @@ export default function MainMap() {
       {/* 配乐控制器：情绪跟随游戏状态 */}
       <BgmController />
 
-      {/* 出航计划：点击地图后先评估、（可选）买情报，再升起旗帜 */}
-      {/* 这四个都在懒加载块里（首屏用不到）：合成一个 Suspense，
-          避免每个各包一层。fallback 用 null —— 它们平时也都不渲染任何东西。 */}
-      <Suspense fallback={null}>
-        {/* 出航计划：点击地图后先评估、（可选）买情报，再升起旗帜 */}
-        <VoyagePlanModal />
+      {/* 出航计划 / 航段抉择 / 操舵挑战 —— 都在懒加载块里 */}
+      {/* 【为什么开局遮罩期间不挂载（2026-12-15）】这三个在 gamePhase='start' 时
+          永远不渲染任何东西，但 `lazy()` 组件一进 React 树就会触发它的 import()：
+          实测开局第一屏还没出来（@450~500ms）时，主包之外先下了 HelmModal 6KB +
+          TouchKeyPad + VoyagePlanModal 5KB + SegmentDecision 4KB（gzip 共约 16KB），
+          抢的正是开场字体/背景图的带宽。改成进入游戏后才挂载；空闲预取
+          （whenMapDrawn 之后）仍然会在玩家读完开局四屏时把它们取回来。 */}
+      {gamePhase !== 'start' && (
+        <Suspense fallback={null}>
+          {/* 出航计划：点击地图后先评估、（可选）买情报，再升起旗帜 */}
+          <VoyagePlanModal />
 
-        {/* 航段抉择：每段航程开始时选一个方针（1/2/3）——这是唯一的速度旋钮 */}
-        <SegmentDecision />
+          {/* 航段抉择：每段航程开始时选一个方针（1/2/3）——这是唯一的速度旋钮 */}
+          <SegmentDecision />
 
-        {/* 操舵挑战：航行中的实时操作小游戏（H 键或底部按钮进入） */}
-        <HelmModal />
-      </Suspense>
+          {/* 操舵挑战：航行中的实时操作小游戏（H 键或底部按钮进入） */}
+          <HelmModal />
+        </Suspense>
+      )}
 
       {/* 剧情对白：角色立绘滑入致辞（开局由下方触发器拉起，Enter 推进 / Esc 跳过） */}
       <DialogueOverlay />

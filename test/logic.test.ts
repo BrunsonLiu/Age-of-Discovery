@@ -3437,14 +3437,20 @@ console.log('== 29. 环境资产：海面/港口/天气层/结局背景 ==')
   // 正好 1:1 像素映射——不放大、不模糊、无重采样损失。
   // 若换成 1024² 素材而仍按 512px 显示，反而是把高分辨率图缩到一半，白白浪费。
   // 平铺无缝性另由 scripts/gen_sea_texture.py 的溢出裁剪保证（实测边缘亮度差 < 5/255）。
-  for (const [file, label] of [['sea-tile.png', '常规海面'], ['sea-tile-storm.png', '暴风海面']] as const) {
+  /* 2026-12-15：PNG → WebP q90（66KB→17KB / 110KB→33KB，psnr≈45，接缝/标准差不变），
+     顺手守住体积上限，别把大 PNG 塞回来。 */
+  for (const [file, label, maxKb] of [['sea-tile.webp', '常规海面', 25], ['sea-tile-storm.webp', '暴风海面', 45]] as const) {
     const p = join(pubDir, 'public', 'assets', 'sea', file)
     assert(existsSync(p), `海面 ${file} 存在（${label}）`)
     const buf = readFileSync(p)
-    const w = buf.readUInt32BE(16); const h = buf.readUInt32BE(20)
-    assert(w === 512 && h === 512, `海面 ${file} 为 512×512（实际 ${w}×${h}）`)
-    assert(buf[24] === 8 && buf[25] === 2, `海面 ${file} 为 8bit RGB`)
+    const info = imageInfo(buf)
+    assert(info.format === 'webp' && info.width === 512 && info.height === 512,
+      `海面 ${file} 为 512×512 WebP（实际 ${info.format} ${info.width}×${info.height}）`)
+    assert(!info.alpha, `海面 ${file} 不带透明通道（会带回黑框）`)
+    assert(buf.length / 1024 <= maxKb, `海面 ${file} ≤${maxKb}KB（实际 ${Math.round(buf.length / 1024)}KB）`)
   }
+  assert(!existsSync(join(pubDir, 'public', 'assets', 'sea', 'sea-tile.png')),
+    '旧 PNG 海面贴图不该留 public（会随 dist 发出去且没人请求）')
   // 20 个港口全部有图，且抽样式对位正确
   for (const port of ports) {
     assert(!!portImage(port.id), `港口 ${port.nameCn}(${port.id}) 有场景图`)
@@ -9295,6 +9301,8 @@ console.log('\n== 天数口径守卫 ==')
       ['SegmentDecision', '@/components/map/SegmentDecision'],
       ['HelmModal', '@/components/map/HelmModal'],
       ['EventCard', '@/components/events/EventCard'],
+      // 2026-12-15：帮助面板 28KB 正文只在他按「?」时才看，移出首屏主包
+      ['HelpPanel', '@/components/intro/HelpPanel'],
     ] as const) {
       assert(mainSrc.includes(`const ${name} = lazy(() => import('${mod}'))`),
         `${name} 是懒加载块（静态 import 会把地图/面板塞回首屏）`)
@@ -20189,6 +20197,106 @@ console.log('== 护送伏击：接单那一刻就买下的那一场（事件 254
     const taskSrc = readFileSync(join(process.cwd(), 'src', 'data', 'tasks.ts'), 'utf8')
     assert(/这一趟躲不掉/.test(taskSrc),
       '护送任务卡直说"躲不掉"（玩家得在接单之前就知道这 320 买的是什么）')
+  }
+}
+
+/* ============ 首屏加载速度（2026-12-15） ============ */
+/*
+ * 【为什么】慢 4G + 手机 390×844 实测（probe-load / probe-waterfall / probe-lcp）：
+ *   FCP 300ms / LCP 1884ms / 地图可看 1428ms，首屏 50 请求 1.44MB。
+ * 归因到的四块浪费与对应改法（每一条都先量过再改）：
+ *   ① 国界 borders.geojson 626KB（gzip 125KB）首帧抢带宽 → 差分整数打包成
+ *      borders.pack.json，gzip 54KB（-57%），逐点无损，运行时只认 pack；
+ *   ② 纸纹 buildPaperSprite() 在地图挂载时同步吃主线程 191ms、产出 442KB dataURL
+ *      （还是 LCP 候选）→ 预烘焙 384² WebP（~34KB）+ index.html preload；
+ *   ③ 高程装饰图 elev-map.webp 126KB 在陆地刚到就 fetch → 等 whenMapDrawn 再取；
+ *   ④ 三块底部浮层（HelmModal 等 gzip ~16KB）开局遮罩期就下 → gamePhase !== 'start' 才挂。
+ * 判据只认"发出去的那一套"：文件在、运行时请求的是新文件、旧实现不残留在源码里。
+ */
+{
+  /* ---- ① 国界打包：逐点无损 + 真的省 + 运行时只认 pack ---- */
+  const { unpackBorders } = await import('../src/utils/mapGeoJson')
+  const rawB = JSON.parse(readFileSync(join(process.cwd(), 'public', 'data', 'borders.geojson'), 'utf8')) as {
+    features: { geometry: { type: string; coordinates: number[][] | number[][][] } }[]
+  }
+  const packBText = readFileSync(join(process.cwd(), 'public', 'data', 'borders.pack.json'), 'utf8')
+  const packB = JSON.parse(packBText)
+  const decodedB = unpackBorders(packB)
+  assert(decodedB.features.length === rawB.features.length,
+    `国界要素数一致（${decodedB.features.length} / ${rawB.features.length}）`)
+  let bPoints = 0
+  let bBad = ''
+  for (let i = 0; i < rawB.features.length && !bBad; i++) {
+    const a = rawB.features[i].geometry
+    const b = decodedB.features[i].geometry
+    const al = a.type === 'LineString' ? [a.coordinates as number[][]] : a.coordinates as number[][][]
+    const bl = b.type === 'LineString' ? [b.coordinates as number[][]] : b.coordinates as number[][][]
+    if (al.length !== bl.length) { bBad = `#${i} 线数 ${bl.length}≠${al.length}`; break }
+    if ((al.length === 1) !== (b.type === 'LineString')) { bBad = `#${i} LineString/MultiLineString 还原错`; break }
+    for (let l = 0; l < al.length; l++) {
+      if (al[l].length !== bl[l].length) { bBad = `#${i} 线 ${l} 点数不一致`; break }
+      for (let k = 0; k < al[l].length; k++) {
+        const [ax, ay] = al[l][k]
+        const [bx, by] = bl[l][k]
+        if (Math.abs(ax - bx) > 1e-9 || Math.abs(ay - by) > 1e-9) {
+          bBad = `#${i} 线 ${l} 点 ${k}：(${ax},${ay}) vs (${bx},${by})`
+          break
+        }
+        bPoints++
+      }
+      if (bBad) break
+    }
+  }
+  assert(!bBad, `国界打包→解码逐点无损${bBad ? '：' + bBad : ''}`)
+  assert(bPoints > 15000, `比对了足够多的国界点（实测 ${bPoints} 个）`)
+  const gz9 = (t: string) => zlib.gzipSync(Buffer.from(t), { level: 9 }).length
+  const rawBText = readFileSync(join(process.cwd(), 'public', 'data', 'borders.geojson'), 'utf8')
+  const bRatio = gz9(packBText) / gz9(rawBText)
+  assert(bRatio < 0.6, `国界打包 gzip 至少小 40%（实测 ${(bRatio * 100).toFixed(0)}%，=${(gz9(packBText) / 1024).toFixed(0)}KB）`)
+  const geoJsonSrc = stripComments(readFileSync(join(process.cwd(), 'src', 'utils', 'mapGeoJson.ts'), 'utf8'))
+  assert(/data\/borders\.pack\.json/.test(geoJsonSrc), '运行时请求 borders.pack.json')
+  assert(!/fetch\([^)]*borders\.geojson/.test(geoJsonSrc), '运行时不再请求 626KB 的 borders.geojson')
+  assert(/国界线数据加载失败/.test(geoJsonSrc), '国界加载失败仍有告警（缺图不白屏）')
+
+  /* ---- ② 纸纹预烘焙：文件在、尺寸对、旧运行时生成不残留 ---- */
+  const paperPath = join(process.cwd(), 'public', 'assets', 'ui', 'paper_tile.webp')
+  assert(existsSync(paperPath), '预烘焙纸纹 paper_tile.webp 存在')
+  const paperBuf = readFileSync(paperPath)
+  const paperInfo = imageInfo(paperBuf)
+  assert(paperInfo.format === 'webp' && paperInfo.width === 384 && paperInfo.height === 384,
+    `纸纹为 384×384 WebP（实际 ${paperInfo.format} ${paperInfo.width}×${paperInfo.height}）`)
+  assert(paperBuf.length / 1024 <= 45, `纸纹 ≤45KB（实测 ${Math.round(paperBuf.length / 1024)}KB，旧 dataURL 442KB）`)
+  const paperSrc = stripComments(readFileSync(join(process.cwd(), 'src', 'utils', 'paperTexture.ts'), 'utf8'))
+  assert(!/buildPaperSprite|toDataURL/.test(paperSrc), '纸纹不再在运行时用 canvas 生成（旧实现同步 191ms）')
+  assert(paperSrc.includes("assets/ui/paper_tile.webp"), '纸纹路径指向预烘焙文件')
+  const mapViewSrcForPaper = stripComments(readFileSync(join(process.cwd(), 'src', 'components', 'map', 'MapView.tsx'), 'utf8'))
+  assert(!/buildPaperSprite/.test(mapViewSrcForPaper), 'MapView 不再调用 buildPaperSprite')
+  const indexHtmlSrc = stripComments(readFileSync(join(process.cwd(), 'index.html'), 'utf8'))
+  /*
+   * 纸纹不 preload：实测（慢 4G）它 34KB 与 boot.css/主包抢起始拥塞窗口，
+   * 主包下完 398→444ms、FCP 340→444ms；而地图 ~900ms 才挂 <pattern>，
+   * 挂上再取 35ms 就到，照样赶在「地图可看」之前。守卫这条否定式判据。
+   */
+  assert(!/rel="preload"[^>]*paper_tile/.test(indexHtmlSrc),
+    '纸纹不进首屏 preload（会跟主包/FCP 抢带宽；地图挂载时再取照样来得及）')
+
+  /* ---- ③ 高程装饰图延后到地图可看之后 ---- */
+  const terrainSrc = stripComments(readFileSync(join(process.cwd(), 'src', 'components', 'map', 'TerrainDecor.tsx'), 'utf8'))
+  const drawnIdx = terrainSrc.indexOf('whenMapDrawn(')
+  const elevIdx = terrainSrc.indexOf('loadElevationSampler(')
+  assert(drawnIdx >= 0 && elevIdx > drawnIdx,
+    '高程图在 whenMapDrawn 之后才取（装饰层输入，不抢首帧带宽）')
+  const between = terrainSrc.slice(drawnIdx, elevIdx)
+  assert(between.split('useEffect').length === 1,
+    'whenMapDrawn 与 loadElevationSampler 在同一个 effect 里（不是别处凑巧出现）')
+
+  /* ---- ④ 三块底部浮层不在开局遮罩期挂载 ---- */
+  const mmSrc = stripComments(readFileSync(join(process.cwd(), 'src', 'pages', 'MainMap.tsx'), 'utf8'))
+  const gateIdx = mmSrc.indexOf("{gamePhase !== 'start' && (")
+  assert(gateIdx >= 0, '底部三浮层以 gamePhase !== \'start\' 作挂载闸（开局遮罩期不下载它们的块）')
+  const gateRegion = mmSrc.slice(gateIdx, gateIdx + 600)
+  for (const name of ['VoyagePlanModal', 'SegmentDecision', 'HelmModal']) {
+    assert(gateRegion.includes(`<${name} />`), `${name} 在开局闸内挂载`)
   }
 }
 
