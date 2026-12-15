@@ -6,7 +6,7 @@ import { LineGeometry } from 'three/examples/jsm/lines/LineGeometry.js'
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js'
 import { useGameStore } from '@/store/useGameStore'
 import { useMapStore } from '@/store/useMapStore'
-import { getPreset, getQuality, setQuality } from '@/utils/quality'
+import { getPreset, getQuality, setQuality, onQualityChange } from '@/utils/quality'
 import { useFxStore as useFx } from '@/store/useFxStore'
 import { ports } from '@/data/ports'
 import { legendPending, nextChapter } from '@/data/nations'
@@ -2204,6 +2204,33 @@ export default function Map3DView() {  const mountRef = useRef<HTMLDivElement>(n
       let lastRatioChangeAt = 0
       let lastQualityDropAt = 0
 
+      /*
+       * ---- 画质档位 → 后处理与分辨率 ----
+       *
+       * 【原来只用了预设的一半】本文件一直只读 pixelCap / minScale，从没把
+       * fxaa / grain / bloom 写进 post，也没订阅 onQualityChange ——
+       * 于是底栏「画质」按钮在 3D 里等于没反应（除了下次自适应重算 minRatio），
+       * 自适应降到低档时也只是改了下限，当帧的后处理一项都没变。
+       * DeckView 早就有同一套 applyPreset，这里补齐成同一个语义。
+       *
+       * 唯一写入口：初始化调一次，玩家切档 / 自适应降档时再经订阅调一次。
+       * 档位切换只是改 uniform 与 pixelRatio，不重建场景。
+       * 与 DeckView 同一处例外：?noaa=1 强制关 FXAA（e2e 用来量直出）。
+       */
+      const noAA = new URLSearchParams(location.search).get('noaa') === '1'
+      const applyPreset = () => {
+        const p = getPreset()
+        post.setFxaa(p.fxaa && !noAA)
+        post.setGrain(p.grain)
+        post.setBloomScale(p.bloom)
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, p.pixelCap))
+        // 刚改过 drawingBuffer：清样本并进冷却，别拿重分配后那几帧当降档依据
+        frameMsBuf.length = 0
+        lastRatioChangeAt = performance.now()
+      }
+      applyPreset()
+      const offQuality = onQualityChange(() => applyPreset())
+
       const tick = () => {
         raf = requestAnimationFrame(tick)
         /*
@@ -3050,6 +3077,7 @@ export default function Map3DView() {  const mountRef = useRef<HTMLDivElement>(n
       // ---- 清理 ----
       const cleanup = () => {
         cancelAnimationFrame(raf)
+        offQuality()
         window.removeEventListener('resize', onResize)
         el.removeEventListener('pointerdown', onPointerDown)
         el.removeEventListener('pointermove', onPointerMove)

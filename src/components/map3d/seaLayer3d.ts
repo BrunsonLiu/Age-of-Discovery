@@ -48,6 +48,18 @@ const DEBRIS_Y = -0.085
 const MIN_GAP = 50
 
 /**
+ * 位置写入阈值（像素）：与标签层 placeLabels 同一规则。
+ *
+ * 【为什么不是「变了就写」】相机跟船缓动时，投影坐标每帧都在变第 3、4 位小数，
+ * `left !== 旧的 left` 永远成立 → 每个图标每帧写 left+top 两条样式。
+ * 实测 3D 航行 4 秒：8 个遗物图标产生 **3264 次 style 属性变更**（占全页 3781 次的 86%），
+ * 而同期相机只漂了几十像素 —— 绝大多数写入连 0.5px 都没挪动。
+ * 改成累计 ≥0.5px 才写：值只在「上一次写入值」与当前值差超过阈值时更新，
+ * 所以误差不会累积（不存在慢慢漂走）。
+ */
+const POS_EPS = 0.5
+
+/**
  * 疏散偏移的**数值兜底**：只用来防异常把图标甩到屏幕外，不是「靠岸安全半径」。
  *
  * 别把它设成 24px：那是旧日志里记的「实测最多偏离锚点」，但 3 个物件投影只差
@@ -369,8 +381,9 @@ export function createSeaLayer3d(
         const p = placed.get(node) ?? { x: it.ax, y: it.ay }
         const left = p.x - HIT / 2
         const top = p.y - HIT / 2
-        if (node.left !== left) { node.el.style.left = `${left}px`; node.left = left }
-        if (node.top !== top) { node.el.style.top = `${top}px`; node.top = top }
+        // NaN（从未写过）时 `!(NaN <= EPS)` 为 true → 首帧必定写入
+        if (!(Math.abs(node.left - left) <= POS_EPS)) { node.el.style.left = `${left}px`; node.left = left }
+        if (!(Math.abs(node.top - top) <= POS_EPS)) { node.el.style.top = `${top}px`; node.top = top }
       }
     },
     destroy() {

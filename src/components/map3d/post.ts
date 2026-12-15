@@ -57,6 +57,12 @@ export interface Map3DPost {
   setGrain(v: number): void
   setBloomScale(k: number): void
   /**
+   * 取证用：三个档位参数此刻真正落在 uniform 里的值。
+   * e2e 要验「画质按钮在 3D 海图里真的生效」，只能读实际 uniform，
+   * 不能读预设对象——读了预设只能证明表里写了数，证明不了它被应用。
+   */
+  debugSettings(): { fxaa: boolean; grain: number; bloomScale: number }
+  /**
    * 把合成链自己的三个 program 先编出来。
    *
    * 【为什么 `renderer.compileAsync(scene, camera)` 编不到它们】
@@ -401,6 +407,13 @@ export function createMap3DPost(renderer: THREE.WebGLRenderer): Map3DPost {
     setBloomScale(k) {
       bloomScale = Number.isFinite(k) ? Math.max(0, k) : 1
       compositeMat.uniforms.uBloom.value = baseBloom * bloomScale
+    },
+    debugSettings() {
+      return {
+        fxaa: (compositeMat.uniforms.uFxaa as { value: number }).value > 0.5,
+        grain: (compositeMat.uniforms.uGrain as { value: number }).value,
+        bloomScale,
+      }
     },
     setThreshold(t) {
       brightMat.uniforms.uThreshold.value = Number.isFinite(t) ? Math.max(0, Math.min(1, t)) : BLOOM_THRESHOLD

@@ -20422,5 +20422,56 @@ console.log('== 护送伏击：接单那一刻就买下的那一场（事件 254
   }
 }
 
+/* ============ 3D 优化（2026-12-15） ============ */
+/*
+ * 【为什么】
+ * 无头 Chrome（Intel UHD 630 / 1440×900 / 3D 航行、锁 pr=1）实测修复前：
+ *   · 暴风雨 37.4fps（中位 33.3ms，>33ms 86/148）—— 因为 2D 的 WeatherFx 全屏
+ *     CSS 动画叠层在 3D 里照样渲染，压在每帧重画的 WebGL 画布上；整层隐藏后 58.7fps，
+ *     与晴天（57.4fps）持平。逐层消隐每层都掉 3~10fps，不是单独某一层的锅。
+ *   · 航行 4 秒内 8 个遗物图标产生 3264 次 style 写入（占全页 3781 次的 86%），
+ *     因为 seaLayer3d 用 `!==` 比较投影坐标；改 0.5px 阈值（与标签层一致）后整页降到 687 次。
+ *   · 画质档位按钮在 3D 里只影响 pixelCap/minScale（且没订阅 onQualityChange），
+ *     fxaa/grain/bloom 从未写进 post；补齐后 low 档真的关 FXAA/颗粒并把 pr 降到 0.85。
+ * 判据只认源码里真实起作用的那一行（e2e map3d-quality.mjs 另验运行时 uniform）。
+ */
+{
+  const wxSrc = stripComments(readFileSync(join(process.cwd(), 'src', 'components', 'map', 'WeatherFx.tsx'), 'utf8'))
+  assert(/const renderMode = useMapStore\(s => s\.renderMode\)/.test(wxSrc),
+    'WeatherFx 订阅 renderMode（而不是另起一份 3D 判断）')
+  const wx3dIdx = wxSrc.indexOf("if (renderMode === '3d') return null")
+  const wxJsxIdx = wxSrc.indexOf('<div className="absolute inset-0 pointer-events-none overflow-hidden"')
+  assert(wx3dIdx > 0 && wxJsxIdx > wx3dIdx,
+    '3D 渲染模式下 WeatherFx 直接返回 null（早于任何 DOM 叠层）')
+
+  const seaSrc = stripComments(readFileSync(join(process.cwd(), 'src', 'components', 'map3d', 'seaLayer3d.ts'), 'utf8'))
+  assert(/const POS_EPS = 0\.5/.test(seaSrc),
+    'seaLayer3d 位置写入阈值 0.5px（与 mapLabels3d 同一规则）')
+  assert(/Math\.abs\(node\.left - left\) <= POS_EPS/.test(seaSrc)
+    && /Math\.abs\(node\.top - top\) <= POS_EPS/.test(seaSrc),
+    'seaLayer3d 只在累计偏移超过阈值时写 left/top（NaN 首帧必写）')
+  assert(!/node\.left !== left|node\.top !== top/.test(seaSrc),
+    'seaLayer3d 不再用严格不等号逐帧写样式（实测 3264 次/4s 的来源）')
+
+  const m3dSrc = stripComments(readFileSync(join(process.cwd(), 'src', 'components', 'map3d', 'Map3DView.tsx'), 'utf8'))
+  assert(/onQualityChange\(\(\) => applyPreset\(\)\)/.test(m3dSrc),
+    'Map3DView 订阅画质档位变化（玩家切档 / 自适应降档都走同一个 applyPreset）')
+  const apIdx = m3dSrc.indexOf('const applyPreset = () => {')
+  const apRegion = apIdx >= 0 ? m3dSrc.slice(apIdx, apIdx + 500) : ''
+  assert(/post\.setFxaa\(p\.fxaa && !noAA\)/.test(apRegion) && /post\.setGrain\(p\.grain\)/.test(apRegion)
+    && /post\.setBloomScale\(p\.bloom\)/.test(apRegion) && /renderer\.setPixelRatio\(Math\.min\(window\.devicePixelRatio, p\.pixelCap\)\)/.test(apRegion),
+    'applyPreset 把 fxaa / grain / bloom / pixelRatio 四项都真正写进 3D 渲染器')
+  assert(/get\('noaa'\) === '1'/.test(m3dSrc.slice(Math.max(0, apIdx - 400), apIdx + 500)),
+    '3D 的 applyPreset 保留 ?noaa=1 强制关 FXAA 的取证口（与 DeckView 同语义）')
+  const cleanupIdx = m3dSrc.indexOf('const cleanup = () => {')
+  const cleanupRegion = cleanupIdx >= 0 ? m3dSrc.slice(cleanupIdx, cleanupIdx + 300) : ''
+  assert(/offQuality\(\)/.test(cleanupRegion),
+    'cleanup 解绑画质订阅（离开 3D 后切档不会写已释放的 renderer）')
+  const postSrc = stripComments(readFileSync(join(process.cwd(), 'src', 'components', 'map3d', 'post.ts'), 'utf8'))
+  assert(/debugSettings\(\)/.test(postSrc)
+    && /uFxaa as \{ value: number \}\)\.value > 0\.5/.test(postSrc),
+    'post.debugSettings 读的是实际 uniform（e2e 验档位是否应用）')
+}
+
 console.log(`\n最终结果：${passed} 通过 / ${failed} 失败`)
 if (failed > 0) process.exit(1)

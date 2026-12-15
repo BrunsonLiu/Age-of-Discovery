@@ -1,4 +1,5 @@
 import { useGameStore } from '@/store/useGameStore'
+import { useMapStore } from '@/store/useMapStore'
 import { FX_ASSETS } from '@/data/envAssets'
 import type { WeatherKind } from '@/types'
 
@@ -16,10 +17,30 @@ import type { WeatherKind } from '@/types'
 export default function WeatherFx() {
   const weather = useGameStore(s => s.weather)
   const isSailing = useGameStore(s => s.fleet.isSailing)
+  const renderMode = useMapStore(s => s.renderMode)
   const kind: WeatherKind = weather.kind
 
   // 港内有屋檐：只在海上（或世界地图可见时）渲染天气
   if (!isSailing || kind === 'clear') return null
+  /*
+   * 【3D 海图不叠这层 DOM 天气】
+   * 这一整层是给 2D Leaflet 画布准备的：全屏的 repeating-linear-gradient /
+   * 缩放贴图靠 CSS animation 改 background-position、transform 叠在画布之上。
+   * 在 2D 那是廉价的一层；在 3D 它压在一张每帧都在重画的 WebGL 画布上，
+   * 合成器每帧都得把整屏动画重新混合一遍。
+   *
+   * 实测（Intel UHD 630 / 1440×900 / 3D 航行中锁 pr=1，帧间隔采样 4s）：
+   *   晴（无本层）                57.4 fps  中位 16.7ms  >33ms  5/228
+   *   暴风雨 · 有本层             37.4 fps  中位 33.3ms  >33ms 86/148
+   *   暴风雨 · 整层 display:none  58.7 fps  中位 16.7ms  >33ms  5/233
+   * 逐层消隐：只藏 gust 48.8 / 只藏雨与雨纹 48.6 / 只藏雾与云 43.1 /
+   * 只藏调色层 41.3 —— 每一层全屏混合都在吃帧，不是单独哪一层的锅。
+   *
+   * 3D 并不因此"失去天气"：Map3DView 自己按 WEATHER_INFO.visibility 压海面
+   * 与灯光（雾提亮发白、风暴压到 52%），昼夜也由它自己算。两套叠在一起既重复
+   * 又互相盖（2D 的压暗会把 3D 算好的光照再吃一遍）。
+   */
+  if (renderMode === '3d') return null
 
   const isStorm = kind === 'storm'
   const isFog = kind === 'fog'
