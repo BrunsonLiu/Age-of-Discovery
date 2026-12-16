@@ -30,7 +30,16 @@ await page.setViewport({ width: 1440, height: 900 })
 
 const errors = []
 page.on('pageerror', e => errors.push(String(e)))
-page.on('console', m => { if (m.type() === 'error') errors.push(m.text()) })
+page.on('console', m => {
+  if (m.type() !== 'error') return
+  /*
+   * 第三段里那行 `import('/Age-of-Discovery/src/data/seaPhenomena.ts')` 是**探测**：
+   * 构建产物/线上没有 /src，这次导入必然 404，然后走 catch 里的内置常量回退。
+   * 浏览器仍会为失败的请求打一条 console error —— 那是预期分支的噪声，不是页面错误。
+   */
+  if (/\/src\/data\/seaPhenomena\.ts$/.test(m.location()?.url ?? '')) return
+  errors.push(m.text())
+})
 
 await page.goto(BASE, { waitUntil: 'networkidle2', timeout: 90000 })
 await page.evaluate(() => { localStorage.clear(); sessionStorage.clear() })
@@ -81,6 +90,17 @@ check(!!setup, `页面与 store 就绪（摆到第 ${setup.day} 天，夏季，�
 const launched = await page.evaluate(async () => {
   const g = window.__gameStore
   g.getState().sailToWaypoint({ latitude: 27, longitude: -40, portId: null })
+  /*
+   * 【等航线算完再出航】
+   * sailToWaypoint 是两段走（useGameStore 注释）：先立起 pendingVoyage，
+   * 那一条 A* 排到这一帧画完之后再算。route 还是 null 时 confirmDeparture
+   * 有意不动身（否则会升起一面没有航程的旗）。玩家是先看到出航计划再点出航的，
+   * 这个脚本原先两步紧挨着调，于是永远停在"没出航"—— 这是脚本没跟上两段走。
+   */
+  const tWait = performance.now()
+  while (!g.getState().pendingVoyage?.route && performance.now() - tWait < 8000) {
+    await new Promise(r => setTimeout(r, 16))
+  }
   g.getState().confirmDeparture()
   if (g.getState().gamePhase === 'segment') g.getState().chooseStance('steady')
   if (g.getState().gamePhase === 'helm') g.getState().skipHelmRun()

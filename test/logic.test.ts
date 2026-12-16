@@ -20568,5 +20568,89 @@ console.log('== 护送伏击：接单那一刻就买下的那一场（事件 254
     'landCheck 不再自带整圈射线法')
 }
 
+console.log('== 陆地几何构建 690ms → 约 320ms（3D 冷进 geo 段）+ 现象减速守卫复活（12-15 第 10 轮）==')
+/*
+ * 【为什么要守这两件事】
+ * ① 3D 首次进入的 `3D … 装配立体海图` 里，`buildLandGeometry` 一段实测 690ms
+ *    （1440×900 / Intel UHD 630 / Chrome 无头）。剖析后三个热点都在应用层：
+ *    法线焊接给 35 万顶点拼字符串键（126ms + GC）、mercNorm 每个顶面顶点算两次
+ *    （73ms，latToWorldZ 里一次、uv 里一次）、侧壁明暗逐顶点算 3 次 Math.pow
+ *    （31ms，而 dz 只取 0/1）。改写后同机交替 A/B（5 次取最小，两轮）：
+ *      OLD 655 / 605ms → NEW 347 / 316ms
+ *    而且**输出逐位不变**：1421 个多边形 / 231308 三角形，lid 与 wall 的
+ *    position/uv/color/normal 全部 Float32 字的 FNV 与校验和都和改前一致。
+ *    下面这些断言守的是"别改回昂贵写法"，以及"焊接/投影的语义还在"。
+ * ② `phenomenon-speed.mjs` 从第 7 轮 sailToWaypoint 改成两段走起就一直红着
+ *    （测试紧跟 confirmDeparture，route 还没算完 → 永不出航），红的守卫等于没有。
+ *    测试改为等 pendingVoyage.route 再出航，并放过 /src 探测导入的预期 404；
+ *    判据看脚本里这两处是否还在，别再被悄悄删掉。
+ */
+{
+  const landCode = stripComments(readFileSync(join(process.cwd(), 'src', 'components', 'map3d', 'landGeometry.ts'), 'utf8'))
+  assert(!/`\$\{Math\.round\(pos/.test(landCode),
+    '法线焊接不再每个顶点拼一个字符串键（旧写法 126ms + GC）')
+  assert(/const heads = new Map<number, number>\(\)/.test(landCode)
+    && /const next = new Int32Array\(n\)\.fill\(-1\)/.test(landCode),
+    '法线焊接用整数键 + Int32Array next 链分组（不再 35 万个 number[]）')
+  assert(/const qx = Math\.round\(pos\[i \* 3\] \/ eps\) \+ 262144/.test(landCode)
+    && /const k = \(qx \* 524288 \+ qz\) \* 4096 \+ qy/.test(landCode),
+    '整数键打包不加偏移会负值相撞：x/z +262144（19 位）、y +2048（12 位），50 位 < 2^53')
+  const smoothFn = landCode.slice(landCode.indexOf('function smoothNormalsByPosition'), landCode.indexOf('function makeGeometry'))
+  assert(/for \(let j = idxs\.length - 1; j >= 0; j--\)/.test(smoothFn),
+    '法线累加仍按顶点号升序（浮点加法不结合，换顺序会差 ulp）')
+  assert(/const mercAt = \(lat: number\): number/.test(landCode)
+    && /const mercCache = new Map<number, number>\(\)/.test(landCode)
+    && !/latToWorldZ\(/.test(landCode),
+    'mercNorm 按纬度缓存，顶面顶点不再在 latToWorldZ 与 uv 里各算一次（旧写法 73ms）')
+  assert(/const WALL_SHADE_0 = wallShade\(0\)/.test(landCode)
+    && /const WALL_SHADE_1 = wallShade\(1\)/.test(landCode)
+    && /dz === 1 \? WALL_SHADE_1 : dz === 0 \? WALL_SHADE_0 : wallShade\(dz\)/.test(landCode),
+    '侧壁明暗的两个端点预先算好（dz 只取 0/1），非 0/1 才回落 wallShade（旧写法逐顶点 3 次 pow）')
+  assert(!/const raw: number\[\] = \[\]/.test(landCode),
+    'pushTri 直接读 ExtrudeGeometry 的 position，不再每组先拷一份 raw')
+
+  // 行为面：焊接语义仍在 —— 侧壁同一位置（量化到 1e-4）的所有顶点法线必须相同且为单位向量
+  const sq = { features: [{ geometry: { type: 'Polygon', coordinates: [[[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]]] } }] } as unknown as Parameters<typeof buildLandGeometryCached>[0]
+  const g = buildLandGeometryCached(sq)
+  const wp = g.wall.attributes.position.array as Float32Array
+  const wn = g.wall.attributes.normal.array as Float32Array
+  const seen = new Map<string, [number, number, number]>()
+  let weldChecked = 0, weldBad = 0, unitBad = 0
+  for (let i = 0; i < wp.length / 3; i++) {
+    const k = `${Math.round(wp[i * 3] / 1e-4)},${Math.round(wp[i * 3 + 1] / 1e-4)},${Math.round(wp[i * 3 + 2] / 1e-4)}`
+    const n: [number, number, number] = [wn[i * 3], wn[i * 3 + 1], wn[i * 3 + 2]]
+    const len = Math.hypot(n[0], n[1], n[2])
+    if (Math.abs(len - 1) > 1e-4) unitBad++
+    const prev = seen.get(k)
+    if (prev) {
+      weldChecked++
+      if (Math.abs(prev[0] - n[0]) > 1e-5 || Math.abs(prev[1] - n[1]) > 1e-5 || Math.abs(prev[2] - n[2]) > 1e-5) weldBad++
+    } else seen.set(k, n)
+  }
+  assert(weldChecked > 0 && weldBad === 0 && unitBad === 0,
+    `侧壁同位置顶点法线已焊成同一单位向量（比 ${weldChecked} 对：不等 ${weldBad} / 非单位 ${unitBad}）`)
+  // 顶面 uv 仍是 ((lon+180)/360, mercNorm(lat))，法线竖直朝上（自动定向后）
+  const lu = g.lid.attributes.uv.array as Float32Array
+  const ln = g.lid.attributes.normal.array as Float32Array
+  const uvV0 = mercNorm(0), uvV10 = mercNorm(10)
+  let uvBad = 0, lidVertBad = 0
+  for (let i = 0; i < lu.length / 2; i++) {
+    const v = lu[i * 2 + 1]
+    if (Math.abs(v - uvV0) > 1e-6 && Math.abs(v - uvV10) > 1e-6) uvBad++
+    if (!(Math.abs(ln[i * 3 + 1]) > 0.99)) lidVertBad++
+  }
+  assert(uvBad === 0, `顶面 uv 的 v 仍是 mercNorm(lat)（0°/10° 之外的 ${uvBad} 个顶点不对）`)
+  // 朝上朝下由自动定向按多边形绕向决定（真实 land.geojson 朝上；这个正方形取 |ny| 判竖直即可）
+  assert(lidVertBad === 0, `顶面法线竖直（${lidVertBad} 个 |ny| ≤ 0.99；斜了说明 normal 算坏）`)
+
+  const speedSrc = readFileSync(join(process.cwd(), 'test', 'e2e', 'phenomenon-speed.mjs'), 'utf8')
+  const waitIdx = speedSrc.indexOf('while (!g.getState().pendingVoyage?.route')
+  const depIdx = speedSrc.indexOf('g.getState().confirmDeparture()')
+  assert(waitIdx > 0 && depIdx > waitIdx,
+    'phenomenon-speed 等 pendingVoyage.route 算完再 confirmDeparture（紧跟两行 = 两段走之前才成立）')
+  assert(speedSrc.includes('seaPhenomena\\.ts$'),
+    'phenomenon-speed 放过 /src/data/seaPhenomena.ts 探测导入的预期 404（构建产物/线上必然走回退分支）')
+}
+
 console.log(`\n最终结果：${passed} 通过 / ${failed} 失败`)
 if (failed > 0) process.exit(1)

@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { lonToWorldX, latToWorldZ, mercNorm } from '@/utils/mapProjection'
+import { mercNorm, MAP_WORLD_SIZE } from '@/utils/mapProjection'
 
 /**
  * 把 land.geojson 挤成「浮雕板块」几何（2.5D 海图的陆地层）。
@@ -87,25 +87,53 @@ function flipWinding(geo: THREE.BufferGeometry): void {
   geo.computeVertexNormals()
 }
 
-/** 按位置焊接顶点后平均法线，把侧壁的"梳齿"抹平 */
+/**
+ * 按位置焊接顶点后平均法线，把侧壁的"梳齿"抹平。
+ *
+ * 【2026-12-15：别再给 35 万个顶点各拼一个字符串键】
+ * 剖析版实测这条函数占 `buildLandGeometry` 690ms 里的 **126ms**，另有相当一部分
+ * GC 也是它制造的（每个顶点一个模板字符串 + 一个 number[]）。
+ * 量出来的坐标范围是死的，可以直接把量化后的整数三元组**精确**塞进一个 ≤2^53 的
+ * 整数键（不丢精度，所以分组结果与字符串键逐位一致）：
+ *   · x、z ∈ [-10, 10] → q = round(v / 1e-4) ∈ [-100000, 100000]，+262144 后 < 2^19
+ *   · y ∈ [-0.085, 0]（(dz-1)×thick，thick ≤ PLATE_THICKNESS）→ q ∈ [-850, 0]，
+ *     +2048 后 < 2^12
+ *   · 19 + 19 + 12 = 50 位，乘出来最大约 1e15 < Number.MAX_SAFE_INTEGER
+ * 同组顶点用 Int32Array 的 next 链串起来（不再每顶点分配一个数组）。
+ * 累加顺序保持与旧版一致（顶点号升序）—— 浮点加法不满足结合律，换个顺序结果会差 ulp。
+ */
 function smoothNormalsByPosition(geo: THREE.BufferGeometry, eps = 1e-4): number {
   const pos = geo.attributes.position.array as Float32Array
   const nrm = geo.attributes.normal.array as Float32Array
-  const map = new Map<string, number[]>()
-  for (let i = 0; i < pos.length / 3; i++) {
-    const k = `${Math.round(pos[i * 3] / eps)},${Math.round(pos[i * 3 + 1] / eps)},${Math.round(pos[i * 3 + 2] / eps)}`
-    let a = map.get(k)
-    if (!a) { a = []; map.set(k, a) }
-    a.push(i)
+  const n = pos.length / 3
+  const heads = new Map<number, number>()
+  const next = new Int32Array(n).fill(-1)
+  for (let i = 0; i < n; i++) {
+    const qx = Math.round(pos[i * 3] / eps) + 262144
+    const qy = Math.round(pos[i * 3 + 1] / eps) + 2048
+    const qz = Math.round(pos[i * 3 + 2] / eps) + 262144
+    const k = (qx * 524288 + qz) * 4096 + qy
+    const h = heads.get(k)
+    if (h === undefined) heads.set(k, i)
+    else { next[i] = h; heads.set(k, i) }
   }
   let merged = 0
-  for (const idxs of map.values()) {
-    if (idxs.length < 2) continue
+  const idxs: number[] = []
+  for (const head of heads.values()) {
+    if (next[head] === -1) continue
+    idxs.length = 0
+    for (let i = head; i !== -1; i = next[i]) idxs.push(i)
     let nx = 0, ny = 0, nz = 0
-    for (const i of idxs) { nx += nrm[i * 3]; ny += nrm[i * 3 + 1]; nz += nrm[i * 3 + 2] }
+    for (let j = idxs.length - 1; j >= 0; j--) {
+      const i = idxs[j]
+      nx += nrm[i * 3]; ny += nrm[i * 3 + 1]; nz += nrm[i * 3 + 2]
+    }
     const len = Math.hypot(nx, ny, nz)
     if (len < 1e-9) continue
-    for (const i of idxs) { nrm[i * 3] = nx / len; nrm[i * 3 + 1] = ny / len; nrm[i * 3 + 2] = nz / len }
+    for (let j = 0; j < idxs.length; j++) {
+      const i = idxs[j]
+      nrm[i * 3] = nx / len; nrm[i * 3 + 1] = ny / len; nrm[i * 3 + 2] = nz / len
+    }
     merged += idxs.length - 1
   }
   geo.attributes.normal.needsUpdate = true
@@ -218,15 +246,36 @@ export function buildLandGeometry(geojson: GeoJsonLike): LandGeometry {
    */
   const thicknessFor = (diagDeg: number) => PLATE_THICKNESS * Math.min(1, Math.max(0.12, diagDeg / 8))
 
-  const pushTri = (dst: number[], uvDst: number[] | null, raw: number[], thick: number, colDst: number[] | null = null, wallUv: number[] | null = null) => {
-    const nV = raw.length / 3
-    for (let t = 0; t + 2 < nV; t += 3) {
-      for (let k = t; k <= t + 2; k++) {
-        const lon = raw[k * 3], lat = raw[k * 3 + 1], dz = raw[k * 3 + 2]
-        const wx = lonToWorldX(lon)
-        const wz = latToWorldZ(lat)
+  /*
+   * 2026-12-15：三个热点各削一处（见 MEMORY 的 3D 冷进分段，690ms 里约 250ms 是这些）：
+   *   · `mercNorm` 原来每个顶面顶点算**两次**（一次在 latToWorldZ 里、一次给 uv）→
+   *     合一，并且按纬度值缓存（同一圈岸线的顶点在三角化后被复制很多份，纬度大量重复）。
+   *   · `wallShade` 原来每个侧壁顶点现算 3 次 `Math.pow` —— 但 ExtrudeGeometry 的
+   *     dz 只取 0 或 1，两个值预先算好即可（用同一个 wallShade 算，保证逐位一致）。
+   *   · 不再把每组顶点先拷进 `raw` 再遍历：直接读 ExtrudeGeometry 的 position。
+   */
+  const mercCache = new Map<number, number>()
+  const mercAt = (lat: number): number => {
+    let v = mercCache.get(lat)
+    if (v === undefined) { v = mercNorm(lat); mercCache.set(lat, v) }
+    return v
+  }
+  const WALL_SHADE_0 = wallShade(0)
+  const WALL_SHADE_1 = wallShade(1)
+
+  const pushTri = (
+    dst: number[], uvDst: number[] | null, pos: Float32Array, start: number, count: number,
+    thick: number, colDst: number[] | null = null, wallUv: number[] | null = null,
+  ) => {
+    for (let i = start; i + 2 < start + count; i += 3) {
+      for (let k = i; k <= i + 2; k++) {
+        const lon = pos[k * 3], lat = pos[k * 3 + 1], dz = pos[k * 3 + 2]
+        const u = (lon + 180) / 360
+        const wx = u * MAP_WORLD_SIZE
+        const m = mercAt(lat)
+        const wz = m * MAP_WORLD_SIZE - MAP_WORLD_SIZE / 2
         dst.push(wx, (dz - 1) * thick, wz)
-        if (uvDst) uvDst.push((lon + 180) / 360, mercNorm(lat))
+        if (uvDst) uvDst.push(u, m)
         /*
          * 侧壁 UV（给岩层纹理用）。
          *
@@ -246,7 +295,7 @@ export function buildLandGeometry(geojson: GeoJsonLike): LandGeometry {
         if (wallUv) wallUv.push((wx + wz) * WALL_UV_U, dz * WALL_UV_V)
         // dz 本身就是明暗参数：1 = 顶棱（贴 y=0），0 = 水线（y=-thick）
         if (colDst) {
-          const sh = wallShade(dz)
+          const sh = dz === 1 ? WALL_SHADE_1 : dz === 0 ? WALL_SHADE_0 : wallShade(dz)
           colDst.push(sh[0], sh[1], sh[2])
         }
       }
@@ -272,12 +321,8 @@ export function buildLandGeometry(geojson: GeoJsonLike): LandGeometry {
     const gWall = geo.groups.find(g => g.materialIndex === 1)
     for (const [grp, isLid] of [[gLid, true], [gWall, false]] as const) {
       if (!grp) continue
-      const raw: number[] = []
-      for (let i = grp.start; i < grp.start + grp.count; i++) {
-        raw.push(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2])
-      }
-      if (isLid) pushTri(lidPos, lidUv, raw, thick)
-      else pushTri(wallPos, null, raw, thick, wallCol, wallUv)
+      if (isLid) pushTri(lidPos, lidUv, pos, grp.start, grp.count, thick)
+      else pushTri(wallPos, null, pos, grp.start, grp.count, thick, wallCol, wallUv)
     }
     geo.dispose()
   }
