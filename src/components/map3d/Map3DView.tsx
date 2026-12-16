@@ -494,16 +494,25 @@ export default function Map3DView() {  const mountRef = useRef<HTMLDivElement>(n
       const post = createMap3DPost(renderer)
       renderer.shadowMap.enabled = true
       /*
-       * PCFSoft 而不是 PCF。
+       * 阴影类型写 PCFShadowMap —— **不要写 PCFSoftShadowMap**。
        *
-       * 【为什么要换】阴影相机是 ±14 世界单位 / 2048² 贴图 ≈ 73 texel/单位，
-       * 而港口底座只有 0.3 单位宽 —— 一个投影在屏幕上只有几十 texel，
-       * 边缘是一格一格的台阶（8 倍放大下非常明显，像像素画）。
-       * PCF 只用固定 4 个采样点做硬边，PCFSoft 的核更大、过渡更宽，台阶被抹开。
-       * 只影响阴影边缘，不动光的强度与颜色 —— 海面颜色因此完全不变
-       * （换 ambient 会连带改海色，已经排除过）。
+       * 原来这里写的是 `THREE.PCFSoftShadowMap`（想用更宽的滤波核抹平港口底座的台阶），
+       * 但 three 0.186 已经把 PCFSoftShadowMap 移除了：`WebGLShadowMap.render` 第一次跑时
+       * 会警告一句并**把 type 改回 PCFShadowMap**（2 → 1）。而 `shadowMapType` 是
+       * program cacheKey 的一列（`WebGLPrograms.js` 的 `parameters.shadowMapType`，
+       * 位次随材质类型落在第 46~48 列）：
+       *   · `prewarmScene` 预编译时阴影 pass 还没跑 → 全部 program 按 type=2 编；
+       *   · 首帧 `post.render` 一进去 type 被改成 1 → 这些 key 全部对不上，**整场景重编**
+       *     （旧 program 全变死 program，首帧再同步编一套）。
+       * 实测（探针构建 VITE_PROBE=1、Chrome 无头真 GPU、1440×900，同会话对照）：
+       *   · 改前：`3d-boot:compiled` 时 30 个 program，首帧新增 25（共 55）；
+       *     `firstframe` 段 +731~735ms；首帧长任务 725~730ms；CPU 剖析 `Ea`(WebGLUniforms)
+       *     620ms、`(program)` 599ms；
+       *   · 改后：首帧只新增 2 个（阴影 depth + 带 `vLandUv` 注入的 physical），共 32；
+       *     `firstframe` 段 +229~265ms；首帧长任务 220~235ms；`Ea` 78ms。
+       * 画面与原来完全一致 —— 原来首帧就被 three 强制换成了 PCFShadowMap。
        */
-      renderer.shadowMap.type = THREE.PCFSoftShadowMap
+      renderer.shadowMap.type = THREE.PCFShadowMap
       /*
        * 阴影贴图不跟着主循环每帧重算，由 tick 按 SHADOW_REFRESH_MS（30Hz）置 needsUpdate。
        *

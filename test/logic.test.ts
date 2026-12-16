@@ -20843,5 +20843,42 @@ console.log('== 预编译要绑对 render target + 先建港再编译 + 灯塔�
   assert(twIdx > 0 && lampPosIdx > twIdx, '灯位在 tower.scale.setScalar(tw) 之后算（tw 是刚算出来的）')
 }
 
+console.log('== 阴影类型直接用 PCFShadowMap（three 0.186 已移除 PCFSoftShadowMap）（12-15 第 14 轮）==')
+/*
+ * 【这条锁的是什么】首次进 3D 海图的首帧还有 ~730ms 长任务，根因不是"编译慢"：
+ *   · three 0.186 把 PCFSoftShadowMap 移除了（constants.js 标 deprecated，WebGLShadowMap.render
+ *     第一次跑时 warn 并 `this.type = PCFShadowMap`，2 → 1）；
+ *   · `shadowMapType: renderer.shadowMap.type` 是 program cacheKey 的一列（WebGLPrograms.js），
+ *     而 WebGLShadowMap.render 只在真正渲染那一帧才跑 —— prewarmScene 时阴影 pass 还没跑，
+ *     全套 program 按 type=2 编；首帧 post.render 一进去 type 变 1 → key 全对不上 → 整场景重编
+ *     （真 GPU 探针：compiled 30 → 首帧新增 25、共 55；首帧长任务 725~730ms、Ea 620ms）。
+ * 直接写 PCFShadowMap 后首帧只新增 2 个（depth + 带 vLandUv 注入的 physical）、共 32，
+ * firstframe 段 +731~735 → +229~265ms。画面不变——原来首帧就被 three 强制换成 PCFShadowMap。
+ */
+{
+  const m3dShadow = stripComments(readFileSync(join(process.cwd(), 'src', 'components', 'map3d', 'Map3DView.tsx'), 'utf8'))
+  assert(/renderer\.shadowMap\.type\s*=\s*THREE\.PCFShadowMap\s*$/m.test(m3dShadow),
+    'Map3DView 直接写 renderer.shadowMap.type = THREE.PCFShadowMap')
+  assert(!/PCFSoftShadowMap/.test(m3dShadow),
+    'stripComments 后的代码里不许出现 PCFSoftShadowMap（three 0.186 已移除：首帧被改回 PCFShadowMap → program cacheKey 的 shadowMapType 列 2→1 → 预编译整套作废）')
+  const softCount = (readFileSync(join(process.cwd(), 'src', 'components', 'map3d', 'Map3DView.tsx'), 'utf8').match(/PCFSoftShadowMap/g) || []).length
+  assert(softCount >= 1, `注释里保留 PCFSoftShadowMap 的来龙去脉（源码提及 ${softCount} 处）`)
+  assert(/renderer\.shadowMap\.enabled = true/.test(m3dShadow) && /renderer\.shadowMap\.autoUpdate = false/.test(m3dShadow),
+    'shadowMap 仍开着，且 autoUpdate=false 仍保留（30Hz 刷新由 tick 置 needsUpdate）')
+  const typeIdx = m3dShadow.indexOf('renderer.shadowMap.type = THREE.PCFShadowMap')
+  const postIdx = m3dShadow.indexOf('const post = createMap3DPost(renderer)')
+  assert(postIdx > 0 && typeIdx > postIdx && typeIdx < postIdx + 1600,
+    'shadowMap.type 写在 createMap3DPost 之后、渲染器配置段里（与前几行同段，不是散落别处）')
+  // —— e2e 行为判据留在 map3d-check 的性能预算段 ——
+  const chkShadow = readFileSync(join(process.cwd(), 'test', 'e2e', 'map3d-check.mjs'), 'utf8')
+  assert(chkShadow.includes('shadowMap.type 是 THREE.PCFShadowMap') && chkShadow.includes('budget.shadowType === 1'),
+    'map3d-check 断言首帧之后 renderer.shadowMap.type === 1')
+  assert(chkShadow.includes("'3d-boot:compiled'") && chkShadow.includes("'3d-boot:firstframe'")
+    && chkShadow.includes('budget.firstProg - budget.compiledProg <= 4'),
+    'map3d-check 在能拿到预编译快照的环境（真 GPU 有并行编译扩展）断言首帧新增 program ≤ 4')
+  assert(chkShadow.includes('KHR_parallel_shader_compile') && chkShadow.includes('软件渲染无'),
+    'map3d-check 说明软件渲染（swiftshader）没有 KHR_parallel_shader_compile、prewarm 分支不执行（不冒充覆盖）')
+}
+
 console.log(`\n最终结果：${passed} 通过 / ${failed} 失败`)
 if (failed > 0) process.exit(1)

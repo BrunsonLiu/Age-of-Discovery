@@ -1182,6 +1182,24 @@ await page.screenshot({ path: `${SHOTS}/map3d-切回2D.png` })
    * 第一次写这段时量到 **0 三角形 / 0 call**，而 `0 <= 300000` 依然"通过" ——
    * 空数据恒真的假绿。所以这里先强制 3D，再要求实测值 > 10 万。
    */
+  /*
+   * 【第 14 轮：预编译不能再被首帧推翻】进板前包一层 performance.mark，在
+   * `3d-boot:compiled`（预编译完）与 `3d-boot:firstframe`（首帧画完）两处各记一次
+   * `renderer.info.programs.length`。修前 `shadowMap.type` 写的是已被 three 0.186
+   * 移除的 PCFSoftShadowMap：预编译按 type=2 编 30 个，首帧被 three 改成 1 → 新增 25 个
+   * （共 55）、首帧长任务 725~730ms；修后首帧只新增 2 个（共 32）、首帧长任务 220~235ms。
+   * 这条判据靠「窗口内新增数」抓重编译，不靠固定 program 总数那么脆。
+   */
+  await page.evaluate(() => {
+    const orig = performance.mark.bind(performance)
+    window.__bootProg = {}
+    performance.mark = (name, ...rest) => {
+      if (name === '3d-boot:compiled' || name === '3d-boot:firstframe') {
+        window.__bootProg[name] = window.__map3d?.renderer?.info?.programs?.length ?? -1
+      }
+      return orig(name, ...rest)
+    }
+  })
   await page.evaluate(() => window.__mapStore.setState({ renderMode: '3d' }))
   await new Promise(r => setTimeout(r, 2500))
   const budget = await page.evaluate(async () => {
@@ -1210,6 +1228,10 @@ await page.screenshot({ path: `${SHOTS}/map3d-切回2D.png` })
       calls: s.calls, tris: Math.round(s.tris), casters, terrainCasters,
       merged, mergedCast,
       shadowAuto: r.shadowMap.autoUpdate,
+      shadowType: r.shadowMap.type,
+      programs: r.info.programs?.length ?? -1,
+      compiledProg: window.__bootProg?.['3d-boot:compiled'] ?? -1,
+      firstProg: window.__bootProg?.['3d-boot:firstframe'] ?? -1,
     }
   })
   check(!!budget, '3D 场景可读（能拿到 renderer）')
@@ -1244,6 +1266,21 @@ await page.screenshot({ path: `${SHOTS}/map3d-切回2D.png` })
    * 这里只钉住「开关确实是关的」；30Hz 的节奏由源码守卫与 tick 逻辑保证。
    */
   check(budget.shadowAuto === false, `阴影贴图不每帧重算（shadowMap.autoUpdate=${budget.shadowAuto}，应为 false）`)
+  /*
+   * 阴影类型（第 14 轮）：three 0.186 已移除 PCFSoftShadowMap(2)，写它会在首帧被
+   * 强制改回 PCFShadowMap(1)，且 shadowMapType 是 program cacheKey 的一列 →
+   * 预编译那套 key 全作废、首帧整场景重编（真 GPU 探针：55 个 program、首帧 725~730ms）。
+   * 注意：本 e2e 跑在 `--use-gl=swiftshader` 上，**没有 KHR_parallel_shader_compile**，
+   * Map3DView 走的是 else 分支（不预编译）——所以 program 增量只能在真 GPU 上量；
+   * 这里保留「首帧之后 type 必须是 1」的配置守卫，增量判据在能拿到 compiled 快照时才断言。
+   */
+  check(budget.shadowType === 1, `shadowMap.type 是 THREE.PCFShadowMap（实测 ${budget.shadowType}，应为 1；不许是已移除的 PCFSoftShadowMap=2）`)
+  if (budget.compiledProg > 0) {
+    check(budget.firstProg > 0 && budget.firstProg - budget.compiledProg <= 4,
+      `首帧几乎不新增 program（compiled ${budget.compiledProg} → firstframe ${budget.firstProg}，新增 ${budget.firstProg - budget.compiledProg}；PCFSoftShadowMap 时新增 25）`)
+  } else {
+    console.log('  · 软件渲染无 KHR_parallel_shader_compile：prewarmScene 不执行，program 增量判据由 logic.test 源码守卫 + 真 GPU 探针覆盖')
+  }
 }
 
 /*
