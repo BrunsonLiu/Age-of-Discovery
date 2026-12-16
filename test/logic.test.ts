@@ -16087,10 +16087,30 @@ console.log('\n== 天数口径守卫 ==')
    * 这个视角原来**天空没有光源**：一条渐变 + 浮在上面的白云。真实的天空有
    * 一处亮心，海上的碎光也从那一处铺过来。三条判据守太阳盘、散射、与夜间关闭。
    */
-  assert(/col \+= uSunColor \* smoothstep\(0\.99950, 0\.99988, sunDot\) \* 2\.20 \* uSunK/.test(dv),
-    '天空有太阳盘（乘 uSunK：夜里必须消失）')
-  assert(/col \+= uSunColor \* pow\(sunDot, 60\.0\) \* 0\.30 \* uSunK/.test(dv),
-    '太阳周围有内晕（天绕着一处亮）')
+  /*
+   * 第 12 轮：盘沿窗口放宽一倍 + 新增窄日冕。
+   * 旧盘 smoothstep(0.99950, 0.99988)×2.20 在 1.8° 处直接掉到 0 并削顶 —— 是一枚
+   * 边缘锋利的白硬币；而内晕只有十几级亮差。现在 0.99940→0.99985（约 1.0°→2.0°
+   * 渐隐）、峰值 1.95，再用 pow(sunDot,220)×0.55 的窄日冕把盘沿接住。
+   */
+  assert(/col \+= uSunColor \* smoothstep\(0\.99940, 0\.99985, sunDot\) \* 1\.95 \* uSunK/.test(dv),
+    '天空有太阳盘（软边 1°→2° 渐隐，乘 uSunK：夜里必须消失）')
+  assert(/col \+= uSunColor \* pow\(sunDot, 220\.0\) \* 0\.55 \* uSunK/.test(dv),
+    '盘沿有一圈窄日冕（半亮半径约 4.5°，把白硬币接成光球）')
+  assert(/col \+= uSunColor \* pow\(sunDot, 60\.0\) \* 0\.24 \* uSunK/.test(dv),
+    '太阳周围有内晕（天绕着一处亮；0.24 收窄，别把 10° 内削顶成白）')
+  assert(/col \+= uSunColor \* pow\(sunDot, 12\.0\) \* 0\.13 \* uSunK/.test(dv),
+    '太阳外晕还在（0.13：第一版 0.16 时挨着日晕的云被衬成灰影）')
+  /*
+   * 第 12 轮：白天天空两端各深一档（0x3e74ab / 0xa6c8e2），渐变指数 0.55→0.50。
+   * 旧两色在正午 1440×900 平视截图里读作两段灰蓝（天顶 ~143,165,184），
+   * 白云只剩十几级亮度差（天空带亮度 std 16）。
+   */
+  assert(/SKY_ZENITH_DAY = new THREE\.Color\(0x3e74ab\)/.test(dv)
+    && /SKY_HORIZON_DAY = new THREE\.Color\(0xa6c8e2\)/.test(dv),
+    '白天天空两端色加深一档（0x3e74ab / 0xa6c8e2）')
+  assert(/vec3 col = mix\(uHorizon, uZenith, pow\(clamp\(h, 0\.0, 1\.0\), 0\.50\)\);/.test(dv),
+    '天空渐变指数 0.50（平视上沿只到 ~14°，0.55 时上面那截还是浅色）')
   const altSrc = readFileSync(join(process.cwd(), 'src', 'components', 'deck', 'DeckView.tsx'), 'utf8')
   assert(/const alt = \(5 \+ 10 \*/.test(altSrc),
     '太阳仰角压在 5°~15°（照真实日相会跑出画面，碎光也落到镜头背后）')
@@ -16112,14 +16132,23 @@ console.log('\n== 天数口径守卫 ==')
    */
   assert(/skyMat\.uniforms\.uCloud\.value = 0\b/.test(dv), '噪声云整层关闭（贴图云接管）')
   /*
-   * 贴图云：必须**三张不同贴图**（一张铺 18 片时，画面左右两朵是一个模子印的），
-   * 且必须成实例（1 片 1 次 draw call 的话就是 18 次）。
+   * 贴图云：第 12 轮从「3 种轮廓 × 18 片同种积云」改成**三层高度 5 种贴图 40 片**
+   * （积云 ×2 / 层云 ×1 / 卷云 ×2）。旧布局把 18 片 10~22° 的积云仰角铺到 6°~34°，
+   * 而正午平视视锥只露出地平线上方约 14°、横向约 73° —— 一屏恰好两朵"棉花团"。
+   * 每种贴图一组 InstancedMesh（共 5 次 draw call），每组容量 = 自己的片数。
    * 贴图本身是程序画的：软底盘 + 沿轮廓排的"花椰菜"圆 + 平底 + 下沿阴影。
    */
   const cb = readFileSync(join(process.cwd(), 'src', 'components', 'deck', 'cloudBillboards.ts'), 'utf8')
-  assert(/const VARIANTS = 3/.test(cb), '云贴图有 3 种轮廓（一种轮廓铺满全天空会被看出重复）')
-  assert(/new THREE\.InstancedMesh\(geo, mat, Math\.ceil\(spots\.length \/ VARIANTS\)\)/.test(cb),
-    '云片是实例化的（不然 18 片 = 18 次 draw call）')
+  assert(/const VARIANTS: CloudVariant\[\] = \[/.test(cb), '云变体表带类型（CloudKind / count / opacity）')
+  assert((cb.match(/kind: 'cumulus'/g) || []).length === 2
+    && (cb.match(/kind: 'stratus'/g) || []).length === 1
+    && (cb.match(/kind: 'cirrus'/g) || []).length === 2,
+    '三层天空：积云 ×2 / 层云 ×1 / 卷云 ×2（5 种贴图）')
+  assert(/makeStratusCanvas\(spec\.seed\)/.test(cb) && /makeCirrusCanvas\(spec\.seed\)/.test(cb)
+    && /g\.filter = 'blur\(3px\)'/.test(cb),
+    '层云 / 卷云各有自己的画法，卷云最后整体 blur(3px) 羽化（不然是一根根硬线）')
+  assert(/new THREE\.InstancedMesh\(geo, mat, spots\.length\)/.test(cb),
+    '每组云片按自己片数实例化（5 组 = 5 次 draw call，不是 40 次）')
   assert(/g\.globalCompositeOperation = 'destination-out'/.test(cb),
     '云底是"切平"的（destination-out 渐变）—— 积云的下沿是平的')
   assert(/depthTest: true/.test(cb),
@@ -16142,6 +16171,18 @@ console.log('\n== 天数口径守卫 ==')
    */
   assert(/Math\.cos\(az - SUN_AZ\)/.test(cb), '云的明暗跟着离太阳的角距走')
   /*
+   * 第 12 轮：向阳提亮从 +0.28 提到 +1.05 并用 pow(sunSide, 4) 集中在太阳 30° 内。
+   * 实测：紧挨日晕的积云读成灰褐剪影（云贴图最亮线性≈0.9 经 ACES 只有 ~204，
+   * 而身后日晕早削顶成 255）。1.6 次方时 60° 外都被抬到 1.3，整片天发白。
+   */
+  assert(/const lit = Math\.pow\(sunSide, 4\)/.test(cb), '向阳提亮用 pow(sunSide, 4)（集中在太阳 30° 内）')
+  assert(/0\.88 \+ 1\.05 \* lit/.test(cb) && /0\.88 \+ 0\.85 \* lit/.test(cb) && /0\.92 \+ 0\.36 \* lit/.test(cb),
+    '三层云各自带向阳系数（积云 +1.05 / 层云 +0.85 / 卷云 +0.36）')
+  assert(/tint: \[0\.93, 0\.965, 1\.0\]/.test(cb) && /tint: \[0\.97, 0\.985, 1\.0\]/.test(cb),
+    '低空层云偏冷灰、卷云近中性（偏色乘在贴图上）')
+  assert(/mats\[v\]\.opacity = op \* VARIANTS\[v\]\.opacity/.test(cb),
+    '每层有自己的透明倍率（卷云 0.58 半透，积云满透）')
+  /*
    * 银边（silver lining）：用屏幕空间导数判轮廓。两道门缺一不可 ——
    * 梯度（只在轮廓上非零）+ alpha 门（云心的 alpha 也是渐变的，
    * 只靠梯度会在云里画出一道亮弧，这个坑踩了两轮）。
@@ -16150,6 +16191,16 @@ console.log('\n== 天数口径守卫 ==')
     '银边用屏幕空间导数判轮廓（比再采一张贴图便宜）')
   assert(/float edgeOnly = 1\.0 - smoothstep\(0\.78, 0\.95, diffuseColor\.a\)/.test(cb),
     '银边必须再乘 alpha 门（否则云心也会亮出一道弧）')
+  /*
+   * 第 12 轮：银边再乘亮度闸门。rim 加的是常数亮色（1.0,0.95,0.84），夜里云压到
+   * 0x20262f、opacity 0.34，银边却照旧 +1.3×alpha → 夜空里的云变成灰白空心描边；
+   * *2.5 的闸门黄昏（rgb 长度≈0.5）仍过闸 → 白描边灰片。smoothstep(0.55,0.95)
+   * 白天 ≈1、黄昏 ≈0、夜里 0，零额外 uniform。
+   */
+  assert(/float rimLit = smoothstep\(0\.55, 0\.95, length\(diffuseColor\.rgb\)\);/.test(cb)
+    && /\* edgeOnly \* rimLit;/.test(cb),
+    '银边乘亮度闸门（夜里 / 黄昏把常数亮色关掉，不然云是空心描边）')
+  assert(/__cloudCanvases = dump/.test(cb), '暴露 5 张云 canvas 给导出探针（__cloudCanvases）')
   assert(/lerp\(CLOUD_WHITE, 0\.90\)/.test(dv), '云色先往白里推到 0.90（留 10% 天蓝在云底）')
   assert(/uCloudDrift\.value\.set\(t \* 0\.004/.test(dv), '云会漂（极慢，一分钟 0.24 个单位）')
   // 取证句柄（e2e 读 uniform —— 天空那块被教程遮罩压着，量像素量到的是遮罩）

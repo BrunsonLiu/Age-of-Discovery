@@ -56,9 +56,15 @@ import { useVoyageNext } from '@/hooks/useVoyageNext'
  * 整张图像阴天的下午。现在两端各给一个 hex，每帧按日相 lerp。
  */
 const SKY_ZENITH_NIGHT = new THREE.Color(0x04080f)
-const SKY_ZENITH_DAY = new THREE.Color(0x4478a6)
+/*
+ * 【第 12 轮：白天两端各深一档】0x4478a6 / 0xb2cee2 在 1440×900 平视截图里
+ * 是两段灰蓝（天顶 ~143,165,184，近地平线 ~180,200,215）：饱和度低到
+ * 白云只剩十几级的亮度差（实测天空带亮度 std 16）。天顶往蓝里压、地平线
+ * 那一端去掉一点灰（#a6c8e2），云与天的明暗/冷暖才分得开。夜里的两色不动。
+ */
+const SKY_ZENITH_DAY = new THREE.Color(0x3e74ab)
 const SKY_HORIZON_NIGHT = new THREE.Color(0x112436)
-const SKY_HORIZON_DAY = new THREE.Color(0xb2cee2)
+const SKY_HORIZON_DAY = new THREE.Color(0xa6c8e2)
 const SEA_DEEP_NIGHT = new THREE.Color(0x02060b)
 const SEA_DEEP_DAY = new THREE.Color(0x0d2a3f)
 const MOON_COLOR = new THREE.Color(0xdfe9ff)
@@ -610,7 +616,12 @@ export default function DeckView() {
           vec3 d = normalize(vDir);
           float h = clamp(d.y, -1.0, 1.0);
           // 地平线附近偏亮、天顶偏暗；下半个球压到海色，避免出现"天在下"
-          vec3 col = mix(uHorizon, uZenith, pow(clamp(h, 0.0, 1.0), 0.55));
+          /*
+           * 【第 12 轮：指数 0.55 → 0.50】平视时画面上沿只到仰角 ~14°（h≈0.24），
+           * 0.55 的幂在那里只混进 44% 的天顶色 —— 上面那截还是浅色。
+           * 0.50 让天顶蓝压下来一点（注意方向：指数越小、pow 越大、越多 zenith）。
+           */
+          vec3 col = mix(uHorizon, uZenith, pow(clamp(h, 0.0, 1.0), 0.50));
           col = mix(col, uHorizon * 0.55, smoothstep(0.0, -0.35, h));
           /*
            * ---- 云 ----
@@ -819,10 +830,23 @@ export default function DeckView() {
            * 内晕 0.55 → 0.16、外晕 0.13 → 0.05：第一版把半个天顶糊成一片白
            * （截图里太阳成了"一团雾"）。太阳的亮区应该集中在 15° 以内，
            * 外面靠天空本身的渐变就够了。
+           *
+           * 【第 12 轮：太阳盘从"一枚白硬币"改成一团有光晕的光球】
+           * 实测正午截图：盘是 smoothstep(0.99950, 0.99988)—— 盘沿到 0.9° 才
+           * 开始衰减、0.9°→1.8° 就掉到 0，再乘 2.20 直接削顶成纯白圆片，
+           * 而周围的内晕（pow 60 × 0.30）只比天亮了十几级 —— 屏幕上就是一枚
+           * 边缘锋利的白币。真实太阳的盘沿是软的（大气散射把 0.5° 的盘抹成
+           * 一两度的光球），紧贴盘沿还有一圈亮得多的日冕。
+           * 改两处（只加一条 pow，仍是一个 dot）：
+           *   ① 盘沿窗口放宽一倍（0.99940→0.99985，约 1.0°→2.0° 渐隐），峰值 2.20→1.95；
+           *   ② 新增一条**窄日冕** pow(sunDot, 220) × 0.55（半亮半径约 4.5°），
+           *      把盘沿那圈光接住；同时内晕 0.30→0.24、外晕 0.16→0.13 收窄一点
+           *      （否则日晕半径 10° 内全是 236 的削顶白，挨着它的云反被衬成灰影）。
            */
-          col += uSunColor * smoothstep(0.99950, 0.99988, sunDot) * 2.20 * uSunK;
-          col += uSunColor * pow(sunDot, 60.0) * 0.30 * uSunK;
-          col += uSunColor * pow(sunDot, 12.0) * 0.16 * uSunK;
+          col += uSunColor * smoothstep(0.99940, 0.99985, sunDot) * 1.95 * uSunK;
+          col += uSunColor * pow(sunDot, 220.0) * 0.55 * uSunK;
+          col += uSunColor * pow(sunDot, 60.0) * 0.24 * uSunK;
+          col += uSunColor * pow(sunDot, 12.0) * 0.13 * uSunK;
           // 黄昏整体压暗：日落时天比白天暗，不压的话"黄昏"会亮成一盏粉灯
           col *= 1.0 - 0.30 * uDusk;
           /*
