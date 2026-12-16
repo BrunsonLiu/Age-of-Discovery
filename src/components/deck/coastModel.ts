@@ -141,7 +141,19 @@ export interface DeckCoast {
 export function createDeckCoast(): DeckCoast {
   const group = new THREE.Group()
   group.name = 'deck-coast'
-  group.visible = false
+  /*
+   * 【group 永远 visible；可见性只切 inner（第 13 轮）】
+   * 灯塔的点光挂在 group 上、**不放进 inner** —— three 的光源表是按
+   * `scene.traverseVisible` 收的：group 一隐藏，这盏灯就从光源表里消失，
+   * `numPointLights` 从 5 变回 4，**场景里每个材质的 program key 都跟着变**，
+   * 于是"岸进视野"那一帧要把甲板 69 个 program 全部重新编译（实测航行中
+   * 切到近岸：1 次 860ms 长任务，programs 43 → 69）。
+   * 灯永远在场（隐藏时 intensity=0），program key 里的灯光数就再也不变。
+   */
+  const inner = new THREE.Group()
+  inner.name = 'deck-coast-visual'
+  inner.visible = false
+  group.add(inner)
 
   const ridgeGeo = buildRidgeGeometry(72)
   const ridgeMat = new THREE.MeshBasicMaterial({
@@ -151,7 +163,7 @@ export function createDeckCoast(): DeckCoast {
     opacity: 1,
   })
   const ridge = new THREE.Mesh(ridgeGeo, ridgeMat)
-  group.add(ridge)
+  inner.add(ridge)
 
   /*
    * ---- 滩线（碎浪）----
@@ -186,7 +198,7 @@ export function createDeckCoast(): DeckCoast {
     blending: THREE.AdditiveBlending,
   })
   const foamLine = new THREE.Line(foamGeo, foamMat)
-  group.add(foamLine)
+  inner.add(foamLine)
 
   /*
    * ---- 山脊上的月光轮廓 ----
@@ -212,7 +224,7 @@ export function createDeckCoast(): DeckCoast {
   })
   const rim = new THREE.Line(rimGeo, rimMat)
   rim.name = 'deck-coast-rim'
-  group.add(rim)
+  inner.add(rim)
 
   /*
    * ---- 岸上的树 ----
@@ -242,12 +254,12 @@ export function createDeckCoast(): DeckCoast {
   const trees = new THREE.InstancedMesh(treeGeo, treeMat, TREES)
   trees.name = 'deck-coast-trees'
   trees.frustumCulled = false
-  group.add(trees)
+  inner.add(trees)
   const pineMat = new THREE.MeshBasicMaterial({ color: 0x33402a })
   const pines = new THREE.InstancedMesh(pineGeo, pineMat, PINES)
   pines.name = 'deck-coast-pines'
   pines.frustumCulled = false
-  group.add(pines)
+  inner.add(pines)
   const treeSpots: { u: number, t: number, h: number, w: number, pine: boolean }[] = []
   {
     // 用固定种子撒点：每次启动同一片林子（船在动、岸已定，树不该跳来跳去）
@@ -300,7 +312,7 @@ export function createDeckCoast(): DeckCoast {
   for (let k = 0; k < 7; k++) {
     const r = new THREE.Mesh(new THREE.DodecahedronGeometry(1, 0), shoreMat)
     r.name = 'deck-shore-rock'
-    group.add(r)
+    inner.add(r)
     rocksShore.push(r)
   }
 
@@ -310,7 +322,7 @@ export function createDeckCoast(): DeckCoast {
    * 它的岩基比塔身宽，才能在剪影上读成"塔站在石头上"。
    */
   const tower = new THREE.Group()
-  group.add(tower)
+  inner.add(tower)
 
   const rockMat = new THREE.MeshBasicMaterial({ color: 0x11161c, transparent: true })
   const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(1, 0), rockMat)
@@ -404,10 +416,13 @@ export function createDeckCoast(): DeckCoast {
   beam.add(beamA, beamB)
   tower.add(beam)
 
-  // 灯塔的点光：只在近处开（远处那点光对画面没贡献，却要占一盏灯的计算）
+  /*
+   * 灯塔的点光：只在近处开（远处那点光对画面没贡献，却要占一盏灯的计算）。
+   * 挂 `group` 不挂 `tower` —— 它必须在 `inner` 隐藏时仍留在光源表里（见 group 顶部注释）；
+   * 位置由 setSighting 按塔的景别抄一份（塔在 inner 里，带自己的 position/scale）。
+   */
   const lampLight = new THREE.PointLight(0xffb066, 0, 60, 2)
-  lampLight.position.y = 1.03
-  tower.add(lampLight)
+  group.add(lampLight)
 
   /*
    * ---- 沿岸窗光 ----
@@ -455,7 +470,7 @@ export function createDeckCoast(): DeckCoast {
   })
   const windows = new THREE.Points(winGeo, winMat)
   windows.frustumCulled = false
-  group.add(windows)
+  inner.add(windows)
 
   /* ---- 礁石：水线外的几块暗石，给岸线一点"深度前哨" ---- */
   const rocks: THREE.Mesh[] = []
@@ -464,7 +479,7 @@ export function createDeckCoast(): DeckCoast {
     m.position.set(-0.42 + 0.21 * i + 0.05 * hash01(i * 9.1), -0.02, 0.14 + 0.2 * hash01(i * 4.4))
     m.scale.set(0.6 + hash01(i * 2.2) * 0.8, 0.4 + hash01(i * 6.6) * 0.5, 0.7)
     m.rotation.y = hash01(i) * 6.28
-    group.add(m)
+    inner.add(m)
     rocks.push(m)
   }
 
@@ -485,7 +500,8 @@ export function createDeckCoast(): DeckCoast {
     setSighting(s) {
       cur = s
       if (!s) {
-        group.visible = false
+        inner.visible = false
+        lampLight.intensity = 0
         lastPort = -1
         return
       }
@@ -494,11 +510,12 @@ export function createDeckCoast(): DeckCoast {
        * HUD 仍然报方位与距离（文字说"正后方 6 海里"，画面没有岸——不矛盾）。
        */
       if (Math.abs(wrapDeg(s.relBearingDeg)) > COAST_HIDE_BEHIND_DEG) {
-        group.visible = false
+        inner.visible = false
+        lampLight.intensity = 0
         lastPort = -1
         return
       }
-      group.visible = true
+      inner.visible = true
       layout = coastLayout(s.presence)
       const { x, z } = coastScenePos(s.relBearingDeg, layout.radius)
       group.position.set(x, 0, z)
@@ -519,6 +536,8 @@ export function createDeckCoast(): DeckCoast {
        * 这里只做均匀缩放，sprite 与光束都不会变形。
        */
       tower.scale.setScalar(tw)
+      // 灯在塔顶（塔局部 y=1.03，随 tw 缩放）：lampLight 挂在 group 上，得自己抄一遍
+      lampLight.position.set(tower.position.x, 1.03 * tw, tower.position.z)
       /*
        * 0.52 → 0.38：夜里那个光晕被后处理的辉光再放大一次，整块变成一只大黄盘
        * （实测截图：灯塔顶上顶着一轮"第二个太阳"，比灯还抢眼）。

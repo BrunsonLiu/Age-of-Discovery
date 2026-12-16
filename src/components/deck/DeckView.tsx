@@ -1821,6 +1821,30 @@ export default function DeckView() {
         lastAdjust = now
       }
     }
+    /**
+     * 当前位置的最近陆地 + 是否在航行 —— `tick` 的每 8 帧刷新与**预编译前的先建一次**
+     * 共用这一份（两处各算一遍 = 岸在左、港在右那类分叉）。
+     */
+    const computeSighting = (): { sighting: CoastSighting | null; sailing: boolean } => {
+      const st = useGameStore.getState()
+      const pos = st.shipPosition
+      const sailing = st.fleet.isSailing
+      let sighting: CoastSighting | null = null
+      if (pos) {
+        /*
+         * 停泊时没有 waypoint：把港固定在左舷前方（−78°）。
+         * 用绝对方位会让"停在港里"的画面取决于上一段航向，随机得很。
+         */
+        const heading = sailing && st.waypoint
+          ? calculateBearing(pos[0], pos[1], st.waypoint.latitude, st.waypoint.longitude)
+          : 0
+        sighting = findCoast(pos[0], pos[1], heading)
+        if (sighting && !sailing) {
+          sighting = { ...sighting, relBearingDeg: -78, presence: 1 }
+        }
+      }
+      return { sighting, sailing }
+    }
     /** 首帧是否还没画出来（只为了让 `deck-boot:firstframe` 只记一次） */
     let firstFramePending = true
     const tick = () => {
@@ -2201,21 +2225,8 @@ export default function DeckView() {
        * 补上首帧之后，港口跟首帧一起画，这笔钱全落在覆盖层后面。
        */
       if (frame === 1 || frame % 8 === 0) {
-        const pos = st.shipPosition
-        let sighting: CoastSighting | null = null
-        if (pos) {
-          /*
-           * 停泊时没有 waypoint：把港固定在左舷前方（−78°）。
-           * 用绝对方位会让"停在港里"的画面取决于上一段航向，随机得很。
-           */
-          const heading = st.fleet.isSailing && st.waypoint
-            ? calculateBearing(pos[0], pos[1], st.waypoint.latitude, st.waypoint.longitude)
-            : 0
-          sighting = findCoast(pos[0], pos[1], heading)
-          if (sighting && !st.fleet.isSailing) {
-            sighting = { ...sighting, relBearingDeg: -78, presence: 1 }
-          }
-        }
+        const s0 = computeSighting()
+        const sighting = s0.sighting
         sightingRef.current = sighting
         coast.setSighting(sighting)
         /*
@@ -2223,7 +2234,7 @@ export default function DeckView() {
          * 分叉来源（岸在左、港在右，或者一个出现一个消失）。
          * 停泊时 `isSailing` 传 false → 港无条件显示（见 harborVisible 的注释）。
          */
-        harbor.setSighting(sighting, st.fleet.isSailing)
+        harbor.setSighting(sighting, s0.sailing)
         if (hudRef.current) {
           if (inCabinRef.current) {
             hudRef.current.textContent = '船长室 · 海图桌'
@@ -2465,6 +2476,23 @@ export default function DeckView() {
      *
      * 兜底 6 秒：编译promise万一不 resolve（驱动异常），不能让玩家永远卡在覆盖层。
      */
+    /*
+     * 【第 13 轮：先把港与岸建出来，再预编译】
+     * 原来港口第一次 `setSighting` 在 `tick` 的 `frame === 1` 里 —— 那时 `prewarmScene`
+     * 早就扫完了（这两组网格一个都还没建），于是港的几十个 program 只能在**首帧**
+     * 同步编译 + 建 uniform 表。实测（探针构建、1440×900、headless）：
+     *   公海进甲板 `firstframe` 60~68ms；港内进甲板 `firstframe` 950~1016ms
+     *   —— 差的那 ~900ms 全在首帧建港这一下（CPU 剖析：`Ea`(WebGLUniforms) 962ms）。
+     * 挪到这里之后，港/岸的网格在 `prewarmScene` 遍历之前就在场景里，走并行编译。
+     * `setSighting` 是幂等的：`tick` 的 `frame === 1` 用同一份 sighting 再调一次，
+     * `apply` 的 presence 差 ≤0.001 且 plan 非空 → 直接跳过，不会重建。
+     */
+    {
+      const s0 = computeSighting()
+      sightingRef.current = s0.sighting
+      coast.setSighting(s0.sighting)
+      harbor.setSighting(s0.sighting, s0.sailing)
+    }
     const startLoop = () => {
       raf = requestAnimationFrame(tick)
     }
@@ -2488,10 +2516,10 @@ export default function DeckView() {
         startLoop()
       }
       const guard = window.setTimeout(() => { setBooting(false); go() }, 6000)
-      void renderer
-        .compileAsync(scene, camera)
+      void post
+        .prewarmScene(scene, camera)
         .catch(() => { /* 链接失败由首帧报错，这里不吞别的 */ })
-        /* 合成链的 3 个 program 不在 scene 里，compileAsync(scene) 编不到，单独预热 */
+        /* 合成链的 3 个 program 不在 scene 里，prewarmScene(scene) 编不到，单独预热 */
         .then(() => post.prewarm().catch(() => { /* 预热失败就退回首帧同步编译 */ }))
         .then(() => { mark('compiled'); window.clearTimeout(guard); go() })
     } else {

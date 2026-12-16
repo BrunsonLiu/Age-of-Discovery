@@ -1189,6 +1189,88 @@ check(await page.evaluate(() => !window.__deckScene), '关闭时把 __deckScene 
   }
 }
 
+// ---- ⑧ 预编译绑对目标 + 先建港 + 灯塔灯恒在场：程序集不随岸/港进出重编（12-15 第 13 轮）----
+/*
+ * 【守什么】首帧那 1 秒来自两处「编错了 / 没编到」：
+ *   ① three 的 program key 含由「此刻绑没绑 RT」推出的 outputColorSpace / toneMapping；
+ *      不绑 sceneRT 直接 compileAsync 会编出直出画布那一套（srgb + ACES，一帧都用不到）；
+ *   ② 港口在 tick 首帧才建（prewarmScene 早就扫完了）。
+ * 修后甲板 program 里没有 srgb 直出那一套（全是 srgb-linear），数量 84 → 43；
+ * 且港/岸进出视野时数量不变（灯塔点光挂 group 恒在光源表，不会因 group 隐藏少一盏灯而全量重编）。
+ * 实测（探针构建 VITE_PROBE=1、Chrome 无头、1440×900）：航行中岸进视野 programs 43 → 69、
+ * 1 次 860ms 长任务 → programs 不变、~80ms。
+ */
+{
+  await page.evaluate(() => window.__mapStore.getState().setDeckView(true))
+  let back = false
+  for (let i = 0; i < 40 && !back; i++) {
+    back = await page.evaluate(() => !!window.__deckScene && !!window.__deckRenderer)
+    if (!back) await sleep(150)
+  }
+  check(back, '（前置）甲板场景再次建起来（取证程序集）')
+  await sleep(1200)
+
+  const progStat = () => page.evaluate(() => {
+    const keys = window.__deckRenderer.info.programs.map((p) => p.cacheKey || '')
+    const cs = keys.map((k) => k.split(',').slice(0, 6).find((v) => v === 'srgb' || v === 'srgb-linear') || '')
+    const coast = window.__deckScene.getObjectByName('deck-coast')
+    const inner = window.__deckScene.getObjectByName('deck-coast-visual')
+    let lamp = null
+    coast?.traverse((o) => { if (o.isPointLight) lamp = o })
+    return {
+      n: keys.length,
+      /*
+       * outputColorSpace 在 key 里的 token 位次随材质类型变（basic 第 2 个、ShaderMaterial 第 3 个、
+       * physical 第 4 个）；末尾那个 `srgb` 是 drawingBufferColorSpace，恒为 srgb，不能拿来判。
+       * 取**前 6 个 token 里第一个落在 srgb / srgb-linear 上的**。
+       */
+      srgb: cs.filter((v) => v === 'srgb').length,
+      linear: cs.filter((v) => v === 'srgb-linear').length,
+      coastVisible: !!coast?.visible,
+      innerVisible: !!inner?.visible,
+      lampIntensity: lamp ? +lamp.intensity.toFixed(3) : -1,
+    }
+  })
+
+  const p0 = await progStat()
+  check(p0.n > 0 && p0.linear >= p0.n - 1 && p0.srgb <= 1,
+    `场景 program 全按 sceneRT 编成 srgb-linear（${p0.linear}/${p0.n}；直出画布只剩合成 pass ${p0.srgb} 个）`)
+  check(p0.n < 60, `甲板 program 数 ${p0.n} 在「按 sceneRT 预编译 + 先建港」后的量级（旧写法港内 84 个、srgb 33 个）`)
+  check(p0.coastVisible === true, '岸的 group 恒 visible（隐藏的是 inner 子组）')
+
+  // 航行中把船从公海开到近岸再开回公海：程序数不许变（旧写法岸进视野 43 → 69）
+  const orig = await page.evaluate(() => {
+    const g = window.__gameStore.getState()
+    return { shipPosition: g.shipPosition, waypoint: g.waypoint, fleet: g.fleet }
+  })
+  await page.evaluate(() => {
+    const g = window.__gameStore.getState()
+    window.__gameStore.setState({
+      shipPosition: [12, -160], waypoint: null,
+      fleet: { ...g.fleet, isSailing: true, currentPortId: null },
+    })
+  })
+  await sleep(1500)
+  const pSea = await progStat()
+  check(pSea.n === p0.n, `公海（岸/港隐藏）不触发重编译：program 数 ${p0.n} → ${pSea.n}`)
+  check(pSea.innerVisible === false && pSea.coastVisible === true,
+    '岸隐藏时只藏 inner，group 仍可见（灯塔灯留在光源表里）')
+  check(pSea.lampIntensity === 0, `岸隐藏时灯塔灯熄灭（intensity=${pSea.lampIntensity}）`)
+
+  await page.evaluate(() => window.__gameStore.setState({ shipPosition: [37.2, -6.3] }))
+  await sleep(1500)
+  const pCoast = await progStat()
+  check(pCoast.n === p0.n, `岸进视野不触发重编译：program 数 ${pSea.n} → ${pCoast.n}（旧写法 43 → 69）`)
+  check(pCoast.innerVisible === true, '岸进视野时 inner 打开（真的画出来了）')
+
+  await page.evaluate((o) => {
+    window.__gameStore.setState({ shipPosition: o.shipPosition, waypoint: o.waypoint, fleet: o.fleet })
+  }, orig)
+  await sleep(900)
+  await page.evaluate(() => window.__mapStore.getState().setDeckView(false))
+  await sleep(900)
+}
+
 check(errors.length === 0, `无运行时错误（${errors.length} 条：${errors.slice(0, 2).join(' | ')}）`)
 
 console.log(`\n结论：${pass} 通过 / ${fail} 失败 / ${skipped} 跳过（帧率太低、窗口落在动作谷底）`)

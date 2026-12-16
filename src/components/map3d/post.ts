@@ -79,6 +79,19 @@ export interface Map3DPost {
    * 不占主线程；扩展不可用时 three 自己退回同步编译（同样在覆盖层后面）。
    */
   prewarm(): Promise<void>
+  /**
+   * 在**真正渲染时的那套状态**下预编译场景（`render()` 开启时绑 `sceneRT`，关掉时绑 null）。
+   *
+   * 【为什么不能直接调 `renderer.compileAsync(scene, camera)`】
+   * three 的 program key 里含着「此刻绑没绑 render target」推出来的两个状态：
+   *   · outputColorSpace：绑 RT → workingColorSpace（srgb-linear）；绑画布 → srgb
+   *   · toneMapping：绑 RT → NoToneMapping；绑画布 → renderer.toneMapping（ACES）
+   * 而 `post.render()` 是把场景**画进 sceneRT** 的。所以不绑 RT 去 compileAsync，
+   * 编出来的是「直出画布」那一套 program —— 一帧都用不到，首帧还要把真用的那套
+   * 再同步编一遍。实测甲板进场景后 `renderer.info.programs` 84 个里 44 个是这种
+   * 死 program（srgb + ACES + 4 盏点光），只有 41 个是 linear + NoToneMapping。
+   */
+  prewarmScene(scene: THREE.Scene, camera: THREE.Camera): Promise<void>
   dispose(): void
 }
 
@@ -441,11 +454,37 @@ export function createMap3DPost(renderer: THREE.WebGLRenderer): Map3DPost {
     async prewarm() {
       // 逐个换上再编译：`compile(quadScene)` 只看 quad 当前挂的那一个材质
       const keep = quad.material
-      for (const m of [brightMat, blurMat, compositeMat]) {
-        quad.material = m
-        await renderer.compileAsync(quadScene, quadCam)
+      const prev = renderer.getRenderTarget()
+      /*
+       * 每个材质按它**真正被画进的目标**编：亮部提取 → brightRT、模糊 → blurA/blurB、
+       * 合成 → 画布(null)。不绑对目标就会重演「死 program」那笔账（见接口注释）——
+       * brightMat/blurMat 实际画进 RT（linear + 无色调映射），合成才是画进画布。
+       */
+      const chain: [THREE.Material, THREE.WebGLRenderTarget | null][] = [
+        [brightMat, brightRT],
+        [blurMat, blurA],
+        [compositeMat, null],
+      ]
+      try {
+        for (const [m, target] of chain) {
+          quad.material = m
+          renderer.setRenderTarget(target)
+          await renderer.compileAsync(quadScene, quadCam)
+        }
+      } finally {
+        quad.material = keep
+        renderer.setRenderTarget(prev)
       }
-      quad.material = keep
+    },
+    async prewarmScene(scene, camera) {
+      const prev = renderer.getRenderTarget()
+      try {
+        if (on) resize()
+        renderer.setRenderTarget(on ? sceneRT : null)
+        await renderer.compileAsync(scene, camera)
+      } finally {
+        renderer.setRenderTarget(prev)
+      }
     },
     render(scene, camera) {
       if (!on) {

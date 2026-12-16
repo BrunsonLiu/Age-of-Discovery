@@ -15735,8 +15735,15 @@ console.log('\n== 天数口径守卫 ==')
 
   // ⑤ 源码守卫：与海岸读同一份 sighting、几何命名、样式随港切换
   const dvSrc = readFileSync(join(process.cwd(), 'src', 'components', 'deck', 'DeckView.tsx'), 'utf8')
-  assert(/harbor\.setSighting\(sighting, st\.fleet\.isSailing\)/.test(dvSrc),
-    '港口与海岸读**同一份** sighting（各自算一次会分叉）')
+  {
+    /* 第 13 轮起 tick 里是 `const s0 = computeSighting(); const sighting = s0.sighting`：
+     * 港与岸读的是**同一个 sighting 对象**（各自算一次会分叉） */
+    const dvCode3 = stripComments(dvSrc)
+    assert(/const sighting = s0\.sighting[\s\S]{0,160}coast\.setSighting\(sighting\)[\s\S]{0,160}harbor\.setSighting\(sighting, s0\.sailing\)/.test(dvCode3),
+      '港口与海岸读**同一份** sighting（同一份 s0，各自算一次会分叉）')
+    assert(/coast\.setSighting\(s0\.sighting\)\s*harbor\.setSighting\(s0\.sighting, s0\.sailing\)/.test(dvCode3),
+      '预编译前建港/岸也读同一份 sighting（s0，与 tick 同源）')
+  }
   const hmSrc = readFileSync(join(process.cwd(), 'src', 'components', 'deck', 'harborModel.ts'), 'utf8')
   for (const name of ['deck-harbor-quay', 'deck-harbor-walls', 'deck-harbor-hulls', 'deck-harbor-spire']) {
     assert(hmSrc.includes(`name = '${name}'`) || hmSrc.includes(`'${name}'`), `网格命名 ${name}（取证要用）`)
@@ -16944,20 +16951,30 @@ console.log('== 卡顿治理：三处"白花钱"的地方不许回来 ==')
    * **先判断扩展、再编译**（没有扩展时 three 会退回同步 compile，一次冻住 101 个程序）。
    */
   {
-    const atExt = dv.indexOf("extensions.has('KHR_parallel_shader_compile')")
-    /* 用**真实调用**而不是单词：说明注释里也写着 "compileAsync"，按单词会抓到注释 */
-    const atCompile = dv.indexOf('.compileAsync(scene, camera)')
+    const dvCode = stripComments(dv)
+    const atExt = dvCode.indexOf("extensions.has('KHR_parallel_shader_compile')")
+    /*
+     * 用**真实调用**而不是单词：说明注释里也写着 "compileAsync"，按单词会抓到注释。
+     * 第 13 轮起预编译走 `post.prewarmScene`（要绑对 render target，见 post.ts），
+     * 直接 `renderer.compileAsync(scene, camera)` 会编出直出画布那一套死 program。
+     */
+    const atCompile = dvCode.indexOf('.prewarmScene(scene, camera)')
     assert(atExt > 0 && atCompile > atExt,
       '甲板预编译先判断扩展（没有扩展时 three 会退回同步 compile，一次冻住 101 个 program）')
+    assert(!/renderer\s*\.compileAsync\(scene, camera\)/.test(dvCode),
+      '甲板不许绕过 post.prewarmScene 直接 compileAsync（不绑 sceneRT 会编出直出画布的死 program）')
   }
   /*
    * 同甲板：改成"先后顺序"判据。120 字符窗口在两段代码之间插了说明注释后就会失效，
    * 把**正确**的代码判红 —— 判据本身也是会腐烂的。
    */
   {
-    const atExt3 = m3.indexOf("extensions.has('KHR_parallel_shader_compile')")
-    const atCompile3 = m3.indexOf('.compileAsync(scene, camera)')
-    assert(atExt3 > 0 && atCompile3 > atExt3, '3D 板同样先判断扩展、再编译')
+    const m3Code = stripComments(m3)
+    const atExt3 = m3Code.indexOf("extensions.has('KHR_parallel_shader_compile')")
+    const atCompile3 = m3Code.indexOf('.prewarmScene(scene, camera)')
+    assert(atExt3 > 0 && atCompile3 > atExt3, '3D 板同样先判断扩展、再编译（走 post.prewarmScene）')
+    assert(!/renderer\s*\.compileAsync\(scene, camera\)/.test(m3Code),
+      '3D 板不许绕过 post.prewarmScene 直接 compileAsync（不绑 sceneRT 会编出直出画布的死 program）')
     /*
      * 加载层必须盖到**首帧画出来**为止。
      * 原来 `setPhase('ready')` 紧跟 `requestAnimationFrame(tick)`，于是
@@ -18071,11 +18088,12 @@ console.log('== 首次进甲板：先盖上提示再编译，编译完才起帧�
   assert(/const \[booting, setBooting\] = useState\(false\)/.test(deck), '覆盖层由 booting 状态控制')
   {
     const bootIdx = deckCode.indexOf('setBooting(true)')
-    const compIdx = deckCode.indexOf('compileAsync(scene, camera)')
-    assert(bootIdx > -1 && compIdx > -1, '甲板既有 setBooting(true) 也有 compileAsync(scene, camera)')
-    assert(bootIdx < compIdx, '先 setBooting(true) 再 compileAsync（覆盖层要在编译阻塞之前画出来）')
+    /* 第 13 轮起走 `post.prewarmScene`（见 post.ts：不绑 sceneRT 会编出直出画布的死 program） */
+    const compIdx = deckCode.indexOf('prewarmScene(scene, camera)')
+    assert(bootIdx > -1 && compIdx > -1, '甲板既有 setBooting(true) 也有 prewarmScene(scene, camera)')
+    assert(bootIdx < compIdx, '先 setBooting(true) 再 prewarmScene（覆盖层要在编译阻塞之前画出来）')
   }
-  assert(/compileAsync\(scene, camera\)[\s\S]{0,200}\.then\(/.test(deck),
+  assert(/prewarmScene\(scene, camera\)[\s\S]{0,120}\.then\(/.test(deckCode),
     '编译完成后走 .then（而不是发起后立刻起循环）')
   /*
    * 帧循环的启动点必须唯一：`raf = requestAnimationFrame(tick)` 只允许出现在
@@ -20746,6 +20764,83 @@ console.log('== 3D → 船上：早退分支不许重复排 rAF（12-15 第 11 �
   assert(chkSrc.includes('rAF 没有指数爆炸'), 'map3d-check 的 rAF 判据作数（文案能在输出里找到）')
   assert(chkSrc.includes('window.__panelGl') && chkSrc.includes('不透明整屏面板盖住 3D 时停止绘制'),
     'map3d-check 保留整屏面板盖住 3D 时停止绘制的 GL draw 判据')
+}
+
+console.log('== 预编译要绑对 render target + 先建港再编译 + 灯塔灯恒在场（12-15 第 13 轮）==')
+/*
+ * 【这条锁的是什么】首帧那 1 秒不是"编译慢"，是编错了对象：
+ *   ① three 的 program key 含由「此刻绑没绑 RT」推出的 outputColorSpace（RT→srgb-linear，
+ *      画布→srgb）与 toneMapping（RT→NoToneMapping，画布→ACES）；而 `post.render()` 把场景
+ *      画进 sceneRT。原来直接 `renderer.compileAsync(scene, camera)` 编的是直出画布那一套
+ *      —— 甲板 84 个 program 里 44 个一帧都用不到（探针 5181 实测）。
+ *   ② 港口第一次 setSighting 在 tick 的 frame===1，prewarmScene 早就扫完了 —— 港的几十个
+ *      program 只能在首帧同步编译 + 建 uniform 表（港内进甲板 firstframe 950~1016ms，
+ *      公海 60~68ms；CPU 剖析 Ea(WebGLUniforms) 962ms）。
+ *   ③ 灯塔 PointLight 挂 tower（在 group 里）：group.visible=false 时光源表少一盏灯，
+ *      numPointLights 4↔5 让全场景 program key 变 —— 航行中岸进视野 1 次 860ms 长任务、
+ *      programs 43→69。
+ * 修后（探针构建 VITE_PROBE=1、Chrome 无头、1440×900）：港内进甲板 773~976ms，
+ *   longtask [297,86]~[404,102]，programs 84→43（全 linear/noTM）；航行切近岸 longtask 860→80ms。
+ */
+{
+  // —— ① post.prewarmScene / prewarm 按真实目标绑 ——
+  const postCode = stripComments(readFileSync(join(process.cwd(), 'src', 'components', 'map3d', 'post.ts'), 'utf8'))
+  assert(/prewarmScene\(scene: THREE\.Scene, camera: THREE\.Camera\): Promise<void>/.test(postCode),
+    'post 暴露 prewarmScene(scene, camera)（按 post 真正渲染的那套状态预编译）')
+  const psIdx = postCode.indexOf('async prewarmScene(scene, camera) {')
+  assert(psIdx > 0, 'post 实现 prewarmScene')
+  const psBody = postCode.slice(psIdx, psIdx + 420)
+  assert(/if \(on\) resize\(\)/.test(psBody) && /renderer\.setRenderTarget\(on \? sceneRT : null\)/.test(psBody)
+    && /await renderer\.compileAsync\(scene, camera\)/.test(psBody),
+    'prewarmScene 绑定 render() 实际用的目标（开 post 绑 sceneRT、关掉绑 null）再 compileAsync')
+  assert(/finally/.test(psBody) && /renderer\.setRenderTarget\(prev\)/.test(psBody),
+    'prewarmScene 在 finally 里把 render target 恢复（不污染调用方状态）')
+  assert(/\[brightMat, brightRT\]/.test(postCode) && /\[blurMat, blurA\]/.test(postCode)
+    && /\[compositeMat, null\]/.test(postCode),
+    'prewarm 的合成链按真实目标编译：亮部→brightRT、模糊→blurA、合成→画布(null)')
+  const pwIdx = postCode.indexOf('async prewarm() {')
+  const pwBody = pwIdx >= 0 ? postCode.slice(pwIdx, pwIdx + 1400) : ''
+  assert(/renderer\.setRenderTarget\(target\)/.test(pwBody) && /quad\.material = keep/.test(pwBody)
+    && /renderer\.setRenderTarget\(prev\)/.test(pwBody),
+    'prewarm 逐个绑目标并在 finally 里恢复材质与 render target')
+  // —— ② 甲板：先建港再预编译，且与 tick 共用同一份 computeSighting ——
+  const deckCode2 = stripComments(readFileSync(join(process.cwd(), 'src', 'components', 'deck', 'DeckView.tsx'), 'utf8'))
+  assert((deckCode2.match(/const computeSighting = /g) || []).length === 1,
+    'near-coast 计算只有一份 computeSighting（预编译前与 tick 共用，避免两处分叉）')
+  const s0Count = (deckCode2.match(/const s0 = computeSighting\(\)/g) || []).length
+  assert(s0Count === 2, `computeSighting 被两处调用：tick 每 8 帧 + 预编译前先建一次（实测 ${s0Count} 处）`)
+  const preBlockIdx = deckCode2.lastIndexOf('const s0 = computeSighting()')
+  const startLoopIdx = deckCode2.indexOf('const startLoop = () => {')
+  const extIdx2 = deckCode2.indexOf("extensions.has('KHR_parallel_shader_compile')")
+  const prewarmIdx = deckCode2.indexOf('prewarmScene(scene, camera)')
+  assert(preBlockIdx > 0 && startLoopIdx > preBlockIdx,
+    '预编译前那一次 computeSighting 写在 startLoop 之前')
+  {
+    const pre = deckCode2.slice(preBlockIdx, startLoopIdx)
+    assert(/coast\.setSighting\(s0\.sighting\)/.test(pre) && /harbor\.setSighting\(s0\.sighting, s0\.sailing\)/.test(pre),
+      '预编译前把岸与港都 setSighting 进场景（港口不在首帧才建）')
+  }
+  assert(extIdx2 > startLoopIdx && prewarmIdx > extIdx2,
+    '顺序：先建港/岸 → 判扩展 → prewarmScene（港的网格才进得了并行编译）')
+  // —— ③ 岸：group 恒 visible，只切 inner；灯塔灯挂 group 恒在光源表里 ——
+  const coastCode = stripComments(readFileSync(join(process.cwd(), 'src', 'components', 'deck', 'coastModel.ts'), 'utf8'))
+  assert(/const inner = new THREE\.Group\(\)/.test(coastCode) && /inner\.name = 'deck-coast-visual'/.test(coastCode)
+    && /group\.add\(inner\)/.test(coastCode) && /inner\.visible = false/.test(coastCode),
+    '岸的视觉内容收进 inner 子组（默认隐藏），group 本身不再隐藏')
+  assert(!/group\.visible\s*=/.test(coastCode),
+    '不许再切 group.visible（group 一隐藏，灯塔灯就掉出光源表 → 全场景 program 重编译）')
+  const innerAdds = (coastCode.match(/inner\.add\(/g) || []).length
+  assert(innerAdds >= 9, `岸的网格都挂在 inner 下（实测 inner.add ${innerAdds} 处）`)
+  assert(/group\.add\(lampLight\)/.test(coastCode) && !/tower\.add\(lampLight\)/.test(coastCode),
+    '灯塔点光挂 group 不挂 tower（tower 在 inner 里，隐藏时连灯一起没了）')
+  const hideBranches = (coastCode.match(/inner\.visible = false\s+lampLight\.intensity = 0/g) || []).length
+  assert(hideBranches === 2, `两条隐藏分支（无 sighting / 岸在正后方）都藏 inner 并关灯（实测 ${hideBranches} 处）`)
+  assert(/inner\.visible = true/.test(coastCode), '可见时打开 inner（不再碰 group.visible）')
+  assert(/lampLight\.position\.set\(tower\.position\.x, 1\.03 \* tw, tower\.position\.z\)/.test(coastCode),
+    '灯的坐标按塔顶抄一份（灯在 group 上，塔在 inner 里随 tw 缩放）')
+  const twIdx = coastCode.indexOf('tower.scale.setScalar(tw)')
+  const lampPosIdx = coastCode.indexOf('lampLight.position.set(tower.position.x, 1.03 * tw, tower.position.z)')
+  assert(twIdx > 0 && lampPosIdx > twIdx, '灯位在 tower.scale.setScalar(tw) 之后算（tw 是刚算出来的）')
 }
 
 console.log(`\n最终结果：${passed} 通过 / ${failed} 失败`)
