@@ -20652,5 +20652,50 @@ console.log('== 陆地几何构建 690ms → 约 320ms（3D 冷进 geo 段）+ �
     'phenomenon-speed 放过 /src/data/seaPhenomena.ts 探测导入的预期 404（构建产物/线上必然走回退分支）')
 }
 
+console.log('== 3D → 船上：早退分支不许重复排 rAF（12-15 第 11 轮）==')
+/*
+ * 【为什么守它】Map3DView.tick 第一行已经 `raf = requestAnimationFrame(tick)`，
+ * 而 `if (deckView)` 早退分支曾经又排了一次 —— 每次回调把待跑队列翻一倍。
+ * 3D 海图里点「船上」实测（`.workbuddy/_raf_double.mjs` 包住 window.requestAnimationFrame
+ * 计数，dev 5174 / Chrome 无头 / 1440×900）：
+ *   +120ms  60ms 内 31759 次调度 / 15887 次回调
+ *   +240ms  262147 / 131075
+ *   +360ms  1048579 / 524291
+ *   +560ms  4194307 / 2097155，读一次页面状态要 1251ms —— 页面冻死，连「回海图」都点不动
+ * 摘掉那一行后同尺子：每 60ms 7~12 次（2~4 帧），读状态 1~4ms；关掉甲板 500ms 内 88 次 / 22 帧。
+ * 源码守卫钉住"tick 体内只排一次帧、早退分支只 return"；真行为守卫在
+ * test/e2e/map3d-check.mjs（3D 里打开船上视角，数 rAF 回调不爆炸、关掉后帧循环还活着）。
+ */
+{
+  const m3d = stripComments(readFileSync(join(process.cwd(), 'src', 'components', 'map3d', 'Map3DView.tsx'), 'utf8'))
+  const tickStart = m3d.indexOf('const tick = () => {')
+  const loopStart = m3d.indexOf('const startLoop = () => {')
+  const tickBody = tickStart > 0 && loopStart > tickStart ? m3d.slice(tickStart, loopStart) : ''
+  assert(tickBody.length > 1000, '能找到 Map3DView 的 tick 函数体（到 startLoop 为止）')
+  const rafCount = (tickBody.match(/requestAnimationFrame\(/g) || []).length
+  assert(rafCount === 1,
+    `tick 体内只排一次下一帧（实测 ${rafCount} 次；早退分支再排一次 → 3D 里开船上视角 0.5 秒后 419 万次/帧、页面冻死）`)
+  assert(/const tick = \(\) => \{\s*raf = requestAnimationFrame\(tick\)/.test(tickBody),
+    'tick 的第一句就排下一帧（早退分支直接 return 即可续帧）')
+  assert(/if \(useMapStore\.getState\(\)\.deckView\) return/.test(tickBody),
+    'deckView 早退分支直接 return，不再补排 rAF')
+  assert(/if \(useMapStore\.getState\(\)\.viewMode === 'harbor'\) return/.test(tickBody),
+    '岸上早退分支同样只 return（不重复排帧）')
+  /*
+   * 第二件：不透明整屏面板（activePanel / showHelp / recordsOpen）盖住 3D 时也要停画。
+   * 实测修前 3D 下开港口面板 / 帮助 / 航海志，1.5s 内 GL draw 21834 / 21755 / 21276 次，
+   * 与没开面板（21834）一样；修后三个都是 0，关掉 1.5s 内恢复 21555 次。
+   */
+  assert(/if \(gs\.activePanel !== null \|\| gs\.showHelp \|\| useMapStore\.getState\(\)\.recordsOpen\) return/.test(tickBody),
+    '整屏面板 / 帮助 / 航海志盖住 3D 时 tick 早退（不再给看不见的画面画满 60fps）')
+
+  const chkSrc = readFileSync(join(process.cwd(), 'test', 'e2e', 'map3d-check.mjs'), 'utf8')
+  assert(chkSrc.includes('window.__rafProbe') && chkSrc.includes('deckView: true'),
+    'map3d-check 保留 3D → 船上 的 rAF 计数判据（真行为守卫，不只源码正则）')
+  assert(chkSrc.includes('rAF 没有指数爆炸'), 'map3d-check 的 rAF 判据作数（文案能在输出里找到）')
+  assert(chkSrc.includes('window.__panelGl') && chkSrc.includes('不透明整屏面板盖住 3D 时停止绘制'),
+    'map3d-check 保留整屏面板盖住 3D 时停止绘制的 GL draw 判据')
+}
+
 console.log(`\n最终结果：${passed} 通过 / ${failed} 失败`)
 if (failed > 0) process.exit(1)

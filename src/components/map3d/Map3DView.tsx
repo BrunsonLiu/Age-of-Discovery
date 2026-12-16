@@ -2269,10 +2269,24 @@ export default function Map3DView() {  const mountRef = useRef<HTMLDivElement>(n
          * 船上视角打开时，海图这一帧不用画：它被整块盖住，但每帧仍要付
          * 全屏像素（3D 的瓶颈就是填充）。跳过绘制、只保留 rAF 续帧，
          * 关掉船上视角后画面立刻接上（相机状态没有丢）。
+         *
+         * 【别再在这里补一次 requestAnimationFrame】函数第一行已经排了下一帧；
+         * 早退分支再排一次，每次回调就会把待跑队列翻一倍 —— 3D 里点「船上」
+         * 实测 120ms 后每帧 2^12 个回调、0.5 秒后 200 万个/帧，页面直接冻死
+         * （2026-12-15 第 11 轮实测 + 修复，logic.test 有源码守卫）。
          */
-        if (useMapStore.getState().deckView) {
-          raf = requestAnimationFrame(tick)
-          return
+        if (useMapStore.getState().deckView) return
+        /*
+         * 整屏面板（港口/贸易/造船厂/舰队）、航海志、帮助打开时同理：它们都是不透明
+         * 整屏层（FullScreenPanel 底色 var(--panel-bg)，实测港口面板 rgb(20,16,11)
+         * 铺满 1440×900），3D 画布一个像素都看不见。
+         * 但 tick 原来照常每帧画：实测 1.5 秒 21834 次 GL draw，与没开面板完全一样
+         * （港口面板 / 帮助 / 航海志三个都一样）。这里与岸上、甲板同一条早退：
+         * 只跳过绘制，rAF 照排，关掉面板下一帧立刻接上（相机、场景都没动）。
+         */
+        {
+          const gs = useGameStore.getState()
+          if (gs.activePanel !== null || gs.showHelp || useMapStore.getState().recordsOpen) return
         }
 
         const tNow = performance.now()

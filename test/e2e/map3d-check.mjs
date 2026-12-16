@@ -1246,6 +1246,77 @@ await page.screenshot({ path: `${SHOTS}/map3d-切回2D.png` })
   check(budget.shadowAuto === false, `阴影贴图不每帧重算（shadowMap.autoUpdate=${budget.shadowAuto}，应为 false）`)
 }
 
+/*
+ * 3D → 船上：早退分支不许把 rAF 链再排一次。
+ *
+ * 2026-12-15 第 11 轮实测：Map3DView.tick 第一行排了下一帧，`if (deckView)`
+ * 早退分支又排一次 —— 每次回调把待跑队列翻一倍。3D 里打开船上视角 120ms 后
+ * 每 60ms 已有 3.1 万次回调，0.5 秒后 419 万次/60ms（读一次页面状态要 1251ms），
+ * 页面直接冻死。修前用同一把尺子量是 2^n 增长；修后每 60ms 只有个位数。
+ */
+{
+  await page.evaluate(() => {
+    const orig = window.requestAnimationFrame.bind(window)
+    const s = { scheduled: 0, invoked: 0, frames: 0 }
+    window.__rafProbe = s
+    window.requestAnimationFrame = (cb) => { s.scheduled++; return orig((t) => { s.invoked++; return cb(t) }) }
+    const f = () => { s.frames++; orig(f) }
+    orig(f)
+  })
+  await sleep(300)
+  await page.evaluate(() => window.__mapStore.setState({ deckView: true }))
+  await sleep(700)
+  const o0 = await page.evaluate(() => ({ ...window.__rafProbe }))
+  await sleep(600)
+  const o1 = await page.evaluate(() => ({ ...window.__rafProbe }))
+  const inv = o1.invoked - o0.invoked
+  const frames = Math.max(1, o1.frames - o0.frames)
+  check(inv < 600, `3D 下打开船上视角后 rAF 没有指数爆炸（600ms 内 ${inv} 次回调，要求 <600；修前 0.5s 后每帧 419 万次）`)
+  check(inv / frames <= 24, `每帧回调数 ${(inv / frames).toFixed(1)}（修前每帧翻倍）`)
+  await page.evaluate(() => window.__mapStore.setState({ deckView: false }))
+  // 关甲板会卸载 DeckView（释放它那套 WebGL 资源），软件渲染下第一帧要重画整张 3D 海图，留足恢复时间
+  await sleep(2000)
+  const c0 = await page.evaluate(() => ({ ...window.__rafProbe }))
+  await sleep(1200)
+  const c1 = await page.evaluate(() => ({ ...window.__rafProbe }))
+  check(c1.invoked - c0.invoked >= 3 && c1.frames - c0.frames >= 1,
+    `关掉船上视角后 3D 帧循环还活着（1200ms 内 ${c1.invoked - c0.invoked} 次回调 / ${c1.frames - c0.frames} 帧；软件渲染一帧几百 ms，只判"还在跑"）`)
+}
+
+/*
+ * 不透明整屏面板盖住 3D 画布时，tick 应跳过绘制（与岸上、甲板同一条早退）。
+ * 2026-12-15 第 11 轮实测（`.workbuddy/_panel3d_probe.mjs`，Chrome 真 GPU）：
+ * 修前 3D 下开港口面板 / 帮助 / 航海志，1.5s 内仍是 21834 / 21755 / 21276 次 GL draw，
+ * 与没开面板（21834）一模一样；修后三个都是 0，关掉面板 1.5s 内恢复 21555 次。
+ */
+{
+  await page.evaluate(() => {
+    const gl = window.__map3d.renderer.getContext()
+    const s = { calls: 0 }
+    window.__panelGl = s
+    const oe = gl.drawElements.bind(gl); const oa = gl.drawArrays.bind(gl)
+    gl.drawElements = (...a) => { s.calls++; return oe(...a) }
+    gl.drawArrays = (...a) => { s.calls++; return oa(...a) }
+  })
+  await sleep(300)
+  const base0 = await page.evaluate(() => window.__panelGl.calls)
+  await sleep(800)
+  const base1 = await page.evaluate(() => window.__panelGl.calls)
+  check(base1 - base0 > 0, `无面板时 3D 在画（800ms 内 ${base1 - base0} 次 GL draw）`)
+  await page.evaluate(() => window.__gameStore.getState().setShowHelp(true))
+  await sleep(600)
+  const h0 = await page.evaluate(() => window.__panelGl.calls)
+  await sleep(800)
+  const h1 = await page.evaluate(() => window.__panelGl.calls)
+  check(h1 === h0, `不透明整屏面板盖住 3D 时停止绘制（帮助开着 800ms 内 ${h1 - h0} 次 GL draw；修前每 1.5s 两万多次）`)
+  await page.evaluate(() => window.__gameStore.getState().setShowHelp(false))
+  await sleep(1200)
+  const r0 = await page.evaluate(() => window.__panelGl.calls)
+  await sleep(800)
+  const r1 = await page.evaluate(() => window.__panelGl.calls)
+  check(r1 > r0, `关掉帮助后 3D 接着画（800ms 内 ${r1 - r0} 次 GL draw）`)
+}
+
 console.log(`\n结果：${pass} 通过 / ${fail} 失败`)
 if (errors.length) {
   console.log('\n运行时错误:')
