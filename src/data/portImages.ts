@@ -68,6 +68,25 @@ export function portThumb(port: number | Pick<Port, 'id' | 'region'>): string | 
 }
 
 /**
+ * 港口面板那张插图的取图（桌面列宽 18rem → 288×162，手机最多 max-w-md 448 宽）：
+ *   · 人在港里（`atPort`）—— 用全景大图。面板挂载时本就在为「上岸走走」预取
+ *     同一张 `harborBackdrop`（见 PortDetail 的 useEffect），这里是同一个 URL，
+ *     命中缓存 = 零额外字节，DPR2 下也够清晰；
+ *   · 只是在海图上点开远处港口看简介 —— 用 `portThumb`（400×225，12~29KB）。
+ *     远处港口的「上岸走走」按钮根本不存在，没必要为一张 288px 宽的卡片
+ *     拉 250~390KB 的全景图（还和地图请求抢带宽）。
+ *
+ * 两档都从 `HARBOR_BACKDROP_BY_ID` 那一份映射派生（`portImage` / `portThumb`），
+ * 不新增映射表 —— 同一个港在任何一屏上仍是同一张画。
+ */
+export function portPanelImage(
+  port: number | Pick<Port, 'id' | 'region'>,
+  atPort: boolean,
+): string | undefined {
+  return atPort ? portImage(port) : portThumb(port)
+}
+
+/**
  * 岸上视角的**整屏**背景，与上面那套 96px 缩略图分开取。
  *
  * 【为什么必须分开】面板里那张图只显示 96px 高，原生 800×220 插值到 1600×900

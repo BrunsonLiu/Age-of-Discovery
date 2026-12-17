@@ -12,7 +12,8 @@ import { tributeState } from '@/data/nations'
 import { OFFICERS } from '@/data/officers'
 import { CREW_CHARS } from '@/data/crewChars'
 import { officerPortrait, crewPortrait } from '@/data/portraits'
-import { portImage, harborBackdrop } from '@/data/portImages'
+import { portPanelImage } from '@/data/portImages'
+import { prefetchHarborBackdrop } from '@/utils/harborPrefetch'
 import { portServiceMul, escortRewardMul } from '@/utils/crewPerks'
 import { repairCost, taskGold, supplyCost, supplyAmounts, recruitOffer } from '@/utils/crewPerks'
 import { effectiveDelta } from '@/utils/effects'
@@ -163,13 +164,19 @@ export default function PortDetail() {
    * 预取只做两件事：拉模块、解码底图。它不改变 HarborView 自己的入场动画（那是设计），
    * 只是把"什么都没有"压到一帧内。判据见 test/e2e/harbor-enter-frames.mjs（量像素 stdev，
    * 不看代码怎么写）。
+   *
+   * 【只在真的能上岸时预取（2026-12-17）】原来条件只有 `if (!port) return`：
+   * 在海图上点任何一个远处港口看简介，也会顺手把 HarborView 分块 + 这一港
+   * 250~390KB 的全景图拉下来（`port` 随点选变化，每点一个就下一张）。
+   * 可「上岸走走」按钮只在 `isAtPort && !fleet.isSailing` 时渲染 —— 远处港口的
+   * 那些字节 100% 白下，还和地图请求抢带宽。现在判据与按钮完全同一个：
+   * 必须就站在这座港、且没在航行。
    */
   useEffect(() => {
-    if (!port) return
+    if (!port || fleet.currentPortId !== port.id || fleet.isSailing) return
     void import('@/components/harbor/HarborView')
-    const src = harborBackdrop(port)
-    if (src) { const im = new Image(); im.src = src }
-  }, [port])
+    prefetchHarborBackdrop(port.id)
+  }, [port, fleet.currentPortId, fleet.isSailing])
 
   /*
    * 换港就清掉「刚接下的回执」：否则在下一个港看见的是上一个港的委托，
@@ -202,7 +209,11 @@ export default function PortDetail() {
   const scholarsRep = factionRep.scholars ?? 0
   const canDonate = donatableRelics(collectedRelics, donatedRelics)
   const donateGain = donateFame(scholarsRep)
-  const portImg = portImage(port)
+  /*
+   * 面板插图：在港里用全景（预取里已经下过同一张 = 零额外字节），
+   * 远处看港用 400×225 缩略图（12~29KB）—— 见 data/portImages.portPanelImage。
+   */
+  const portImg = portPanelImage(port, isAtPort)
   // 筛选口径只有一处（utils/portTasks）：到港预取算的是同一批委托的航段
   const portTasks = portAvailableTasks({
     portId: port.id, activeTasks, completedTasks, day: fleet.day,
@@ -368,7 +379,7 @@ export default function PortDetail() {
           ? 'gap-3 md:grid-cols-[9rem_minmax(0,1fr)]'
           : 'gap-4 md:gap-6 md:grid-cols-[minmax(0,18rem)_minmax(0,1fr)]'}`}>
           <div className="min-w-0">
-            {/* 港口场景插图（C 组）：到港第一眼——按区域/建筑风格选图 */}
+            {/* 港口场景插图：在港看全景、远处看缩略图（同一个港、同一张画） */}
             {portImg && (
               /*
                * 【立绘要"装裱"】

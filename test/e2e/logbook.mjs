@@ -514,6 +514,14 @@ await dismissDialogue()
 await page.click('button[aria-label="帮助"]')
 const badPath = join(process.cwd(), SHOTS, 'save-bad.json')
 writeFileSync(badPath, 'not a save file')
+/*
+ * 帮助面板 2026-12-15 起是懒加载块（HelpPanel）：reload 之后点开要等 chunk
+ * 从缓存取回并上屏，紧接着 `page.$` 会偶发拿到 null（上一轮起两次挂在
+ * `input2.uploadFile` = Error: Cannot read properties of null）。
+ * 这里先等输入框真的出现 —— 测的是坏文件处理，不是"懒加载块多快".
+ */
+check(await until(() => !!document.querySelector('[data-testid="save-import-input"]'), 8000),
+  '帮助面板重新打开（导入坏文件前）')
 const input2 = await page.$('[data-testid="save-import-input"]')
 await input2.uploadFile(badPath)
 check(await until(() => document.body.innerText.includes('这不是存档文件')), '坏文件给出中文错误，不静默吞掉')

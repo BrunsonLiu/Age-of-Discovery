@@ -149,7 +149,8 @@ import { traitIcon, traitIconFallback } from '../src/data/badges'
 import { UI_ASSETS } from '../src/data/uiAssets'
 import { getStatusColor } from '../src/utils/resourceColor'
 import { FX_ASSETS, BG_ASSETS } from '../src/data/envAssets'
-import { harborBackdrop, portImage, portThumb } from '../src/data/portImages'
+import { harborBackdrop, portImage, portThumb, portPanelImage } from '../src/data/portImages'
+import { prefetchHarborBackdrop } from '../src/utils/harborPrefetch'
 import {
   DIALOGUE_SCRIPTS, OPENING_SCRIPT_ID, SPEAKERS,
   advanceDialogueIndex, getScript, getSpeaker,
@@ -3742,14 +3743,43 @@ console.log('== 29. 环境资产：海面/港口/天气层/结局背景 ==')
     assert(thumbCount === ports.length && totalKb <= 560,
       `${thumbCount} 张小图合计 ${totalKb}KB（大图那套是 6.3MB）`)
   }
-  // G 组天气层：四张 1024² 带透明通道（雨/雾/飞沫/云）—— alpha 是硬需求，丢了会出黑框
+  /*
+   * 特效贴图拆两档（2026-12-17）：
+   *   ① 整屏平铺的天气层 `fx_rain` / `fx_fog` —— WeatherFx 里 backgroundSize 1100 / 1200px，
+   *      一张铺满 1440 屏，必须 1024²；
+   *   ② 瞬态小特效 `fx_bow_wave` / `fx_cannon_flash` / `fx_water_spout` / `fx_hull_burst` ——
+   *      屏幕上最大只有 118px（船尾浪）、84~110px（中弹）、96（水柱）、88（炮口），
+   *      原来 4 张 1024² 共 1080KB，其中 fx_bow_wave 一张 430KB 是首屏级浪费。
+   *      2026-12-17 用 `scripts/shrink_images.mjs --only=fx` 重编码为 320²（4 张合计 159KB）。
+   *      下限 256（118px × 2 倍屏 = 236，不能比这更糊）、上限 512（别把 1024 原图放回来）。
+   * 两档都**必须带 alpha**：丢了会在海面上盖出黑框。
+   */
+  const FULLSCREEN_FX = new Set(['rain', 'fog'])
   for (const [key, url] of Object.entries(FX_ASSETS)) {
     const file = url.split('/').pop()!
     const p = join(pubDir, 'public', 'assets', 'fx', file)
-    assert(existsSync(p), `天气层 ${file}（${key}）存在`)
+    assert(existsSync(p), `特效 ${file}（${key}）存在`)
     const info = imageInfo(readFileSync(p))
-    assert(info.width === 1024 && info.height === 1024, `天气层 ${file} 为 1024×1024（实际 ${info.width}×${info.height}）`)
-    assert(info.alpha, `天气层 ${file} 带透明通道（${info.format}；丢了会在海面上盖出黑框）`)
+    if (FULLSCREEN_FX.has(key)) {
+      assert(info.width === 1024 && info.height === 1024,
+        `整屏天气层 ${file} 为 1024×1024（实际 ${info.width}×${info.height}）`)
+    } else {
+      assert(info.width === info.height && info.width >= 256 && info.width <= 512,
+        `小特效 ${file} 落盘 256~512 的正方形（实际 ${info.width}×${info.height}；显示 ≤118px，1024² 是白下载）`)
+    }
+    assert(info.alpha, `特效 ${file} 带透明通道（${info.format}；丢了会在海面上盖出黑框）`)
+  }
+  /*
+   * 4 张小特效合计体积上限：320² 实测 159KB；放 512² 也还在 350KB 内，
+   * 这条挡的是"又有人把 1024² 原图覆盖回来"（那种情况是 1080KB）。
+   */
+  {
+    const small = ['bowWave', 'cannonFlash', 'waterSpout', 'hullBurst'] as const
+    const kb = small.reduce((s, k) => {
+      const file = FX_ASSETS[k].split('/').pop()!
+      return s + readFileSync(join(pubDir, 'public', 'assets', 'fx', file)).length / 1024
+    }, 0)
+    assert(kb <= 400, `4 张小特效合计 ≤400KB（实际 ${kb.toFixed(0)}KB；1024² 原图是 1080KB）`)
   }
   // H 组结局背景：三张 1920×1080（不透明全幅背景）
   for (const [key, url] of Object.entries(BG_ASSETS)) {
@@ -21177,6 +21207,83 @@ console.log('== 30. 第七批素材：小游戏横幅 / 15 张事件插图 / 天
         .reduce((s, n) => s + statSync(join(pub, 'assets', 'scenes', `${n}.webp`)).size / 1024, 0))
     assert(kb <= 1800, `第七批 31 张 WebP 合计 ≤1800KB（实际 ${kb}KB；源 PNG 75.5MB）`)
   }
+}
+
+console.log('== 31. 加载口径：远处看港不拉全景图 / 岸上底图靠岸即预取 / 小特效不超采样 ==')
+{
+  /*
+   * ① 港口面板取图：在港用全景（预取已下过，零额外字节），远处看港用缩略图。
+   *    两个档位必须都从 HARBOR_BACKDROP_BY_ID 派生，且 21 个港逐港对得上。
+   */
+  for (const p of ports) {
+    const full = portImage(p.id)
+    const thumb = portThumb(p.id)
+    assert(!!full && !!thumb, `港 ${p.nameCn} 全景与缩略图都能取到`)
+    assert(portPanelImage(p.id, true) === full, `港 ${p.nameCn} 在港时面板走全景（与岸上同一张）`)
+    assert(portPanelImage(p.id, false) === thumb, `港 ${p.nameCn} 远处看港时面板走缩略图`)
+    assert(portPanelImage(p.id, false) !== portPanelImage(p.id, true), `港 ${p.nameCn} 远处/在港两档不同一档`)
+  }
+  const pdLoad = readFileSync(join(process.cwd(), 'src', 'components', 'panels', 'PortDetail.tsx'), 'utf8')
+  assert(/portPanelImage\(port, isAtPort\)/.test(pdLoad), 'PortDetail 面板插图走 portPanelImage(port, isAtPort)')
+  assert(/if \(!port \|\| fleet\.currentPortId !== port\.id \|\| fleet\.isSailing\) return/.test(pdLoad),
+    'PortDetail 的岸上预取只在「就在这座港且没在航行」时发生（远处点港不再白下 250~390KB）')
+  assert(/prefetchHarborBackdrop\(port\.id\)/.test(pdLoad), 'PortDetail 预取底图走 harborPrefetch（唯一入口）')
+  assert(!/new Image\(\);\s*im\.src/.test(pdLoad), 'PortDetail 不再自己 new Image（去重与口径只在 harborPrefetch）')
+
+  /*
+   * ② 岸上底图靠岸即预取：不走港口面板的上岸入口（靠岸邀请条 / 侧栏开关 / 键盘 A）
+   *    此前没有东西预取全景图。MainMap 必须在靠岸（非航行）时、地图画完后的空闲里取。
+   */
+  const mmLoad = readFileSync(join(process.cwd(), 'src', 'pages', 'MainMap.tsx'), 'utf8')
+  assert(/import \{ prefetchHarborBackdrop \} from '@\/utils\/harborPrefetch'/.test(mmLoad),
+    'MainMap 引入 harborPrefetch（预取逻辑只有一份）')
+  assert(/if \(dockedPortId == null \|\| fleet\.isSailing\) return/.test(mmLoad),
+    'MainMap 的岸上底图预取只在靠岸（非航行）时发生')
+  const mmHarborBlock = mmLoad.slice(mmLoad.indexOf('prefetchHarborBackdrop(dockedPortId)') - 700,
+    mmLoad.indexOf('prefetchHarborBackdrop(dockedPortId)') + 120)
+  assert(/whenMapDrawn\(/.test(mmHarborBlock), '岸上底图预取排在地图画出来之后')
+  assert(/requestIdleCallback/.test(mmHarborBlock), '岸上底图预取排进空闲回调（不抢首屏/操作）')
+  const hp = readFileSync(join(process.cwd(), 'src', 'utils', 'harborPrefetch.ts'), 'utf8')
+  assert(/harborBackdrop\(portId\)/.test(hp), 'harborPrefetch 取图走 portImages 的唯一映射')
+  assert(/const requested = new Set<string>\(\)/.test(hp) && /requested\.has\(src\)/.test(hp),
+    'harborPrefetch 对同一 URL 去重（PortDetail 与 MainMap 都调不留重复对象）')
+  assert(/im\.fetchPriority = 'low'/.test(hp) && hp.indexOf("im.fetchPriority = 'low'") < hp.indexOf('im.src = src'),
+    'harborPrefetch 的全景预取在赋值 src 前标 low 优先级（不与首屏在途字体/贴图抢下行）')
+  // 运行时：不传/无图时不抛错（node 环境没有 Image，要能安全返回）
+  let hpThrew = false
+  try { prefetchHarborBackdrop(-1) } catch { hpThrew = true }
+  assert(!hpThrew, 'prefetchHarborBackdrop 对未知港口是空操作（不抛错）')
+
+  /*
+   * ③ 小特效 4 张不再是 1024²：这里再钉一遍字节量级（详细尺寸/alpha 在上面的 FX 段）。
+   */
+  const fxDir = join(process.cwd(), 'public', 'assets', 'fx')
+  const smallFx = ['fx_bow_wave.webp', 'fx_cannon_flash.webp', 'fx_hull_burst.webp', 'fx_water_spout.webp']
+  for (const f of smallFx) {
+    const kb = statSync(join(fxDir, f)).size / 1024
+    assert(kb <= 80, `小特效 ${f} ≤80KB（实际 ${kb.toFixed(1)}KB；1024² 时最大 430KB）`)
+  }
+  for (const f of ['fx_rain.webp', 'fx_fog.webp']) {
+    const info = imageInfo(readFileSync(join(fxDir, f)))
+    assert(info.width === 1024 && info.height === 1024, `整屏天气层 ${f} 仍为 1024²（${info.width}×${info.height}）`)
+  }
+  const shrinkSrc = readFileSync(join(process.cwd(), 'scripts', 'shrink_images.mjs'), 'utf8')
+  assert(/key: 'fx'/.test(shrinkSrc) && /size: 320/.test(shrinkSrc),
+    'shrink_images.mjs 有 fx 档（320²，可复现）')
+  assert(/process\.env\.EDGE_PATH \?\?/.test(shrinkSrc),
+    'shrink_images.mjs 的浏览器路径可被 EDGE_PATH 覆盖（Edge headless 会静默退出）')
+
+  /*
+   * ④ 舰队「推荐航线」的高度上限只在 1024~1279 两栏窄屏生效：
+   *    390×844 实测两条航线 140px 被 max-h-32（128px）砍掉最后 12px，
+   *    列表里出现"只能滚 12px"的套娃滚动条（scroll-fade e2e 舰队[0] 140/128）。
+   *    <1024 单栏时整块面板本来就会滚，不该再套一层；≥1280 本来就不设上限。
+   */
+  const fpLoad = readFileSync(join(process.cwd(), 'src', 'components', 'panels', 'FleetPanel.tsx'), 'utf8')
+  assert(/ScrollFade className="space-y-1\.5 min-\[1024px\]:max-h-32 min-\[1280px\]:max-h-none/.test(fpLoad),
+    '舰队推荐航线：仅 1024~1279 两栏收 128px 上限（390 单栏不再出现 12px 套娃滚动条）')
+  assert(!/ScrollFade className="space-y-1\.5 max-h-32/.test(fpLoad),
+    '舰队推荐航线不再对单栏无条件 max-h-32')
 }
 
 console.log(`\n最终结果：${passed} 通过 / ${failed} 失败`)

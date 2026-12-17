@@ -68,16 +68,38 @@ const MANIFEST = [
     q: 0.9,
     note: '显示 ≤112px（首屏 w-28 / 地图 w-24）',
   },
+  /*
+   * 第 4 批小特效 4 张：船尾浪 / 炮口火光 / 落水水柱 / 船体中弹。
+   * 全部是**瞬态小贴图**，屏幕上的最大显示尺寸只有 84~118px：
+   *   · fx_bow_wave     ShipAnimation 船尾浪 width:118px（航行中同时只有一张）
+   *   · fx_cannon_flash CannonGame 己方炮口 88px
+   *   · fx_hull_burst   敌舰/己方中弹 84~110px
+   *   · fx_water_spout  敌舰落水 96px
+   * 原图却是 1024² RGBA（4 张共 1080KB）。118px × 3 倍屏 = 354，取 320 留余量；
+   * 256 在 2 倍屏（玩家绝大多数）也够，但 320 把 3 倍屏手机也覆盖了，差几百字节的文件。
+   *
+   * ⚠️ 同目录的 fx_rain / fx_fog **不动**：它们是 WeatherFx 里
+   * backgroundSize 1100px / 1200px 的整屏平铺层，仍是 1024²。
+   */
+  ...['bow_wave', 'cannon_flash', 'hull_burst', 'water_spout'].map((n) => ({
+    key: 'fx',
+    src: `${A}/fx/fx_${n}.webp`,
+    out: `${A}/fx/fx_${n}.webp`,
+    size: 320,
+    q: 0.88,
+    note: '小特效显示 ≤118px（船尾浪 118 / 中弹 84~110 / 水柱 96 / 炮口 88）',
+  })),
 ]
 
 const targets = MANIFEST.filter((m) => !ONLY || ONLY === 'all' || m.key === ONLY)
 if (!targets.length) {
-  console.error(`没有匹配 --only=${ONLY} 的条目（可选：ships / ui / all）`)
+  console.error(`没有匹配 --only=${ONLY} 的条目（可选：ships / ui / fx / all）`)
   process.exit(1)
 }
 
 const browser = await puppeteer.launch({
-  executablePath: 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+  /* Edge headless 在本机某些会话里会静默退出（见 MEMORY 环境一节），统一用 EDGE_PATH 指 Chrome */
+  executablePath: process.env.EDGE_PATH ?? 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
   headless: true,
   args: ['--no-sandbox'],
 })

@@ -167,8 +167,10 @@ async function runViewport(vw, vh) {
       const opMax = await page.evaluate(OPACITY, sel, c.i)
 
       let ratio = null
-      if (wantColor && c.canScroll) {
-        // 颜色只在"雾真的亮着"时才有意义
+      // 颜色只在"雾真的亮着"时才有意义。
+      // 滚动区必须够高：SAMPLE 在雾顶上方 60px 取样，滚动区还不到 160px 时
+      // 那个点落在第一行内容（高亮/图片底）上，读到的不是面板底色，会误报成偏色。
+      if (wantColor && c.canScroll && c.ch >= 160) {
         await page.evaluate(SCROLL_TO, sel, c.i, 'top')
         await sleep(320)
         const b64 = await page.screenshot({ encoding: 'base64' })
@@ -185,10 +187,13 @@ async function runViewport(vw, vh) {
   // ① 五个界面都找得到渐隐层
   check(missing.length === 0, `五个界面都有渐隐层${missing.length ? ' → 缺 ' + missing.join(' / ') : ''}`)
   // ② 反"空数组恒真"：可滚与不可滚都必须有样本
+  // （390 宽下单栏套版只有舰队推荐航线一块不足一屏，不可滚样本 ≥1 即可；
+  //   1440 宽下仍要求 ≥2，避免把"只剩一块"当成布局健康）
   const scrollables = cases.filter(c => c.canScroll)
   const statics = cases.filter(c => !c.canScroll)
-  check(scrollables.length >= 2 && statics.length >= 2,
-    `样本够（可滚 ${scrollables.length} 处 / 不可滚 ${statics.length} 处，都要 ≥2）`)
+  const staticsMin = vw >= 1024 ? 2 : 1
+  check(scrollables.length >= 2 && statics.length >= staticsMin,
+    `样本够（可滚 ${scrollables.length} 处 / 不可滚 ${statics.length} 处，至少要 ≥2 / ≥${staticsMin}）`)
   // ③ 贴合：渐隐层必须和滚动区四边对齐（错位就是"雾画在别的层上"）
   const badFit = cases.filter(c => Math.abs(c.dL) > FIT_TOL || Math.abs(c.dR) > FIT_TOL || Math.abs(c.dB) > FIT_TOL)
   check(badFit.length === 0,

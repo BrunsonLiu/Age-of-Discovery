@@ -41,6 +41,7 @@ import { DURATION, EASE_STANDARD, prefersReducedMotion } from '@/utils/motion'
 import { ports } from '@/data/ports'
 import { portAvailableTasks } from '@/utils/portTasks'
 import { prefetchLegGeometry, type LegPair } from '@/utils/routePrefetch'
+import { prefetchHarborBackdrop } from '@/utils/harborPrefetch'
 import { whenMapDrawn } from '@/utils/mapReady'
 
 /*
@@ -364,6 +365,30 @@ export default function MainMap() {
     if (legs.length === 0) return
     return whenMapDrawn(() => prefetchLegGeometry(legs))
   }, [landDataReady, dockedPortId, dockedDay, cargoGoodKey])
+
+  /*
+   * 靠岸之后（地图已画出来、空闲时）把这一港的岸上整屏底图先取回来。
+   *
+   * 【补的是哪条路】此前全景图只有 PortDetail 的 useEffect 在取 ——
+   * 从「靠岸邀请」条或侧栏/底栏常驻的海图↔岸上开关进岸上，都不经过港口面板，
+   * 图要等 HarborView 挂上那一刻才开始下（250~390KB，4G 上半秒以上），
+   * 屏幕只剩氛围渐变底。全景图是 HarborView 的入场底图，靠岸就该先取。
+   *
+   * 【为什么等 whenMapDrawn + 空闲】与 chunk 预取、航段预取同一条判据与同一档时机：
+   * 开局停在港里时不能抢 land.geojson / 首屏的带宽；靠岸那一刻地图早已画完，
+   * whenMapDrawn 立刻放行，再排一个空闲回调，不压玩家当下的操作。
+   */
+  useEffect(() => {
+    if (dockedPortId == null || fleet.isSailing) return
+    return whenMapDrawn(() => {
+      const ric = (window as unknown as {
+        requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number
+      }).requestIdleCallback
+      const go = () => prefetchHarborBackdrop(dockedPortId)
+      if (ric) ric(go, { timeout: 2000 })
+      else window.setTimeout(go, 300)
+    })
+  }, [dockedPortId, fleet.isSailing])
 
   // 刷新页面时 dialogueSeen 已存档，不重播。后续触发点（rival 遭遇等）照此模式加。
   //

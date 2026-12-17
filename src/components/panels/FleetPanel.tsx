@@ -563,12 +563,15 @@ export default function FleetPanel() {
                     【1280 起放开 128px 的高度上限】两栏之后右栏有富余，而列表仍只露两条、
                     还要在面板里再滚一次 —— 套娃滚动条是这一屏最差的体验。
                     1280 以上不设上限（这个港的推荐航线一般 3~6 条，全列得完）；
-                    窄屏保持不变，短屏上它是唯一能被压缩的块。
+                    短屏上它是唯一能被压缩的块。
                     【1024 不收上限会多滚 75px】1024 视口低（768 高、可视 663），
                     两栏之后这一屏就差最后一条航线的高度（实测溢出 75px）。
-                    所以上限只在 ≥1280 放开，1024 继续 max-h-32。
+                    所以上限只在 1024~1279 两栏窄屏保留。
+                    【<1024 单栏不设上限】390×844 实测：两条航线 140px，被 128px 砍掉最后
+                    12px，列表里出现一条"只能滚 12px"的套娃滚动条（scroll-fade e2e 量到
+                    舰队[0] 140/128）。单栏时整块面板本来就会滚，不该再套一层。
                   */}
-                  <ScrollFade className="space-y-1.5 max-h-32 min-[1280px]:max-h-none overflow-y-auto scroll-parchment">
+                  <ScrollFade className="space-y-1.5 min-[1024px]:max-h-32 min-[1280px]:max-h-none overflow-y-auto scroll-parchment">
                     {availableRoutes.map(route => {
                       const toPort = ports.find(p => p.id === route.toPortId)
                       /*
