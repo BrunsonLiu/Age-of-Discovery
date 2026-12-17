@@ -850,7 +850,12 @@ check(boatInfo && boatInfo.hasOars === 2, `艇里有两只桨（${boatInfo?.hasO
 check(boatInfo && boatInfo.x < -1.5 && Math.abs(boatInfo.z - 4.3) < 0.6, `小艇架在左舷腰部（x=${boatInfo?.x} z=${boatInfo?.z}）`)
 
 // 撞上去：从右舷侧往左（A 键）走，必须停在艇边而不是穿过去
-await page.evaluate(() => window.__deckWalk.set({ x: -0.4, z: 4.3, yaw: 0, pitch: -0.1 }))
+/*
+ * 起点 z=3.0（原 4.3）：货舱口现在有碰撞，后沿在 z=4.9（碰撞区 4.58 起）。
+ * 从 4.3 贴着艇侧往前只走 0.28 米就会撞上舱口围板 —— 不是艇挡的，量不出
+ * "沿艇侧能滑过去"。挪到艇身前段（z=3.0），滑行段 3.0→4.58 仍有 1.5 米。
+ */
+await page.evaluate(() => window.__deckWalk.set({ x: -0.4, z: 3.0, yaw: 0, pitch: -0.1 }))
 await sleep(400)
 const beforeCrash = await page.evaluate(() => window.__deckWalk.get())
 await page.keyboard.down('a')
@@ -868,6 +873,51 @@ await page.keyboard.up('w')
 await sleep(300)
 const afterSlide = await page.evaluate(() => window.__deckWalk.get())
 check(afterSlide.z > afterCrash.z + 0.3, `贴着艇侧还能往前走（z ${afterCrash.z.toFixed(2)} → ${afterSlide.z.toFixed(2)}）`)
+
+// ---- ⑤n2 货舱口：挡住去路，并且右侧走道绕得过去 ----
+/*
+ * 【为什么】舱口围板高 26 厘米、里面是格栅，第一版 stepWalk 没有舱口障碍：
+ * 从 (0.4, 3.6) 按 W 一直走到 z=7.92，像走过一张贴图。这里按真实键盘走两遍：
+ *  ① 正面顶上去 → 停在围板后沿（z≈4.58）而不是穿过去；
+ *  ② 从右侧走道（x≈2.6）直走 → 跨过舱口整段（z>7.6）→ 说明不是把整条甲板堵死。
+ */
+await page.evaluate(() => window.__deckWalk.set({ x: 0.4, z: 3.6, yaw: 0, pitch: -0.2 }))
+await sleep(400)
+await page.keyboard.down('w')
+await sleep(1800)
+await page.keyboard.up('w')
+await sleep(300)
+const hatchBlock = await page.evaluate(() => window.__deckWalk.get())
+check(hatchBlock.z < 4.9 && hatchBlock.z > 4.2 && Math.abs(hatchBlock.x - 0.4) < 0.05,
+  `货舱口挡住了去路（停在 z=${hatchBlock.z.toFixed(2)}，围板后沿 4.9）`)
+await page.evaluate(() => window.__deckWalk.set({ x: 2.6, z: 4.3, yaw: 0, pitch: -0.15 }))
+await sleep(400)
+await page.keyboard.down('w')
+await sleep(1600)
+await page.keyboard.up('w')
+await sleep(300)
+const hatchAround = await page.evaluate(() => window.__deckWalk.get())
+check(hatchAround.z > 7.6 && hatchAround.x > 2.2,
+  `从右侧走道绕过舱口（x=${hatchAround.x.toFixed(2)} z=${hatchAround.z.toFixed(2)}，舱口前沿 7.3）`)
+// 舱口在场景里的位置跟着 HATCH 走（z=6.1），不是只挪了碰撞矩形
+const hatchPos = await page.evaluate(() => {
+  const g = window.__deckScene.getObjectByName('ship-hatch-group')
+  return g ? { x: +g.position.x.toFixed(2), z: +g.position.z.toFixed(2) } : null
+})
+check(hatchPos && Math.abs(hatchPos.x - 0.4) < 0.01 && Math.abs(hatchPos.z - 6.1) < 0.01,
+  `舱口模型在 (0.4, 6.1)（实测 ${hatchPos?.x}, ${hatchPos?.z}）`)
+/*
+ * 长艇艇体：背光面靠自发光托底。
+ * 【为什么量 emissive】起始机位朝向船尾的那一面两块灯都照不到，材质没自发光时
+ * 实测 RGB (3,2,1) —— 甲板右侧一块楔形黑洞。这条守"托底还在"，不锁具体像素。
+ */
+const boatMat = await page.evaluate(() => {
+  const hull = window.__deckScene.getObjectByName('ship-longboat-hull')
+  const m = hull?.material
+  return m ? { emissive: m.emissive?.getHex?.() ?? 0, intensity: m.emissiveIntensity ?? 0 } : null
+})
+check(!!boatMat && boatMat.emissive > 0 && boatMat.intensity >= 0.5,
+  `长艇背光面有自发光托底（emissive=0x${(boatMat?.emissive ?? 0).toString(16)}, intensity=${boatMat?.intensity}）`)
 
 // ---- ⑤o 牲口栏：羊的只数必须等于"粮"算出来的数 ----
 /*

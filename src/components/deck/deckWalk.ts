@@ -1,6 +1,7 @@
 import { shipDeckAt, shipHalfWidthAt } from './shipModel'
 import { boatObstacle } from './deckBoat'
 import { penObstacle } from './deckPen'
+import { hatchObstacle } from './deckHatch'
 
 /**
  * 甲板行走的几何与移动（纯函数，可单测）。
@@ -62,15 +63,47 @@ export function clampToDeck(x: number, z: number): WalkPos {
   return { x: Math.min(halfW, Math.max(-halfW, x)), z: cz }
 }
 
+/** 轴对齐矩形障碍（小艇 / 牲口栏 / 货舱口） */
+interface RectObstacle {
+  minX: number
+  maxX: number
+  minZ: number
+  maxZ: number
+}
+
 /**
- * 一步移动：分轴推进 + 桅杆推离 + 小艇推离。
+ * 矩形障碍推离：进入矩形（外扩一个玩家半径）就沿**穿透最浅的那条边**推出去。
+ * 小艇、牲口栏、货舱口共用这一套 —— 贴着边走时能自然滑过去，不会"撞在中间动不了"。
+ */
+function pushOutRect(x: number, z: number, r: RectObstacle): WalkPos {
+  const x0 = r.minX - WALK_RADIUS_M
+  const x1 = r.maxX + WALK_RADIUS_M
+  const z0 = r.minZ - WALK_RADIUS_M
+  const z1 = r.maxZ + WALK_RADIUS_M
+  if (x > x0 && x < x1 && z > z0 && z < z1) {
+    const px0 = x - x0
+    const px1 = x1 - x
+    const pz0 = z - z0
+    const pz1 = z1 - z
+    const m = Math.min(px0, px1, pz0, pz1)
+    if (m === px0) x = x0
+    else if (m === px1) x = x1
+    else if (m === pz0) z = z0
+    else z = z1
+  }
+  return { x, z }
+}
+
+/**
+ * 一步移动：分轴推进 + 桅杆推离 + 小艇 / 牲口栏 / 货舱口推离。
  *
  * 【为什么要推离而不是挡住】三根桅杆在甲板正中，挡死的话玩家会被卡住，
  * 只能后退重走。推到圆周上（沿切向滑动）才走得动。
  *
- * 小艇在左舷腰部（见 `deckBoat`），是一个矩形障碍：进入就沿**穿透最浅的那条边**
- * 推出去 —— 这与桅杆的径向推离是同一个思路，贴着艇边走时能自然滑过去，
- * 不会"撞在中间动不了"。
+ * 小艇（`deckBoat`）、牲口栏（`deckPen`）、货舱口（`deckHatch`）都是矩形障碍：
+ * 进入就沿穿透最浅的那条边推出去 —— 与桅杆的径向推离同一个思路。
+ * 【舱口为什么不能再"空着"】围板有 26 厘米高、格栅下面就是货舱：第一版漏了它，
+ * 玩家能从舱口正中直线穿过去（实测 z 3.6 → 7.92）。
  */
 export function stepWalk(from: WalkPos, dx: number, dz: number): WalkPos {
   let x = from.x + dx
@@ -92,44 +125,11 @@ export function stepWalk(from: WalkPos, dx: number, dz: number): WalkPos {
     }
   }
 
-  // 小艇：矩形推离（加上玩家半径）
-  {
-    const b = boatObstacle()
-    const x0 = b.minX - WALK_RADIUS_M
-    const x1 = b.maxX + WALK_RADIUS_M
-    const z0 = b.minZ - WALK_RADIUS_M
-    const z1 = b.maxZ + WALK_RADIUS_M
-    if (x > x0 && x < x1 && z > z0 && z < z1) {
-      const px0 = x - x0
-      const px1 = x1 - x
-      const pz0 = z - z0
-      const pz1 = z1 - z
-      const m = Math.min(px0, px1, pz0, pz1)
-      if (m === px0) x = x0
-      else if (m === px1) x = x1
-      else if (m === pz0) z = z0
-      else z = z1
-    }
-  }
-
-  // 牲口栏：与小艇同一套矩形推离（对侧腰部的另一个"实心"东西）
-  {
-    const p = penObstacle()
-    const x0 = p.minX - WALK_RADIUS_M
-    const x1 = p.maxX + WALK_RADIUS_M
-    const z0 = p.minZ - WALK_RADIUS_M
-    const z1 = p.maxZ + WALK_RADIUS_M
-    if (x > x0 && x < x1 && z > z0 && z < z1) {
-      const px0 = x - x0
-      const px1 = x1 - x
-      const pz0 = z - z0
-      const pz1 = z1 - z
-      const m = Math.min(px0, px1, pz0, pz1)
-      if (m === px0) x = x0
-      else if (m === px1) x = x1
-      else if (m === pz0) z = z0
-      else z = z1
-    }
+  // 矩形障碍：小艇（左舷腰部）→ 牲口栏（右舷腰部）→ 货舱口（中前部）
+  for (const r of [boatObstacle(), penObstacle(), hatchObstacle()]) {
+    const p = pushOutRect(x, z, r)
+    x = p.x
+    z = p.z
   }
 
   return clampToDeck(x, z)

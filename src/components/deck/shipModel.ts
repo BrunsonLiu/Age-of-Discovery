@@ -12,6 +12,7 @@ import {
 import { ANCHOR_LEN, ANCHOR_SIDE, ANCHOR_STOCK, anchorPose, HAWSE_Y, HAWSE_Z } from './deckAnchor'
 import { BOAT, boatHull, boatKeelLift } from './deckBoat'
 import { PEN, PEN_SPOTS, penLivestock } from './deckPen'
+import { HATCH } from './deckHatch'
 import { hash01 } from './deckCoast'
 import { mergeStaticChildren } from './mergeStatic'
 import { sailorIdle, SAILOR_POSES, SAILOR_STATIONS } from './deckCrew'
@@ -957,7 +958,8 @@ export function createDeckShip(): DeckShip {
    */
   const hatch = new THREE.Group()
   hatch.name = 'ship-hatch-group'
-  hatch.position.set(0.4, shipDeckAt(5.6) + 0.03, 5.6)
+  // 位置与尺寸来自 `deckHatch`（与行走碰撞同一份）：模型挪了，挡人的矩形必须跟着挪
+  hatch.position.set(HATCH.x, shipDeckAt(HATCH.z) + 0.03, HATCH.z)
   {
     // 舱口围板（coaming）+ 格栅：四根边梁 + 8 根横条
     const coamingMat = woodDark
@@ -989,7 +991,7 @@ export function createDeckShip(): DeckShip {
     hatch.add(hit)
   }
   // 舱口：占地 3.0×2.4，阴影略大一圈（光总有一点绕射）
-  addShadow(group, 0.4, shipDeckAt(5.6) + 0.05, 5.6, 1.85, 1.5)
+  addShadow(group, HATCH.x, shipDeckAt(HATCH.z) + 0.05, HATCH.z, 1.85, 1.5)
   group.add(hatch)
 
   /*
@@ -2340,6 +2342,14 @@ export function createDeckShip(): DeckShip {
     const hull = new THREE.Mesh(hullGeo, new THREE.MeshStandardMaterial({
       // 比船壳亮一档：艇在桅影里，用船壳的木色会读成"一条黑槽"（实测截图）
       color: 0x7a5a36, roughness: 0.88, metalness: 0.04, side: THREE.DoubleSide,
+      /*
+       * 【背光那一侧原来是一整块纯黑】月光在船首前方、补光在镜头后上方，
+       * 长艇朝向船尾 / 右舷的外板两面都不受光，只剩环境光 —— 起始机位实测
+       * RGB (3,2,1)，在甲板上是一块楔形黑洞（与船壳同一条经验，hullMat 也靠
+       * emissive 托底）。抬一点暖棕自发光：背光面读得出木板，而不是一个洞口。
+       */
+      emissive: 0x2e2014,
+      emissiveIntensity: 0.9,
     }))
     hull.name = 'ship-longboat-hull'
     boat.add(hull)

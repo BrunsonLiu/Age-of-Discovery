@@ -59,6 +59,7 @@ import { componentAreas, majorLand } from '../src/utils/shoreBand'
 import { clampToDeck, deckEyeY, deckWalkHalfWidth, isOnDeck, stepWalk, WALK_RADIUS_M } from '../src/components/deck/deckWalk'
 import { BOAT, BOAT_ARC, BOAT_STATIONS, boatHull, boatKeelLift, boatObstacle, boatRailGap } from '../src/components/deck/deckBoat'
 import { PEN, PEN_SPOTS, penLivestock, penObstacle } from '../src/components/deck/deckPen'
+import { HATCH, hatchObstacle } from '../src/components/deck/deckHatch'
 import { pickScale, SCALE_MAX_PX, SCALE_MIN_PX, SCALE_STEPS, scaleHint } from '../src/utils/scaleBar'
 import {
   circleLatLngs, MIN_RING_NM, pickRingDays, RING_DAY_CANDIDATES, RING_MAX_PX, RING_MIN_PX, RING_SEGMENTS, ringRadii,
@@ -20878,6 +20879,96 @@ console.log('== 阴影类型直接用 PCFShadowMap（three 0.186 已移除 PCFSo
     'map3d-check 在能拿到预编译快照的环境（真 GPU 有并行编译扩展）断言首帧新增 program ≤ 4')
   assert(chkShadow.includes('KHR_parallel_shader_compile') && chkShadow.includes('软件渲染无'),
     'map3d-check 说明软件渲染（swiftshader）没有 KHR_parallel_shader_compile、prewarm 分支不执行（不冒充覆盖）')
+}
+
+console.log('== 货舱口：挡得住人、右侧绕得过去、长艇背光面不再是黑洞（12-15 第 15 轮）==')
+/*
+ * 【这一轮抓到的两个真缺陷】
+ *  ① `stepWalk` 只推离桅杆 / 小艇 / 牲口栏，**货舱口没有碰撞**：实测从 (0.4, 3.6) 按 W
+ *     直穿到 z=7.92，横跨整个 3×2.4 米的舱口（围板高 26 厘米，人却像走过一张贴图）。
+ *  ② 长艇背光那一侧是**纯黑楔形**：月光在船首前方、补光在镜头后上方，朝向船尾 / 右舷的
+ *     外板两面都不受光，起始机位实测 RGB (3,2,1)、暗区（亮度<8）占 20.2%。艇体材质补了
+ *     暖棕自发光后同一区域 RGB (45,34,24)、暗区 2.9%。
+ * 另外舱口与牲口栏的净距原来只有 0.5 米（< 玩家直径 0.64）：一旦舱口有了碰撞，右侧
+ * 绕过舱口的走道会被两个矩形在 z 上叠死。所以舱口 z 挪到 6.1（净距 1.0 米），这里守
+ * "右侧走道真的走得过去"，而不是只守"推得开"。
+ */
+{
+  const h = hatchObstacle()
+  // ① 几何：围板外沿 3.0 × 2.4（x −1.1..1.9、z 4.9..7.3），与 shipModel 的围板同源
+  assert(HATCH.halfX === 1.5 && HATCH.halfZ === 1.2, `舱口占位 3.0 × 2.4 米（half ${HATCH.halfX} × ${HATCH.halfZ}）`)
+  assert(h.minX === HATCH.x - 1.5 && h.maxX === HATCH.x + 1.5 && h.minZ === HATCH.z - 1.2 && h.maxZ === HATCH.z + 1.2,
+    'hatchObstacle() 是围板外沿的轴对齐矩形')
+  assert(Math.abs(h.maxX - 1.9) < 1e-9 && Math.abs(h.minX + 1.1) < 1e-9,
+    `舱口横跨 x −1.1..1.9（实测 ${h.minX.toFixed(2)}..${h.maxX.toFixed(2)}）`)
+
+  // ② 与其它东西的关系：不压小艇、不压主桅 / 前桅，右侧走道够宽
+  const boat = boatObstacle()
+  const pen = penObstacle()
+  const overlap = (a: typeof boat, b: typeof boat) => a.minX < b.maxX && a.maxX > b.minX && a.minZ < b.maxZ && a.maxZ > b.minZ
+  assert(!overlap(h, boat), '舱口与小艇的占位不重叠')
+  assert(!overlap(h, pen), '舱口与牲口栏的占位不重叠')
+  const mastFrontGap = 11 - h.maxZ
+  const mastMainGap = h.minZ - 1
+  assert(mastFrontGap > 1.15 && mastMainGap > 1.15,
+    `舱口在两根桅杆之间（离主桅 ${mastMainGap.toFixed(2)}、离前桅 ${mastFrontGap.toFixed(2)} 米，均 > 1.15）`)
+  const rightCorridor = deckWalkHalfWidth(HATCH.z) - (h.maxX + WALK_RADIUS_M)
+  assert(rightCorridor > 1.0, `舱口右侧走道宽 ${rightCorridor.toFixed(2)} 米（> 1.0）`)
+  // 栏子与舱口之间必须留出"能站一个人"的横向通路：两个碰撞区（已含半径）之间至少 0.3 米
+  const band = (h.minZ - WALK_RADIUS_M) - (pen.maxZ + WALK_RADIUS_M)
+  assert(band > 0.3, `牲口栏与舱口之间留出 ${band.toFixed(2)} 米通路（> 0.3）`)
+
+  // ③ 直穿：从舱口后沿外 (0.4, 3.6) 一直按 +z 走 —— 必须停在围板后沿，而不是走到 7.9
+  let p = { x: 0.4, z: 3.6 }
+  for (let i = 0; i < 120; i++) p = stepWalk(p, 0, 2.4 * 0.016)
+  assert(Math.abs(p.z - (h.minZ - WALK_RADIUS_M)) < 1e-9 && Math.abs(p.x - 0.4) < 1e-9,
+    `直穿舱口被挡在围板后沿（停在 z=${p.z.toFixed(2)}，期望 ${(h.minZ - WALK_RADIUS_M).toFixed(2)}）`)
+  // 贴边推进也不会被挤进去
+  const edge = stepWalk({ x: 0.4, z: 4.4 }, 0, 0.5)
+  assert(Math.abs(edge.z - (h.minZ - WALK_RADIUS_M)) < 1e-9 && Math.abs(edge.x - 0.4) < 1e-9,
+    `从后沿顶进去沿 z 推回（z=${edge.z.toFixed(2)}）`)
+  // 从两侧撞进去：沿 x 推到围板外沿 + 半径
+  const pushR = stepWalk({ x: 1.5, z: HATCH.z }, 0.4, 0)
+  assert(Math.abs(pushR.x - (h.maxX + WALK_RADIUS_M)) < 1e-9 && Math.abs(pushR.z - HATCH.z) < 1e-9,
+    `从中央往右舷撞舱口被推到 x=${pushR.x.toFixed(2)}（围板右沿 + 半径）`)
+  const pushL = stepWalk({ x: -0.5, z: HATCH.z }, -0.4, 0)
+  assert(Math.abs(pushL.x - (h.minX - WALK_RADIUS_M)) < 1e-9 && Math.abs(pushL.z - HATCH.z) < 1e-9,
+    `往左舷撞舱口被推到 x=${pushL.x.toFixed(2)}（围板左沿 − 半径）`)
+
+  // ④ 绕得过去：右侧走道 x=2.6 从 z=4.3 一路走到船首方向（必须跨过舱口整段）
+  let q = { x: 2.6, z: 4.3 }
+  for (let i = 0; i < 200; i++) q = stepWalk(q, 0, 2.4 * 0.016)
+  assert(q.z > 9, `右侧走道能绕过舱口（z 4.3 → ${q.z.toFixed(2)}，舱口前沿 ${h.maxZ.toFixed(2)}）`)
+  // 从中央走道斜着往右上也能绕过栏子与舱口（真实按 W+D 的那条路线）
+  let r = { x: 0.6, z: 3.0 }
+  for (let i = 0; i < 400; i++) r = stepWalk(r, 1.6 * 0.016, 1.6 * 0.016)
+  assert(r.z > 9 && r.x > h.maxX + WALK_RADIUS_M - 1e-6,
+    `斜着往右绕行能走到舱口前方（x=${r.x.toFixed(2)} z=${r.z.toFixed(2)}）`)
+
+  // ⑤ 源码守卫：模型与碰撞同一份坐标、stepWalk 真的读了 hatchObstacle()
+  const walkSrc = readFileSync(join(process.cwd(), 'src', 'components', 'deck', 'deckWalk.ts'), 'utf8')
+  assert(/hatchObstacle\(\)/.test(walkSrc), 'stepWalk 真的读了舱口的占位矩形')
+  assert(/for \(const r of \[boatObstacle\(\), penObstacle\(\), hatchObstacle\(\)\]\)/.test(walkSrc),
+    '小艇 / 牲口栏 / 舱口走同一套矩形推离')
+  const smSrc = readFileSync(join(process.cwd(), 'src', 'components', 'deck', 'shipModel.ts'), 'utf8')
+  assert(/hatch\.position\.set\(HATCH\.x, shipDeckAt\(HATCH\.z\) \+ 0\.03, HATCH\.z\)/.test(smSrc),
+    '舱口模型位置直接读 deckHatch 的 HATCH（不再写第二份 0.4 / 5.6）')
+  assert(/addShadow\(group, HATCH\.x, shipDeckAt\(HATCH\.z\) \+ 0\.05, HATCH\.z,/.test(smSrc),
+    '舱口接触暗部也读同一个 HATCH')
+  assert(!/hatch\.position\.set\(0\.4, shipDeckAt\(5\.6\)/.test(smSrc), 'shipModel 里没有残留旧舱口坐标')
+
+  // ⑥ 长艇背光面：艇体材质必须有自发光托底（否则背光外板在 ACES 下就是纯黑）
+  const hullIdx = smSrc.indexOf('color: 0x7a5a36')
+  assert(hullIdx > 0, '找得到长艇艇体材质（color 0x7a5a36）')
+  const hullBlock = smSrc.slice(hullIdx, hullIdx + 900)
+  assert(/emissive:\s*0x2e2014/.test(hullBlock) && /emissiveIntensity:\s*0\.9/.test(hullBlock),
+    '长艇艇体材质带暖棕自发光（emissive 0x2e2014 / 0.9）')
+  assert(/背光/.test(hullBlock) && /纯黑/.test(hullBlock), '注释里写清为什么要有自发光（背光纯黑）')
+  // —— e2e 行为判据留在 deck-view.mjs（穿过舱口被挡、右侧绕行、艇体 emissive） ——
+  const e2e = readFileSync(join(process.cwd(), 'test', 'e2e', 'deck-view.mjs'), 'utf8')
+  assert(e2e.includes('货舱口挡住了去路') && e2e.includes('从右侧走道绕过舱口'),
+    'deck-view e2e 真的按 W 撞舱口、并从右侧绕过去')
+  assert(e2e.includes('长艇背光面有自发光托底'), 'deck-view e2e 检查长艇艇体 emissive')
 }
 
 console.log(`\n最终结果：${passed} 通过 / ${failed} 失败`)
