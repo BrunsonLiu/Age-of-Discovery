@@ -318,6 +318,10 @@ if (HARBOR) {
     const { events } = await import('/Age-of-Discovery/src/data/events.ts')
     const e = events.find((x) => (x.choices ?? []).some((c) => c.miniGame === 'cannon'))
     if (!e) throw new Error('没有带 cannon 的事件，先查 data/events.ts')
+    // 选项按钮上印的是事件自己的文案（不一定是「迎战」）：从数据里取那一条的 text 来点，
+    // 以后改文案或调换 cannon 事件顺序就不会再找不到按钮。
+    const cannonChoice = e.choices.find((c) => c.miniGame === 'cannon')
+    window.__cannonChoiceText = cannonChoice.text
     window.__gameStore.setState({
       showHelp: false, activePanel: null, tutorialStep: -1,
       gamePhase: 'event', currentEvent: e, choiceIndex: null,
@@ -325,10 +329,14 @@ if (HARBOR) {
   })
   await page.waitForFunction(() => !!document.querySelector('[data-testid="event-description"]'), { timeout: 30000 })
   await sleep(900)
-  await page.evaluate(() => {
-    const b = [...document.querySelectorAll('button')].find((x) => /迎战/.test(x.textContent || ''))
-    b?.click()
+  const clickedCannon = await page.evaluate(() => {
+    const want = window.__cannonChoiceText
+    const b = [...document.querySelectorAll('button')].find((x) => (x.textContent || '').includes(want))
+    if (!b) return false
+    b.click()
+    return true
   })
+  if (!clickedCannon) throw new Error('事件卡上没找到 cannon 选项按钮')
   await page.waitForFunction(() => !!document.querySelector('[data-testid="minigame-start"]'), { timeout: 30000 })
   await sleep(600)
   /*

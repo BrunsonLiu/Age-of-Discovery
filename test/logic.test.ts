@@ -143,7 +143,9 @@ import { arrivalCountAt, clueCenter, hasAnyService, latestArrivalAt, previousArr
 import type { LogbookEntry } from '../src/types'
 import { SHIP_SPRITES, SPECIAL_SPRITES, shipSprite } from '../src/data/shipSprites'
 import { crewPortrait, officerPortrait, rivalPortrait } from '../src/data/portraits'
-import { sceneImage, shouldUseSceneImage } from '../src/data/sceneImages'
+import { sceneImage, shouldUseSceneImage, SCENE_IMAGES } from '../src/data/sceneImages'
+import { miniGameArt, MINI_GAME_ART } from '../src/data/miniGameArt'
+import { traitIcon, traitIconFallback } from '../src/data/badges'
 import { UI_ASSETS } from '../src/data/uiAssets'
 import { getStatusColor } from '../src/utils/resourceColor'
 import { FX_ASSETS, BG_ASSETS } from '../src/data/envAssets'
@@ -264,7 +266,7 @@ import {
 import { shadeFaces as shadeHarbor } from '../src/components/deck/harborModel'
 import { harborMood, starFieldCss, QUAY_LAMPS, QUAY_POSTS as testQuayPosts } from '../src/utils/harborMood'
 import { legendDistanceNm } from '../src/data/nations'
-import { logbookArt } from '../src/data/logbookArt'
+import { logbookArt, logbookTabArt } from '../src/data/logbookArt'
 import { cloudDriftRadPerSec } from '../src/components/deck/cloudBillboards'
 import { quayGulls, quayWalkers } from '../src/components/harbor/quayLife'
 import {
@@ -20969,6 +20971,212 @@ console.log('== 货舱口：挡得住人、右侧绕得过去、长艇背光面�
   assert(e2e.includes('货舱口挡住了去路') && e2e.includes('从右侧走道绕过舱口'),
     'deck-view e2e 真的按 W 撞舱口、并从右侧绕过去')
   assert(e2e.includes('长艇背光面有自发光托底'), 'deck-view e2e 检查长艇艇体 emissive')
+}
+
+/*
+ * 第七批素材（2026-12-17，第 16 轮）：31 张 PNG（75.5MB）→ 31 张 WebP（1.63MB）。
+ * 四组接线各钉一条到"真的挂上了"这一层：
+ *   A 小游戏横幅  7 张 960×336 + MiniGameOverlay 的开场横幅 / 进行中压暗底图
+ *   B 事件插图    15 张 1200×675 + 15 条事件改挂 + 全表「一张图最多 2 条事件共用」
+ *   C 天赋徽章    5 张 128×128 透明底 + badges.ts 指向 traits/<id>.webp（SVG 留兜底）
+ *   D 航海志页头  4 张 240×150（与成就三张段头同规格）+ 四页 PageHead 挂上静物
+ */
+console.log('== 30. 第七批素材：小游戏横幅 / 15 张事件插图 / 天赋徽章 / 航海志页头（12-17 第 16 轮）==')
+{
+  const pub = join(process.cwd(), 'public')
+
+  /* ---------- A. 小游戏横幅（7 张） ---------- */
+  {
+    const ids = Object.keys(MINI_GAME_ART).sort()
+    assert(ids.length === 7, `小游戏横幅映射 7 条（实际 ${ids.length}）`)
+    for (const id of ids) {
+      const u = miniGameArt(id as Parameters<typeof miniGameArt>[0])
+      assert(!!u && u.endsWith(`/assets/minigames/mg_${id}.webp`),
+        `小游戏 ${id} 的横幅指向 mg_${id}.webp（实际 ${u}）`)
+      const p = join(pub, 'assets', 'minigames', `mg_${id}.webp`)
+      assert(existsSync(p), `小游戏横幅 mg_${id}.webp 存在`)
+      const buf = readFileSync(p)
+      const info = imageInfo(buf)
+      assert(info.format === 'webp' && info.width === 960 && info.height === 336,
+        `小游戏横幅 ${id} 为 960×336 WebP（实际 ${info.format} ${info.width}×${info.height}）`)
+      assert(!info.alpha, `小游戏横幅 ${id} 不透明（清单硬要求）`)
+      assert(buf.length / 1024 <= 60, `小游戏横幅 ${id} ≤60KB（实际 ${Math.round(buf.length / 1024)}KB）`)
+      const kb = buf.length / 1024
+      assert(kb >= 20, `小游戏横幅 ${id} 有实际画面不是占位（${Math.round(kb)}KB）`)
+    }
+    assert(miniGameArt(null) === undefined && miniGameArt(undefined) === undefined,
+      '没有 gameId 就不出横幅（调用方据此不出图）')
+    // 7 个小游戏的文案表与横幅表是同一组键：加了新玩法却忘画图会在上面先红
+    assert(Object.keys(MINI_GAME_COPY).sort().join(',') === ids.join(','),
+      '横幅表与 MINI_GAME_COPY 是同一组 7 个玩法')
+    // 源码守卫：横幅在文档流里（不压正文）、进行中底图绝对定位（不涨高度）
+    const ovSrc = readFileSync(join(process.cwd(), 'src', 'components', 'events', 'MiniGameOverlay.tsx'), 'utf8')
+    assert(/data-testid="minigame-banner"/.test(ovSrc), '开场屏有横幅位（minigame-banner）')
+    assert(/data-testid="minigame-bg"/.test(ovSrc), '进行中有压暗底图位（minigame-bg）')
+    assert(/phase === 'intro' && art &&/.test(ovSrc), '横幅只在开场屏出现')
+    assert(/phase === 'running' && \(/.test(ovSrc) && /pointer-events-none absolute inset-0/.test(ovSrc),
+      '进行中底图是绝对定位 + 不接指针（不抢控件点击）')
+    assert(/aspect-\[1200\/420\]/.test(ovSrc), '横幅按源图 1200:420 的比例（480 宽面板 → 478×167，零裁切）')
+    // —— 几何判据（横幅不压正文 / 短视口能滚）由 e2e minigame-art.mjs 实测 ——
+    const e2e = readFileSync(join(process.cwd(), 'test', 'e2e', 'minigame-art.mjs'), 'utf8')
+    assert(e2e.includes('横幅不压正文') && e2e.includes('短视口能滚到开始按钮'),
+      'minigame-art e2e 实测：横幅不压正文、短视口能滚到开始按钮')
+  }
+
+  /* ---------- B. 事件插图（15 张 d34-d48） ---------- */
+  {
+    // d 编号 → 新 key（与《视觉资产Prompt清单_第七批.md》B 组表一致）
+    const NEW_SCENES: Array<[string, number]> = [
+      ['pirate_redsail', 34], ['blackbeard', 35], ['merchant_chase', 36], ['message_bottle', 37],
+      ['chart_east', 38], ['island_feast', 39], ['coral_starchart', 40], ['treasure_fleet', 41],
+      ['armada_wreck', 42], ['rotten_planks', 43], ['home_letter', 44], ['priest_confession', 45],
+      ['juan_skiff', 46], ['chef_spice', 47], ['brethren_bonfire', 48],
+    ]
+    // 事件 id → 新 key（15 条：从 pirate_board / chart_unknown / island / navy / chart / ghostship / smuggle_night / festival 拆出）
+    const EXPECT_EVENT: Record<number, string> = {
+      9: 'pirate_redsail', 218: 'blackbeard', 254: 'merchant_chase',
+      216: 'message_bottle', 206: 'chart_east',
+      219: 'island_feast', 238: 'coral_starchart',
+      217: 'treasure_fleet', 221: 'armada_wreck',
+      220: 'rotten_planks', 240: 'home_letter',
+      242: 'priest_confession', 241: 'juan_skiff',
+      239: 'chef_spice', 232: 'brethren_bonfire',
+    }
+    for (const [key, n] of NEW_SCENES) {
+      const u = sceneImage(key)
+      assert(!!u && u.endsWith(`/assets/scenes/d${n}.webp`), `场景 ${key} → d${n}.webp（实际 ${u}）`)
+      // 兜底：拆出来的 key 必须在 EventScene 注册表里，否则 404 时回退到通用海面而不是同场景手绘
+      assert(SCENE_KEYS.includes(key), `场景 ${key} 在 EventScene 注册表里有兜底画`)
+      const p = join(pub, 'assets', 'scenes', `d${n}.webp`)
+      assert(existsSync(p), `场景 d${n}.webp 存在`)
+      const buf = readFileSync(p)
+      const info = imageInfo(buf)
+      assert(info.format === 'webp' && info.width === 1200 && info.height === 675,
+        `场景 d${n} 为 1200×675 WebP（实际 ${info.format} ${info.width}×${info.height}）`)
+      assert(info.format === 'webp' && !info.alpha, `场景 d${n} 不透明`)
+      assert(buf.length / 1024 <= 160, `场景 d${n} ≤160KB（实际 ${Math.round(buf.length / 1024)}KB）`)
+    }
+    for (const [idStr, key] of Object.entries(EXPECT_EVENT)) {
+      const ev = events.find(e => e.id === Number(idStr))
+      assert(!!ev && ev.sceneKey === key, `事件 #${idStr} 改挂 ${key}（实际 ${ev?.sceneKey}）`)
+    }
+    /*
+     * 三条总账（清单「单测加」原话）：
+     *   ① 每个事件 sceneKey 都有真图；
+     *   ② 每张图都有事件用；
+     *   ③ 同一张图最多被 2 条事件共用。
+     */
+    const usage = new Map<string, number[]>()
+    for (const e of events) {
+      const u = sceneImage(e.sceneKey)
+      assert(!!u, `事件 #${e.id} 的 sceneKey ${e.sceneKey} 有真图地址`)
+      if (u) {
+        const arr = usage.get(e.sceneKey) ?? []
+        arr.push(e.id)
+        usage.set(e.sceneKey, arr)
+      }
+    }
+    const over = [...usage.entries()].filter(([, ids]) => ids.length > 2)
+    assert(over.length === 0,
+      `同一张场景图最多被 2 条事件共用（超出：${over.map(([k, ids]) => `${k}×${ids.length}(#${ids.join('/#')})`).join(', ') || '无'}）`)
+    const unused = Object.keys(SCENE_IMAGES).filter(k => !usage.has(k))
+    assert(unused.length === 0, `每张场景图都有事件在用（闲置：${unused.join(', ') || '无'}）`)
+    assert(Object.keys(SCENE_IMAGES).length === 48 && usage.size === 48,
+      `48 个 sceneKey 全部在用（映射 ${Object.keys(SCENE_IMAGES).length} / 事件用到 ${usage.size}）`)
+    // 旧的 8 个复用大户拆完只剩这些：与清单 B 组表「原 key 剩下谁」逐条对账
+    const remain = (k: string) => events.filter(e => e.sceneKey === k).map(e => e.id).sort((a, b) => a - b)
+    assert(remain('pirate_board').join(',') === '2,243', `pirate_board 只剩 #2/#243（实际 ${remain('pirate_board').join('/')}）`)
+    assert(remain('chart_unknown').join(',') === '204,205', `chart_unknown 只剩 #204/#205（实际 ${remain('chart_unknown').join('/')}）`)
+    assert(remain('island').join(',') === '4', `island 只剩 #4（实际 ${remain('island').join('/')}）`)
+    assert(remain('navy').join(',') === '5', `navy 只剩 #5（实际 ${remain('navy').join('/')}）`)
+    assert(remain('chart').join(',') === '12', `chart 只剩 #12（实际 ${remain('chart').join('/')}）`)
+    assert(remain('ghostship').join(',') === '202,203', `ghostship 只剩 #202/#203（实际 ${remain('ghostship').join('/')}）`)
+    assert(remain('smuggle_night').join(',') === '208,209', `smuggle_night 只剩 #208/#209（实际 ${remain('smuggle_night').join('/')}）`)
+    assert(remain('festival').join(',') === '210', `festival 只剩 #210（实际 ${remain('festival').join('/')}）`)
+    // d01-d48 场地图一张不缺
+    const missingFiles = Array.from({ length: 48 }, (_, i) => `d${String(i + 1).padStart(2, '0')}.webp`)
+      .filter(f => !existsSync(join(pub, 'assets', 'scenes', f)))
+    assert(missingFiles.length === 0, `d01-d48 场景图齐全（缺：${missingFiles.join(', ') || '无'}）`)
+  }
+
+  /* ---------- C. 天赋徽章（5 张） ---------- */
+  {
+    for (const id of ['merchant', 'bulwark', 'leader', 'explorer', 'surgeon']) {
+      const u = traitIcon(id)
+      assert(u.endsWith(`/assets/traits/${id}.webp`), `天赋 ${id} 图标指向 traits/${id}.webp（实际 ${u}）`)
+      const fb = traitIconFallback(id)
+      assert(fb.endsWith(`/assets/ui/trait_${id}.svg`), `天赋 ${id} 兜底仍是 ui/trait_${id}.svg（实际 ${fb}）`)
+      const p = join(pub, 'assets', 'traits', `${id}.webp`)
+      assert(existsSync(p), `天赋徽章 ${id}.webp 存在`)
+      const buf = readFileSync(p)
+      const info = imageInfo(buf)
+      assert(info.format === 'webp' && info.width === 128 && info.height === 128,
+        `天赋徽章 ${id} 为 128×128 WebP（实际 ${info.format} ${info.width}×${info.height}）`)
+      assert(info.alpha, `天赋徽章 ${id} 带透明底（源 1254² RGBA）`)
+      assert(buf.length / 1024 <= 16, `天赋徽章 ${id} ≤16KB（实际 ${Math.round(buf.length / 1024)}KB）`)
+      // 兜底文件必须还在（清单：原 SVG 留着做兜底）
+      assert(existsSync(join(pub, 'assets', 'ui', `trait_${id}.svg`)), `兜底 SVG trait_${id}.svg 还在`)
+    }
+    assert(traitIcon('nope').endsWith('traits/merchant.webp'), '未知天赋 id 回退 merchant（WebP）')
+    assert(traitIconFallback('nope').endsWith('ui/trait_merchant.svg'), '未知天赋 id 的兜底回退 merchant（SVG）')
+    const badgeSrc = readFileSync(join(process.cwd(), 'src', 'components', 'ui', 'Badge.tsx'), 'utf8')
+    assert(/traitIconFallback/.test(badgeSrc) && /onError=/.test(badgeSrc),
+      '<Badge> 在 WebP 加载失败时切回 SVG 兜底（不留破图框）')
+    const badgesSrc = readFileSync(join(process.cwd(), 'src', 'data', 'badges.ts'), 'utf8')
+    // 只截 const TRAIT_ICONS 到 const TRAIT_ICON_FALLBACK 之间的主图段（头注释里会提到兜底 SVG 的文件名）
+    const iconsStart = badgesSrc.indexOf('const TRAIT_ICONS')
+    const fallbackStart = badgesSrc.indexOf('const TRAIT_ICON_FALLBACK')
+    assert(iconsStart >= 0 && fallbackStart > iconsStart, 'badges.ts 能切出 TRAIT_ICONS 主图段')
+    assert(!/assets\/ui\/trait_/.test(badgesSrc.slice(iconsStart, fallbackStart)),
+      'TRAIT_ICONS（主图）里没有残留 ui/trait_*.svg 引用')
+  }
+
+  /* ---------- D. 航海志页头静物（4 张） ---------- */
+  {
+    for (const tab of ['task', 'journal', 'atlas', 'rival'] as const) {
+      const u = logbookTabArt(tab)
+      assert(!!u && u.endsWith(`/assets/logbook/${tab}.webp`), `航海志 ${tab} 页头图指向 logbook/${tab}.webp（实际 ${u}）`)
+      const p = join(pub, 'assets', 'logbook', `${tab}.webp`)
+      assert(existsSync(p), `页头静物 ${tab}.webp 存在`)
+      const buf = readFileSync(p)
+      const info = imageInfo(buf)
+      assert(info.format === 'webp' && info.width === 240 && info.height === 150,
+        `页头静物 ${tab} 为 240×150 WebP（与成就三张段头同规格；实际 ${info.format} ${info.width}×${info.height}）`)
+      assert(!info.alpha, `页头静物 ${tab} 不透明`)
+      assert(buf.length / 1024 <= 24, `页头静物 ${tab} ≤24KB（实际 ${Math.round(buf.length / 1024)}KB）`)
+    }
+    assert(logbookTabArt(null) === undefined, '没有页签就不出页头图')
+    // 四个页头真的挂上了（任务/日志/船长在 LogbookScreen，图鉴在 LogbookViews 的 AtlasView）
+    const screenSrc = readFileSync(join(process.cwd(), 'src', 'components', 'logbook', 'LogbookScreen.tsx'), 'utf8')
+    const viewsSrc = readFileSync(join(process.cwd(), 'src', 'components', 'panels', 'LogbookViews.tsx'), 'utf8')
+    for (const tab of ['task', 'journal', 'rival']) {
+      assert(new RegExp(`<LogbookPlate tab="${tab}"`).test(screenSrc), `LogbookScreen 给 ${tab} 页头挂了静物`)
+    }
+    assert(/<LogbookPlate tab="atlas"/.test(viewsSrc), 'AtlasView 给图鉴页头挂了静物')
+    // PageHead 支持 mark（与成就页 PageSection 的 mark 同一个落点：标题左侧、垂直居中）
+    const partsSrc = readFileSync(join(process.cwd(), 'src', 'components', 'logbook', 'PageParts.tsx'), 'utf8')
+    assert(/\{mark\}/.test(partsSrc) && /mark \? 'items-center' : 'items-baseline'/.test(partsSrc),
+      'PageHead 支持 mark（给了图整行改垂直居中）')
+    const plateSrc = readFileSync(join(process.cwd(), 'src', 'components', 'logbook', 'LogbookPlate.tsx'), 'utf8')
+    assert(/w-\[72px\] h-\[45px\]/.test(plateSrc) && /sm:w-24 sm:h-\[60px\]/.test(plateSrc),
+      '页头静物尺寸：手机 72×45 / 桌面 96×60')
+    // —— 四个页签的页头图在屏上真的加载出来由 e2e logbook-screen 复验 ——
+  }
+
+  /* ---------- 总体积：31 张转 WebP 后 public 仍 ≤24MB（既有守卫，这里把新素材的账单独记一遍） ---------- */
+  {
+    const sumDir = (dir: string): number => readdirSync(dir).reduce((a, f) => {
+      const p = join(dir, f)
+      const st = statSync(p)
+      return a + (st.isDirectory() ? sumDir(p) : st.size)
+    }, 0)
+    const kb = Math.round(sumDir(join(pub, 'assets', 'minigames')) / 1024
+      + sumDir(join(pub, 'assets', 'traits')) / 1024
+      + sumDir(join(pub, 'assets', 'logbook')) / 1024
+      + ['d34', 'd35', 'd36', 'd37', 'd38', 'd39', 'd40', 'd41', 'd42', 'd43', 'd44', 'd45', 'd46', 'd47', 'd48']
+        .reduce((s, n) => s + statSync(join(pub, 'assets', 'scenes', `${n}.webp`)).size / 1024, 0))
+    assert(kb <= 1800, `第七批 31 张 WebP 合计 ≤1800KB（实际 ${kb}KB；源 PNG 75.5MB）`)
+  }
 }
 
 console.log(`\n最终结果：${passed} 通过 / ${failed} 失败`)

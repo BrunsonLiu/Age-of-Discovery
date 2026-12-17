@@ -25,6 +25,7 @@ import LookoutGame from '@/components/minigames/LookoutGame'
 import GambleGame from '@/components/minigames/GambleGame'
 import HaggleGame from '@/components/minigames/HaggleGame'
 import CannonGame from '@/components/minigames/CannonGame'
+import { miniGameArt } from '@/data/miniGameArt'
 
 type Phase = 'intro' | 'running' | 'done'
 
@@ -86,6 +87,7 @@ export default function MiniGameOverlay({ gameId, onFinish, onCancel, enemyShip 
   // 默认收起（信息一条不删，展开后仍是改前那份完整说明）。
   const [showFinePrint, setShowFinePrint] = useState(false)
   const copy = MINI_GAME_COPY[gameId]
+  const art = miniGameArt(gameId)
 
   // 占用全局键盘：挂载期间空格/数字键/方向键归小游戏，其余通道一律不响应
   useEffect(() => {
@@ -195,11 +197,37 @@ export default function MiniGameOverlay({ gameId, onFinish, onCancel, enemyShip 
           )}
         </div>
 
+        {/*
+          开场屏横幅（第七批 A 组，2026-12-17）：面板标题栏下的整宽油画横幅。
+          在文档流里（不是绝对定位压在字上）：横幅多高，下面的说明就往下一格，
+          「横幅不压正文」由结构保证；短视口放不下时由外层 `overflow-y-auto` 滚。
+          比例 1200:420（与源同比例）→ 480 宽面板上是 478×167，零裁切。
+        */}
+        {phase === 'intro' && art && (
+          <div
+            className="relative w-full overflow-hidden border-b border-gold-700/30 aspect-[1200/420]"
+            data-testid="minigame-banner"
+          >
+            <img
+              src={art}
+              alt=""
+              aria-hidden="true"
+              className="block h-full w-full object-cover"
+            />
+            {/* 下缘融进面板底色，别让横幅像一张贴上去的卡片 */}
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 bottom-0 h-1/3"
+              style={{ background: 'linear-gradient(180deg, rgba(20,16,11,0) 0%, rgba(20,16,11,0.85) 100%)' }}
+            />
+          </div>
+        )}
+
         {/* ---------- 开始前 ---------- */}
         {phase === 'intro' && (
           <div className="p-4 space-y-3 sm:p-5">
             {/* 唯一必读的一句：键盘讲按键，触屏讲屏幕上该点哪里 */}
-            <div className="bg-black/25 border border-gold-700/20 rounded p-3 text-xs font-serif leading-relaxed">
+            <div data-testid="minigame-brief" className="bg-black/25 border border-gold-700/20 rounded p-3 text-xs font-serif leading-relaxed">
               <p
                 className="text-gold-200"
                 dangerouslySetInnerHTML={{ __html: touch ? copy.touchBrief : copy.brief }}
@@ -257,25 +285,50 @@ export default function MiniGameOverlay({ gameId, onFinish, onCancel, enemyShip 
 
         {/* ---------- 游戏中 ---------- */}
         {phase === 'running' && (
-          <>
-            {gameId === 'storm' && <StormGame modifiers={modifiers} onDone={finishRun} />}
-            {gameId === 'boarding' && <BoardingGame modifiers={modifiers} onDone={finishRun} />}
-            {gameId === 'escape' && <EscapeGame modifiers={modifiers} onDone={finishRun} />}
-            {gameId === 'lookout' && <LookoutGame modifiers={modifiers} onDone={finishRun} />}
-            {gameId === 'gamble' && <GambleGame modifiers={modifiers} onDone={finishRun} />}
-            {gameId === 'haggle' && <HaggleGame modifiers={modifiers} onDone={finishRun} />}
-            {gameId === 'cannon' && <CannonGame modifiers={modifiers} onDone={finishRun} enemyShip={enemyShip} />}
-            <div className="border-t border-gold-700/20 px-3 py-1.5 text-center">
-              <button
-                type="button"
-                onClick={onCancel}
-                data-testid="minigame-exit"
-                className="min-h-[32px] px-3 font-serif text-[12px] text-gold-500 hover:text-gold-200 press transition-colors"
-              >
-                退出挑战，返回事件选项
-              </button>
+          /*
+            进行中的压暗底图（第七批 A 组）：绝对定位盖在游戏区背后（-z 不靠 z-index，
+            靠 DOM 顺序 + 内层 relative），不占一行高度 —— 844×390 的
+            「整张卡必须落在屏内」判据靠的就是它不涨高度。
+            pointer-events-none：不抢控件点击。深褐渐变压到 12% 透明度，
+            控件（金线、数字、提示）的对比度不受影响。
+          */
+          <div className="relative">
+            {art && (
+              <>
+                <img
+                  src={art}
+                  alt=""
+                  aria-hidden="true"
+                  data-testid="minigame-bg"
+                  className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-[0.22]"
+                />
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0"
+                  style={{ background: 'linear-gradient(180deg, rgba(20,16,11,0.45) 0%, rgba(20,16,11,0.86) 100%)' }}
+                />
+              </>
+            )}
+            <div className="relative">
+              {gameId === 'storm' && <StormGame modifiers={modifiers} onDone={finishRun} />}
+              {gameId === 'boarding' && <BoardingGame modifiers={modifiers} onDone={finishRun} />}
+              {gameId === 'escape' && <EscapeGame modifiers={modifiers} onDone={finishRun} />}
+              {gameId === 'lookout' && <LookoutGame modifiers={modifiers} onDone={finishRun} />}
+              {gameId === 'gamble' && <GambleGame modifiers={modifiers} onDone={finishRun} />}
+              {gameId === 'haggle' && <HaggleGame modifiers={modifiers} onDone={finishRun} />}
+              {gameId === 'cannon' && <CannonGame modifiers={modifiers} onDone={finishRun} enemyShip={enemyShip} />}
+              <div className="border-t border-gold-700/20 px-3 py-1.5 text-center">
+                <button
+                  type="button"
+                  onClick={onCancel}
+                  data-testid="minigame-exit"
+                  className="min-h-[32px] px-3 font-serif text-[12px] text-gold-500 hover:text-gold-200 press transition-colors"
+                >
+                  退出挑战，返回事件选项
+                </button>
+              </div>
             </div>
-          </>
+          </div>
         )}
 
         {/* ---------- 结算 ---------- */}

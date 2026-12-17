@@ -15,6 +15,7 @@ import { legendDistanceNm, nationById, storyStep } from '@/data/nations'
 import { portThumb } from '@/data/portImages'
 import { atlasTally } from '@/utils/atlasProgress'
 import { PageHead, PageSection } from '@/components/logbook/PageParts'
+import LogbookPlate from '@/components/logbook/LogbookPlate'
 import type { Port } from '@/types'
 import type { DebrisKind } from '@/data/debris'
 
@@ -560,6 +561,7 @@ export function AtlasView() {
         title="已点亮"
         right={`${litCount} / ${totalCount} 格`}
         note="缺的格子慢慢来"
+        mark={<LogbookPlate tab="atlas" />}
       />
 
       {/*

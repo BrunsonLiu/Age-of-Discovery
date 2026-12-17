@@ -64,6 +64,28 @@ const SCENE_REGISTRY: Record<string, () => ReactElement> = {
   island_water: IslandScene,
   treasure_dig: TreasureScene,
   market_stall: MarketScene,
+  /*
+   * 第七批（2026-12-17）：d34-d48 拆出来的 15 个 key 的兜底画。
+   * 同第六批那条规矩：兜底画按**场景类型**选最近的现成 SVG，不必新画 ——
+   * 红帆海盗 / 黑胡子 / 追商队 → PirateScene；信瓶 / 东洋残图 / 珊瑚星图 / 家信 → ChartScene；
+   * 岛民宴席 → IslandScene；宝船队 / 无敌舰队残骸 → NavyScene；朽板舱底 → DiseaseScene（木舱底）；
+   * 神甫告解 → FogScene；雾夜小艇 → SmuggleScene；香料配方 → MarketScene；兄弟会篝火 → FestivalScene。
+   */
+  pirate_redsail: PirateScene,
+  blackbeard: PirateScene,
+  merchant_chase: PirateScene,
+  message_bottle: ChartScene,
+  chart_east: ChartScene,
+  island_feast: IslandScene,
+  coral_starchart: ChartScene,
+  treasure_fleet: NavyScene,
+  armada_wreck: NavyScene,
+  rotten_planks: DiseaseScene,
+  home_letter: ChartScene,
+  priest_confession: FogScene,
+  juan_skiff: SmuggleScene,
+  chef_spice: MarketScene,
+  brethren_bonfire: FestivalScene,
 }
 
 export const SCENE_KEYS = Object.keys(SCENE_REGISTRY)

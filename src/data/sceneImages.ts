@@ -78,6 +78,33 @@ export const SCENE_IMAGES: Record<string, string> = {
   island_water: `${BASE}assets/scenes/d31.webp`,
   treasure_dig: `${BASE}assets/scenes/d32.webp`,
   market_stall: `${BASE}assets/scenes/d33.webp`,
+  /*
+   * 第七批（2026-12-17）：d34-d48 继续**拆重复**。
+   *
+   * 第六批拆到 8 个 key 后仍有 8 个 key 各被 3~5 条事件共用：
+   * pirate_board 5、chart_unknown 4、island/navy/chart/ghostship/smuggle_night/festival 各 3。
+   * 这一批把其中 15 条分流到各自专属的新画上；拆完 64 条事件 / 48 个 key，
+   * **同一张图最多只出现在 2 条事件里**（剩下 16 个 key 各 2 次，属偶发撞图，不再拆）。
+   *
+   * 尺寸与 d01-d14 / d26-d33 同为 1200×675（q0.78，80~120KB），
+   * 容器 400:140 会上下裁 18.9%；构图同一条要求：底部 15% 不放重要主体。
+   * 每条的「画面说什么」见《视觉资产Prompt清单_第七批.md》B 组表。
+   */
+  pirate_redsail: `${BASE}assets/scenes/d34.webp`,
+  blackbeard: `${BASE}assets/scenes/d35.webp`,
+  merchant_chase: `${BASE}assets/scenes/d36.webp`,
+  message_bottle: `${BASE}assets/scenes/d37.webp`,
+  chart_east: `${BASE}assets/scenes/d38.webp`,
+  island_feast: `${BASE}assets/scenes/d39.webp`,
+  coral_starchart: `${BASE}assets/scenes/d40.webp`,
+  treasure_fleet: `${BASE}assets/scenes/d41.webp`,
+  armada_wreck: `${BASE}assets/scenes/d42.webp`,
+  rotten_planks: `${BASE}assets/scenes/d43.webp`,
+  home_letter: `${BASE}assets/scenes/d44.webp`,
+  priest_confession: `${BASE}assets/scenes/d45.webp`,
+  juan_skiff: `${BASE}assets/scenes/d46.webp`,
+  chef_spice: `${BASE}assets/scenes/d47.webp`,
+  brethren_bonfire: `${BASE}assets/scenes/d48.webp`,
 }
 
 export function sceneImage(sceneKey?: string): string | undefined {

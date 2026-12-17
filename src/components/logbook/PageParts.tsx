@@ -23,24 +23,36 @@ import type { ReactNode } from 'react'
  * 两条都遵守同三条：**文字在左、计数在右、底下一道 30% 金线**。
  * 线是统一的：它把"标题"和"下面那一堆"括在一起，比任何字号都更能说明分组。
  *
- * 唯一的例外是段头的 `mark`（分段徽记）：它在**文字左侧**，一页里只有成就页用。
- * 徽记不吃计数的位置——计数仍然钉在最右端，并且仍然只属于这一段。
+ * 唯一的例外是带 `mark` 的标题（版面/徽记）：它在**文字左侧**。段头的 mark
+ * 只有成就页用（三张桌上一景）；页头的 mark 是第七批 D 组给任务/日志/图鉴/船长
+ * 四页挂的静物（2026-12-17）。徽记/版面不吃计数的位置——计数仍然钉在最右端，
+ * 并且仍然只属于这一段。
  */
 
-/** 页头：一页只有一个。右侧放计数，note 放一句口径说明 */
-export function PageHead({ title, note, right, testId }: {
+/**
+ * 页头：一页只有一个。右侧放计数，note 放一句口径说明。
+ *
+ * `mark` 是页头左侧的版面（第七批 D 组，2026-12-17 加）：四页各配一张
+ * 「桌上一景」静物（96×60 / 手机 72×45），与成就页三张段头是同一套语言；
+ * 翻页时四页的页头不再是一行一模一样的标题字。图没有基线，给了它整行改垂直居中
+ * （与 `PageSection` 的 `mark` 同一条规则）。
+ */
+export function PageHead({ title, note, right, mark, testId }: {
   title: ReactNode
   /** 这一页在数什么（"生涯里程碑，判定都落在你做过的事上"） */
   note?: ReactNode
   /** 右侧计数。**必须与段头的计数同一个落点**（右端同一像素） */
   right?: ReactNode
+  /** 页头左侧的版面（第七批 D 组：桌上一景静物） */
+  mark?: ReactNode
   testId?: string
 }) {
   return (
     <div
       data-testid={testId}
-      className="flex items-baseline gap-3 mb-3 pb-2 border-b border-gold-700/30"
+      className={`flex gap-3 mb-3 pb-2 border-b border-gold-700/30 ${mark ? 'items-center' : 'items-baseline'}`}
     >
+      {mark}
       <h2 className="shrink-0 font-serif text-[18px] leading-none text-gold-300">{title}</h2>
       {/*
         手机不截断：320 下「已得 12/48」之后只剩 ~139px，

@@ -470,7 +470,7 @@ export const events: GameEvent[] = [
   {
     id: 9,
     type: 'pirate',
-    sceneKey: 'pirate_board',
+    sceneKey: 'pirate_redsail',
     title: '东方海域的海盗',
     description: '马六甲海峡附近，一艘涂着诡异红漆的帆船从岛屿后方冲出——南洋海盗比加勒比海盗更凶残，横行这片海域数百年。',
     triggerCondition: { region: 'asia', dangerLevelMin: 2, probability: 0.08 },
@@ -713,7 +713,7 @@ export const events: GameEvent[] = [
   {
     id: 206,
     type: 'treasure',
-    sceneKey: 'chart_unknown',
+    sceneKey: 'chart_east',
     title: '海图残片·东方',
     description: '一间华人商行的库房里，老板娘拿旧海图垫茶壶——那羊皮纸的质地，和别处的残片一模一样。',
     triggerCondition: { region: 'asia', minDay: 5, conflictsWithFlags: ['map_fragment_3'], probability: 0.5 },
@@ -1003,7 +1003,7 @@ export const events: GameEvent[] = [
   {
     id: 216,
     type: 'historical',
-    sceneKey: 'chart_unknown',
+    sceneKey: 'message_bottle',
     title: '漂流瓶的密信',
     description: '墨绿漂流瓶撞上船舷，蜜蜡封口。信上字迹急促："若拾得此信，请按附图坐标寻访南礁——愿以半数相赠。"',
     triggerCondition: { minDay: 5, probability: 0.07 },
@@ -1028,7 +1028,7 @@ export const events: GameEvent[] = [
   {
     id: 217,
     type: 'historical',
-    sceneKey: 'navy',
+    sceneKey: 'treasure_fleet',
     title: '宝船队的影子',
     description: '印度洋晨雾中，一支庞大船队驶过——九桅宝船、马船与粮船，旌旗遮天。船头雕着龙头。',
     triggerCondition: { region: 'asia', minDay: 25, probability: 0.05 },
@@ -1053,7 +1053,7 @@ export const events: GameEvent[] = [
   {
     id: 218,
     type: 'pirate',
-    sceneKey: 'pirate_board',
+    sceneKey: 'blackbeard',
     title: '黑胡子的传说',
     description: '三角帽、黑胡子、插在头发里的引信——加勒比海最恐怖的噩梦就站在对面船尾，他的船切断了你们的水路。',
     triggerCondition: { region: 'caribbean', minDay: 25, probability: 0.04 },
@@ -1088,7 +1088,7 @@ export const events: GameEvent[] = [
   {
     id: 219,
     type: 'discovery',
-    sceneKey: 'island',
+    sceneKey: 'island_feast',
     title: '岛民的宴席',
     description: '沙滩上忽然响起鼓声——岛民不是来战斗的，而是来"赴宴"的。他们指着你们的铁锅和刚烤好的鱼：一起吃！',
     triggerCondition: { minDay: 10, probability: 0.06 },
@@ -1114,7 +1114,7 @@ export const events: GameEvent[] = [
   {
     id: 220,
     type: 'accident',
-    sceneKey: 'chart',
+    sceneKey: 'rotten_planks',
     title: '腐朽的船板',
     description: '船匠的敲击声越来越响。他爬上来脸色难看：三根肋材蛀空了，"再拖一个礼拜就得说再见。"',
     triggerCondition: { minDay: 12, probability: 0.05 },
@@ -1140,7 +1140,7 @@ export const events: GameEvent[] = [
   {
     id: 221,
     type: 'historical',
-    sceneKey: 'navy',
+    sceneKey: 'armada_wreck',
     title: '无敌舰队的余晖',
     description: '英吉利海峡漂浮着碎船板和半沉的甲板，远处几艘缺帆的盖伦船正在下沉——你们只赶上大海收拾战场。',
     triggerCondition: { region: 'europe', minDay: 30, probability: 0.05 },
@@ -1245,7 +1245,7 @@ export const events: GameEvent[] = [
   {
     id: 232,
     type: 'faction',
-    sceneKey: 'festival',
+    sceneKey: 'brethren_bonfire',
     title: '兄弟会的请柬',
     description: '港外的沙滩上搭起篝火，独眼龙们举着朗姆酒碗喊："黑旗请客！"你的名字上了兄弟会的宾客册。',
     triggerCondition: { factionMin: { brethren: 30 }, minDay: 20, probability: 0.09 },
@@ -1453,7 +1453,7 @@ export const events: GameEvent[] = [
   {
     id: 238,
     type: 'crew',
-    sceneKey: 'island',
+    sceneKey: 'coral_starchart',
     title: '伊莲的求证',
     description: '伊莲摊开星图：一座没人标名的珊瑚岛，传说有"会自己长出纹路的木头"。绕三天——淡水只够单程。',
     triggerCondition: { requiresCrew: ['scholar'], minDay: 20, probability: 0.10 },
@@ -1485,7 +1485,7 @@ export const events: GameEvent[] = [
   {
     id: 239,
     type: 'crew',
-    sceneKey: 'festival',
+    sceneKey: 'chef_spice',
     title: '胖厨子班的配方',
     description: '班在厨房门口堵住了你：想买一小袋藏红花和锡兰肉桂，"给弟兄们做一顿不一样的"。价钱够他半年工钱。',
     triggerCondition: { requiresCrew: ['cook'], minDay: 15, probability: 0.10 },
@@ -1516,7 +1516,7 @@ export const events: GameEvent[] = [
   {
     id: 240,
     type: 'crew',
-    sceneKey: 'chart',
+    sceneKey: 'home_letter',
     title: '少爷的家信',
     description: '里斯本驿站转来布列塔尼家信：婚期定在明年春天，男方是当地最老的港务长官。信末一行小字：你的海角命名权，家里不承认。',
     triggerCondition: { requiresCrew: ['midshipman'], minDay: 18, probability: 0.10 },
@@ -1547,7 +1547,7 @@ export const events: GameEvent[] = [
   {
     id: 241,
     type: 'crew',
-    sceneKey: 'smuggle_night',
+    sceneKey: 'juan_skiff',
     title: '胡安的老关系',
     description: '雾夜里，一条小舢板靠上你的船。船上是胡安全——当年一起挂黑旗的老弟兄，只求借船号一用。',
     triggerCondition: { requiresCrew: ['corsair'], minDay: 20, probability: 0.10 },
@@ -1578,7 +1578,7 @@ export const events: GameEvent[] = [
   {
     id: 242,
     type: 'crew',
-    sceneKey: 'ghostship',
+    sceneKey: 'priest_confession',
     title: '神甫的告解',
     description: '费尔南神甫晨祷后留住你："他们不是怕死，是怕死了没人知道。"舱底有人传：航线尽头有艘专收心里有愧的人的船。',
     triggerCondition: { requiresCrew: ['chaplain'], minDay: 15, probability: 0.12 },
@@ -2011,7 +2011,7 @@ export const events: GameEvent[] = [
   {
     id: 254,
     type: 'pirate',
-    sceneKey: 'pirate_board',
+    sceneKey: 'merchant_chase',
     title: '黑旗跟上了商队',
     description: '两片帆从东南方压上来，不挂旗。商队长的号旗连打三遍——他们要的是货，不是你这条船；而你收了钱，就是把货挂上了自己的桅顶。',
     triggerCondition: {

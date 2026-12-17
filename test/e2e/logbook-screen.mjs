@@ -697,6 +697,28 @@ for (const [tab, marker] of [['task', '眼下能接'], ['journal', '记事'], ['
   const n = await page.evaluate(() => (document.querySelector('[data-testid^="logbook-page-"]')?.textContent || '').replace(/\s+/g, '').length)
   check(n > 20, `${tab} 页有内容（${n} 字）`)
   check(await page.evaluate((m) => document.body.innerText.includes(m), marker), `${tab} 页出现「${marker}」`)
+  /* 第七批 D 组：任务/日志/图鉴/船长四页的页头静物（成就页没有，仍是三张段头图） */
+  if (tab !== 'achievement') {
+    const plate = await page.evaluate((t) => {
+      const el = document.querySelector(`[data-testid="logbook-plate-${t}"]`)
+      if (!el) return null
+      const r = el.getBoundingClientRect()
+      return {
+        src: el.getAttribute('src') || '',
+        nw: el.naturalWidth, nh: el.naturalHeight,
+        w: Math.round(r.width), h: Math.round(r.height),
+      }
+    }, tab)
+    check(!!plate && plate.src.endsWith(`/assets/logbook/${tab}.webp`),
+      `${tab} 页头静物指向 assets/logbook/${tab}.webp（实际 ${plate?.src || '缺'}）`)
+    check(!!plate && plate.nw === 240 && plate.nh === 150,
+      `${tab} 页头静物按 240×150 解码（${plate?.nw}×${plate?.nh}）`)
+    check(!!plate && Math.abs(plate.w - 96) <= 1 && Math.abs(plate.h - 60) <= 1,
+      `${tab} 页头静物桌面显示 96×60（${plate?.w}×${plate?.h}）`)
+  } else {
+    const none = await page.evaluate(() => !document.querySelector('[data-testid^="logbook-plate-"]'))
+    check(none, '成就页不挂页头静物（它用三张段头图）')
+  }
 }
 
 /*

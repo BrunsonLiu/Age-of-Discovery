@@ -31,6 +31,7 @@ import { EVENT_TYPE_COLORS, renderEventIcon } from '@/utils/eventTypeStyles'
 import { AtlasView, SightingsView } from '@/components/panels/LogbookViews'
 import ScrollFade from '@/components/ui/ScrollFade'
 import { PageHead, PageSection } from '@/components/logbook/PageParts'
+import LogbookPlate from '@/components/logbook/LogbookPlate'
 
 /**
  * 航海志：任务 / 日志 / 图鉴 / 成就 / 同代船长的**整屏界面**。
@@ -439,9 +440,20 @@ function TaskPage() {
   }
 
   return (
-    /* 两栏：左边是委托清单，右边是"往哪开 / 进度 / 这一局的口径"三块常驻信息。
-       整屏最容易犯的错是把一条窄列拉满 —— 一张卡横向铺 1000px，读起来眼睛要跑马拉松。 */
-    <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_300px] gap-8 xl:gap-10">
+    <div className="space-y-6">
+      {/*
+        页头（第七批 D 组，2026-12-17）：原来这一页一开就是「眼下能接」段头，
+        四页里只有它和船长页没有页级标题。补一个 18px 页头 + 一张桌上一景静物，
+        五个页签的页眉就成了同一套：标题在左、静物旁、技术线在下
+        （成就页的「已得」/ 日志的「记事」/ 图鉴的「已点亮」）。
+      */}
+      <PageHead
+        title="委托"
+        note="在港口接单，到目标港交付"
+        right={`共 ${tasks.length} 单`}
+        mark={<LogbookPlate tab="task" />}
+      />
+      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_300px] gap-8 xl:gap-10">
       <div className="space-y-8 min-w-0">
         <Section title="眼下能接" count={available.length} hint="只在能接单的港口列出">
           {available.length === 0 ? (
@@ -687,6 +699,7 @@ function TaskPage() {
           )}
         </div>
       </aside>
+      </div>
     </div>
   )
 }
@@ -739,6 +752,7 @@ function JournalPage() {
         title="记事"
         note={<span className="text-gold-500">{fleetName}</span>}
         right={days.length > 0 ? `共 ${days.length} 天有记载` : '还没写下第一页'}
+        mark={<LogbookPlate tab="journal" />}
       />
 
       {days.length === 0 ? (
@@ -1205,9 +1219,12 @@ function RivalPage() {
 
   return (
     <div className="space-y-7">
-      <p className="text-gold-500 font-serif t-body -mt-2">
-        酒馆的传闻比海风跑得快——这几个人和你抢着同一片海。
-      </p>
+      {/* 页头（第七批 D 组）：与其余四页同一套页眉，标题旁挂一张桌上一景静物 */}
+      <PageHead
+        title="同代船长"
+        note="酒馆的传闻比海风跑得快——这几个人和你抢着同一片海。"
+        mark={<LogbookPlate tab="rival" />}
+      />
 
       {/* ── 座次表 ── */}
       <section data-testid="rival-standings">

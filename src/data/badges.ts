@@ -1,13 +1,15 @@
 /**
- * 派系徽记与船长特质图标（第二批 P2，9 枚手绘矢量徽章）。
+ * 派系徽记与船长特质图标。
  *
- * 之前这两处用的是 emoji（👑⚖️📜🏴‍☠️ / 💰🛡️✨🧭⚕️），
- * emoji 在不同系统上字形不一、无法与羊皮纸金边风格统一，
- * 这一批换成手绘 SVG 徽章：统一 512×512 viewBox、金属渐变 + 描边 + 投影。
+ * 派系徽记（4 枚）仍是第二批的手绘 SVG（`public/assets/ui/faction_*.svg`）。
  *
- * ⚠️ 质量说明（素材 README）：这 9 枚是程序绘制的矢量图，不是 AI 生成，
- *    属"对照/预览级"，正式发布前建议由美术复核线条与配色。
- *    SVG 是矢量、可无损缩放，PNG 是同图的位图导出（供不支持 SVG 的场合兜底）。
+ * 船长特质（5 枚）在第七批（2026-12-17）换成了油画黄铜浮雕：
+ *   `public/assets/traits/<id>.webp`（源 512² 透明底，转成 128×128 裁 alpha 边界，约 9KB/张）。
+ *   原来的 5 枚手绘 SVG（`public/assets/ui/trait_*.svg`）**留着作兜底**：
+ *   WebP 404（素材没发出去 / base 写错）时 `<Badge>` 会切到 SVG，
+ *   不会出现一个 44px 的破图框。
+ *   为什么换：开局「选择你的天赋」那五张卡上，徽章与第六批的 17 枚成就勋章 /
+ *   5 枚称号徽记（黄铜浮雕圆章）不是同一套材质，换到同一屏对比就露馅。
  */
 
 const BASE = (import.meta.env?.BASE_URL as string | undefined) || '/'
@@ -20,8 +22,17 @@ const FACTION_BADGES: Record<string, string> = {
   brethren: `${BASE}assets/ui/faction_brethren.svg`,
 }
 
-/** 船长特质图标：五选一的五个特质各一枚 */
+/** 船长特质图标：五选一的五个特质各一枚（第七批油画黄铜浮雕） */
 const TRAIT_ICONS: Record<string, string> = {
+  merchant: `${BASE}assets/traits/merchant.webp`,
+  bulwark: `${BASE}assets/traits/bulwark.webp`,
+  leader: `${BASE}assets/traits/leader.webp`,
+  explorer: `${BASE}assets/traits/explorer.webp`,
+  surgeon: `${BASE}assets/traits/surgeon.webp`,
+}
+
+/** 特质图标的兜底（第二批手绘 SVG）：WebP 加载失败时切回这里 */
+const TRAIT_ICON_FALLBACK: Record<string, string> = {
   merchant: `${BASE}assets/ui/trait_merchant.svg`,
   bulwark: `${BASE}assets/ui/trait_bulwark.svg`,
   leader: `${BASE}assets/ui/trait_leader.svg`,
@@ -37,4 +48,9 @@ export function factionBadge(id: string | undefined): string {
 /** 取特质图标；未知 id 回退商界血脉 */
 export function traitIcon(id: string | null | undefined): string {
   return (id && TRAIT_ICONS[id]) || TRAIT_ICONS.merchant
+}
+
+/** 取特质图标的 SVG 兜底（WebP 加载失败时用）；未知 id 同回退商界血脉 */
+export function traitIconFallback(id: string | null | undefined): string {
+  return (id && TRAIT_ICON_FALLBACK[id]) || TRAIT_ICON_FALLBACK.merchant
 }
