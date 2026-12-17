@@ -399,6 +399,62 @@ for (const vp of [
   await page.screenshot({ path: `${SHOTS}/notification-help-${vp.name}.png` })
 }
 
+/* ── ⑧ 行情速报正文两行装得下（海上档，非浮层） ── */
+/*
+ * 实测（改前）：行情速报「加的斯正高价收购：蔗糖、香料——运来此处出手最划算。」在
+ * 1440 的 320 宽卡里正文只有 228px（≈19 字），scrollWidth 311px —— 单行 truncate 把
+ * 「处出手最划算。」整段切掉；390 的卡正文 260px 同样被切。discovery / warning 的长句
+ * 也一样。现在海上档一律 line-clamp-2：短的仍只占一行，长的折成两行、不再切句尾。
+ */
+const MARKET_MSG = '加的斯正高价收购：蔗糖、香料——运来此处出手最划算。'
+for (const vp of [
+  { width: 320, height: 720, name: '320' },
+  { width: 390, height: 844, name: '390' },
+  { width: 1440, height: 900, name: '1440' },
+]) {
+  await page.setViewport({ width: vp.width, height: vp.height, isMobile: vp.width < 1000, hasTouch: vp.width < 1000, deviceScaleFactor: 1 })
+  await page.goto(BASE, { waitUntil: 'networkidle2', timeout: 90000 })
+  await page.evaluate(() => { localStorage.clear(); sessionStorage.clear() })
+  await page.reload({ waitUntil: 'networkidle2', timeout: 90000 })
+  await page.waitForFunction(() => !!(window.__gameStore && window.__mapStore), { timeout: 30000 })
+  await page.addStyleTag({ content: '[aria-label$="的致辞"]{display:none!important}' })
+  await page.evaluate(() => {
+    const s = window.__gameStore.getState()
+    window.__gameStore.setState({
+      gamePhase: 'playing', tutorialStep: -1, showHelp: false, activePanel: null,
+      fleet: { ...s.fleet, currentPortId: 1, isSailing: false },
+    })
+    window.__mapStore.setState({ viewMode: 'chart', recordsOpen: false })
+  })
+  await sleep(500)
+  await page.evaluate((msg) => window.__gameStore.getState().addNotification(
+    { id: 'e2e-market-wrap', type: 'market', title: '行情速报', message: msg },
+  ), MARKET_MSG)
+  await sleep(700)
+  const wrap = await page.evaluate(() => {
+    const close = document.querySelector('button[aria-label="关闭通知"]')
+    if (!close) return null
+    const card = close.parentElement
+    const msg = [...card.querySelectorAll('div')].find(d => typeof d.className === 'string' && /text-xs/.test(d.className))
+    const cr = card.getBoundingClientRect()
+    const mr = msg?.getBoundingClientRect()
+    return {
+      hasClamp: !!msg && /line-clamp-2/.test(msg.className),
+      msgW: msg ? Math.round(msg.clientWidth) : null,
+      msgSW: msg ? Math.round(msg.scrollWidth) : null,
+      lines: mr ? Math.round(mr.height / 18) : 0,
+      heightClipped: !!msg && msg.scrollHeight > msg.clientHeight + 1,
+      inView: cr.top >= 0 && cr.left >= 0 && cr.right <= innerWidth + 1 && cr.bottom <= innerHeight + 1,
+      cardH: Math.round(cr.height),
+    }
+  })
+  check(!!wrap && wrap.hasClamp, `${vp.name}·行情速报：海上档正文走 line-clamp-2`)
+  check(!!wrap && wrap.msgSW <= wrap.msgW + 1 && !wrap.heightClipped,
+    `${vp.name}·行情速报：正文不再被单行切掉（宽 ${wrap?.msgW} / 需 ${wrap?.msgSW}，${wrap?.lines} 行）`)
+  check(!!wrap && wrap.lines >= 2, `${vp.name}·行情速报：长句真的折到了第二行（${wrap?.lines} 行）`)
+  check(!!wrap && wrap.inView, `${vp.name}·行情速报：两行通知整条在屏内（高 ${wrap?.cardH}）`)
+}
+
 await page.screenshot({ path: `${SHOTS}/notification-landscape.png` })
 
 await page.screenshot({ path: `${SHOTS}/notification-mobile.png` })

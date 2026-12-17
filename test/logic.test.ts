@@ -21358,5 +21358,35 @@ console.log('\n== 32. 用户视角审查：推荐航线与任务卡同源 / 触�
     'contrast-audit 飘字审计走 window.__fxStore（否则量的是空图）')
 }
 
+console.log('\n== 33. 用户视角审查（续）：通知正文两行不再切句尾 + 新视口无溢出（12-17 第 19 轮） ==')
+{
+  /*
+   * 海上 / 非浮层档的通知正文一律 line-clamp-2。
+   *
+   * 改前只给 history / achievement 两行，discovery / warning / market 仍单行 truncate：
+   * 1440 的 320 宽卡里正文只有 228px（≈19 字），而最长的一条行情速报
+   * 「加的斯正高价收购：蔗糖、香料——运来此处出手最划算。」实测 scrollWidth 311px
+   * → 句尾「处出手最划算。」被整段吃掉；警告里的长句同理。
+   * 浮层贴底档仍保持单行 truncate（高度 ≤52px 是 notification-overlap e2e 的判据）。
+   */
+  const toastSrc = readFileSync(join(process.cwd(), 'src', 'components', 'ui', 'NotificationToast.tsx'), 'utf8')
+  assert(/compactOverPanel \? 'truncate' : 'line-clamp-2'/.test(toastSrc),
+    '通知正文：海上档一律 line-clamp-2，浮层贴底档仍单行 truncate')
+  assert(!/n\.type === 'history' \|\| n\.type === 'achievement' \? 'line-clamp-2' : 'truncate'/.test(toastSrc),
+    '不再按 type 只放行 history / achievement 两行')
+  /* 行情速报的文案确实长到单行放不下：用真实数据拼一条（加的斯），量字数而不是量源码 */
+  const storeToast = readFileSync(join(process.cwd(), 'src', 'store', 'useGameStore.ts'), 'utf8')
+  assert(/——运来此处出手最划算。/.test(storeToast), '行情速报文案仍以「——运来此处出手最划算。」收尾（换文案要重新量两行）')
+  const cadiz = ports.find(p => p.nameCn === '加的斯') ?? ports[0]
+  const demandNames = localDemands(cadiz.id).slice(0, 2)
+    .map(id => goods.find(g => g.id === id)?.nameCn ?? '').filter(Boolean)
+  const marketMsg = `${cadiz.nameCn}正高价收购：${demandNames.join('、')}——运来此处出手最划算。`
+  assert(marketMsg.length >= 24,
+    `行情速报文案 ${marketMsg.length} 字（「${marketMsg}」；12px 下约 ${marketMsg.length * 12}px > 桌面卡正文 228px，单行放不下）`)
+  const noSrc = readFileSync(join(process.cwd(), 'test', 'e2e', 'notification-overlap.mjs'), 'utf8')
+  assert(/e2e-market-wrap/.test(noSrc) && /line-clamp-2/.test(noSrc) && /wrap\.lines >= 2/.test(noSrc),
+    'notification-overlap e2e 守住行情速报两行（320/390/1440 三档：不横切、不竖切、真的折到第二行）')
+}
+
 console.log(`\n最终结果：${passed} 通过 / ${failed} 失败`)
 if (failed > 0) process.exit(1)

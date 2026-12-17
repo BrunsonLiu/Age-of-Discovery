@@ -181,12 +181,17 @@ export default function NotificationToast() {
             <div className="flex-1 min-w-0">
               <div className="text-gold-100 font-serif text-[15px] tracking-wide truncate">{n.title}</div>
               {/*
-                历史节点与**成就**的正文允许两行，其余保持单行紧凑。
-                【为什么成就也要两行】成就正文里带数字（「赚到 120 金」「击退 2 次海盗」），
-                单行 truncate 在 320 宽上实测截成「赚到 12…」—— 数字被切一半比不显示更糟。
+                【海上 / 非浮层档：正文一律允许两行】
+                原来只给 history / achievement 两行（它们的正文带数字，「赚到 120 金」被
+                单行 truncate 截成「赚到 12…」）。但 discovery / warning / market 也是整句话：
+                行情速报「加的斯正高价收购：蔗糖、香料——运来此处出手最划算。」实测 27 字
+                scrollWidth 311px，而 320 宽卡的正文只有 228px（≈19 字），单行直接切掉句尾；
+                警告里「全舰默哀一分钟。他的物品被仔细收进一只木箱，等着有一天带回故乡。」
+                同样被截。短的正文不会因此变高（line-clamp 只在溢出时换行），所以没有再按 type 分档。
+                浮层贴底档仍保持单行 truncate —— 那档的高度 ≤52px 是 e2e 判据（只能盖脚注）。
               */}
               <div className={`text-gold-400 text-xs ${compactOverPanel ? 'mt-0' : 'mt-0.5'} ${
-                compactOverPanel ? 'truncate' : n.type === 'history' || n.type === 'achievement' ? 'line-clamp-2' : 'truncate'
+                compactOverPanel ? 'truncate' : 'line-clamp-2'
               }`}>
                 {n.message}
               </div>
