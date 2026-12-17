@@ -1,9 +1,10 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useGameStore } from '@/store/useGameStore'
 import { useMapStore } from '@/store/useMapStore'
 import { nextMilestone, suggestPortFor, voyageMilestones } from '@/data/voyageMilestones'
 import { ports } from '@/data/ports'
-import { routeFacts, voyageDays } from '@/utils/voyage'
+import { voyageDays, type RouteFacts } from '@/utils/voyage'
+import { peekRouteFacts, requestRouteFacts } from '@/utils/routeFactsAsync'
 import type { VoyageMilestone } from '@/data/voyageMilestones'
 
 export interface VoyageNextInfo {
@@ -49,15 +50,22 @@ export interface VoyageNextInfo {
  *
  * 【为什么不能直接用每帧船位】这个 hook 被主屏常驻条、航路卡、甲板面板三个地方
  * 调用；航行中 `shipPosition` 每帧都变，`here` 每帧都是新数组 → `routeFacts`
- * （A* 避陆 + 风/流/现象）每帧重算一次。实测剖析版 6 秒里触发 **227 次几何重建、
- * 合计 3709ms**（每次 ~16ms），主线程一半以上被这一条吃掉，航行帧率掉到 ~30fps。
+ * 每帧重算一次。实测剖析版 6 秒里触发 **227 次几何重建、合计 3709ms**
+ * （每次 ~17ms），主线程一半以上被这一条吃掉，航行帧率掉到 ~30fps。
  *
- * 现在船位先量化到 0.25°（≈15~25 海里）网格再进 `here`：
- *  · 船上每走一格才换一次 key → 实测同条件 6 秒的几何重建从 **227 次降到 6 次**
- *    （帧间隔中位 33.3ms → 16.7ms）；
- *  · 三个调用点同一帧读到同一个网格点 → `geomKey` 相同 → 共享 geomCache，只算一次；
+ * 船位先量化到 0.25°（≈15~25 海里）网格再进 `here`：
+ *  · 船上每走一格才换一次 key（三个调用点同一帧读到同一个网格点 → 同一个请求键
+ *    → 去重成一次）；
  *  · 里程误差 ≤ 半格对角线（约 10 海里，相对跨洋航程 <1%），而且显示本来就是
  *    「约 N 天」的预估；船位/进度本身（存档、结算、到达判定）完全不走这里，仍是精确值。
+ *
+ * 【量化还不够：A* 要挪出主线程（2026-12-17 第 20 轮）】
+ * 量化把频率从 60Hz 降到 ~3Hz，但默认航速 3× 下每跨一格仍要在**主线程**上跑一次
+ * 13~35ms 的 A*：6 秒 17 次、合计 225ms，最慢一帧 100ms；CPU 限速 4× 时单次
+ * 86~136ms（5 条 114~158ms 长任务）。玩家感受就是「航行中每隔一下卡一下」。
+ * 现在 `routeFacts` 交给 `utils/routeFactsAsync` → `routeWorker`（后台线程），
+ * 主线程只收结果；口径仍是同一个 `routeFacts`，这里只改「在哪算」，不改「怎么算」。
+ * 请求在途时继续显示上一条（同一目的港）的数，不让数字闪空。
  */
 const SAIL_HERE_GRID_DEG = 0.25
 
@@ -102,14 +110,58 @@ export function useVoyageNext(): VoyageNextInfo {
     () => (target ? suggestPortFor(target, discoveredPorts, here) : null),
     [target, discoveredPorts, here],
   )
+  const pickedPort = useMemo(
+    () => (picked ? ports.find(x => x.id === picked.id) ?? null : null),
+    [picked],
+  )
+  const to = useMemo<[number, number] | null>(
+    () => (pickedPort ? [pickedPort.latitude, pickedPort.longitude] : null),
+    [pickedPort],
+  )
+
+  /*
+   * 请求键：起终点按 4 位小数（与 geomKey 同精度）+ 天数 + 已知航路。
+   * 与 routeFacts 的输入一一对应 —— 键相同，数字必然相同。
+   */
+  const wantKey = useMemo(() => {
+    if (!picked || !here || !to || !landDataReady) return ''
+    return `${here[0].toFixed(4)},${here[1].toFixed(4)}->${to[0].toFixed(4)},${to[1].toFixed(4)}|${fleet.day}|${knownPassages.join('+')}`
+  }, [picked, here, to, landDataReady, fleet.day, knownPassages])
+
+  /**
+   * 最近一次拿到的航线事实（按目的港 id 归属）。
+   * 初始值从同步缓存里取：常驻条已算过这一对起终点时，航路卡/甲板面板
+   * 首帧就拿到同一个对象，不会先空一帧。
+   */
+  const [routeState, setRouteState] = useState<{ portId: number; key: string; value: RouteFacts } | null>(() => {
+    if (!wantKey || !picked || !here || !to) return null
+    const hit = peekRouteFacts(here, to, fleet.day, knownPassages)
+    return hit ? { portId: picked.id, key: wantKey, value: hit } : null
+  })
+
+  useEffect(() => {
+    if (!wantKey || !picked || !here || !to) return
+    const portId = picked.id
+    let cancelled = false
+    // 数字仍由 utils/voyage.routeFacts 算（Worker 里同一函数），这里只负责订阅结果
+    requestRouteFacts(here, to, fleet.day, knownPassages)
+      .then((value) => {
+        if (cancelled) return
+        setRouteState(prev => (prev && prev.key === wantKey ? prev : { portId, key: wantKey, value }))
+      })
+      .catch(() => {
+        /* 拿不到就保持上一条（或空着）——与掩码未就绪同一条规则：宁可空着不给错的 */
+      })
+    return () => { cancelled = true }
+  }, [wantKey, picked, here, to, fleet.day, knownPassages])
 
   /** 真实航线弧长 + 这条航线的风向（含季风：印度洋半年反向） */
-  const route = useMemo(() => {
-    if (!picked || !here || !landDataReady) return null
-    const p = ports.find(x => x.id === picked.id)
-    if (!p) return null
-    return routeFacts(here, [p.latitude, p.longitude], fleet.day, knownPassages)
-  }, [picked, here, landDataReady, fleet.day, knownPassages])
+  const route = useMemo<RouteFacts | null>(() => {
+    if (!picked || !landDataReady || !here || !to) return null
+    // 目的港换了就先用空值，别把上一个港的里程挂在新港名下面
+    if (!routeState || routeState.portId !== picked.id) return null
+    return routeState.value
+  }, [picked, landDataReady, here, to, routeState])
 
   const suggest = useMemo(
     () => (picked ? { id: picked.id, nameCn: picked.nameCn, distanceNm: route ? route.distanceNm : null } : null),

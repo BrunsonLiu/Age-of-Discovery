@@ -106,7 +106,7 @@ function ShipCameraFollow({ position }: { position: [number, number] | null }) {
 
   useEffect(() => {
     // 地图初始化早期 map.getZoom() 可能为 NaN，或地图尚未就绪，
-    // 直接 flyTo 会抛 "Invalid LatLng object" 白屏，因此必须逐项校验。
+    // 直接 setView 会抛 "Invalid LatLng object" 白屏，因此必须逐项校验。
     if (!position || !isFinite(position[0]) || !isFinite(position[1])) return
     if (prevSailingRef.current || !isSailing) {
       prevSailingRef.current = isSailing
@@ -116,7 +116,17 @@ function ShipCameraFollow({ position }: { position: [number, number] | null }) {
     // zoom 无效说明地图还没就绪：保持 ref 未置位，等下一次 effect 重试
     if (!isFinite(zoom)) return
     try {
-      map.flyTo(position, zoom, { duration: 1.5 })
+      /*
+       * 出航时镜头直接落到船上（`setView` + `animate:false`），不播 1.5s 的 flyTo。
+       *
+       * 【为什么不再 flyTo】2026-12-17 第 20 轮实测（剖析版 prod、1440×900、UHD630）：
+       * flyTo 的每一帧都在调 `map._move` → fire('move') → Leaflet 矢量层全部
+       * `_update`（投影/裁剪/简化）+ TerrainDecor 重绘 + MiniMap 重绘；
+       * 6 秒窗口里 flyTo 的帧累计自耗时 229ms（单帧 `frame` 最慢 89.5ms），
+       * 出航后那 1.5 秒里反复出现 33~83ms 的长帧——玩家感受就是"一出发就卡"。
+       * 终点画面与 flyTo 完全一样（同一个 position、同一个 zoom），只是省掉过渡。
+       */
+      map.setView(position, zoom, { animate: false })
       prevSailingRef.current = true
     } catch {
       // 地图尚未就绪时忽略，等待下一次 effect 重试

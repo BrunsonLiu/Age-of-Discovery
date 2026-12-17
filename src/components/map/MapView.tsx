@@ -354,6 +354,72 @@ function landStyleFor(feature?: GeoJSON.Feature) {
 }
 const bordersStyle = { fillColor: 'transparent', fillOpacity: 0, color: '#7a5a30', weight: 0.6, opacity: 0.4, dashArray: '3 2' }
 
+/**
+ * 海面底色 + 纹理层。
+ *
+ * 【为什么从 MapView 里单独拆出来】
+ * 底色要跟航季（`fleet.day`）、纹理要跟暴风雨（`weather.kind`）变，但 MapView
+ * 下面挂着二十多个地图子组件（GeoJSON 海岸线/浅滩、航线、港口标记…）。订阅放在
+ * MapView 上，等于**每过一天**（3× 航速约 2 秒一次）就把整棵地图子树重渲染一遍：
+ * 剖析版实测日结前后连续 3~4 帧 33~83ms（主线程 React 24~32ms + 重排 8ms +
+ * GPU 光栅 30~45ms），玩家感受到的是"航行中每隔两秒顿一下"。
+ * 把这两个订阅收进只渲染一个 `<div>` 的叶子组件，日结只剩它自己换一次背景色。
+ */
+function SeaBackdrop() {
+  // 海面纹理：暴风雨天换更暗的版本——底图也参与天候叙事
+  const weatherKind = useGameStore(s => s.weather.kind)
+  /*
+   * 航季：海面底色随季节偏冷暖。
+   *
+   * 【为什么只改底色】2D 的海是「底色定色相 + 贴图给明暗（luminosity）」，
+   * 底色一改整片海的色相就跟着走，不需要动贴图、也不会破坏对比度。
+   * 3D 那边乘的是同一份 seaTint（见 utils/season），所以切视图颜色一致。
+   */
+  const gameDay = useGameStore(s => s.fleet.day)
+  // 2026-12-15：PNG 66KB → WebP q90 17KB（逐像素 PSNR 45，平铺接缝与标准差不变）
+  const seaTile = weatherKind === 'storm' ? 'sea-tile-storm.webp' : 'sea-tile.webp'
+  const seaBg = `${import.meta.env.BASE_URL}assets/sea/${seaTile}`
+  return (
+    /*
+      海面单独成层，不放在 MapContainer 的 background 上。
+      理由：滤镜要分开给。
+      - 海面：见下方 luminosity 混合（纹理只贡献明暗，色相可控）
+      - 陆地：羊皮纸填充，本就该是暖色，不能被同一层滤镜染冷
+      以前两者共用一个容器背景 + 容器级 sepia，结果海浪被洗成土黄、
+      陆地被染灰，海陆糊成一片。现在海是深蓝、海岸线是深褐、陆地是暖黄，
+      玩家的第一判断是"哪里能开船"。
+    */
+    <div
+      className="absolute inset-0 pointer-events-none"
+      style={{
+        backgroundColor: seasonSeaCss(gameDay),
+        // 再压一档：luminosity 只换色相、不改明度，纹理的 Y 约 83 偏亮，
+        // 直接用会得到"晴朗天空蓝"。降明度 + 轻微去饱和，
+        // 才落到参考图那种沉静的古海图深蓝。
+        filter: 'saturate(0.82) brightness(0.86)',
+        backgroundImage: `url(${seaBg})`,
+        backgroundRepeat: 'repeat',
+        backgroundSize: '512px 512px',
+        /*
+         * 【为什么用 background-blend-mode: luminosity】
+         * sea-tile.png 是几乎不透明的青灰纹理，实测渲染像素 rgb(64,88,91)
+         * 与底色常量 #3d5a5e=(61,90,94) 几乎一致——说明改 backgroundColor
+         * 对画面**没有任何影响**，纹理自己把颜色定死了。
+         *
+         * 而那张纹理的色相是"青绿"（R 最低、G≈B），参考图的海是"深蓝"
+         * （B 明显高于 G）。这不是深浅问题，是通道顺序不对，靠调暗调亮都改不出来。
+         *
+         * luminosity 模式：色相与饱和度全部取自 backgroundColor，明度取自纹理。
+         * 于是纹理的手绘笔触、浪花、斑驳一点不丢，颜色却完全可控——
+         * 想换海色只改这一个常量，连素材都不用动。
+         */
+        backgroundBlendMode: 'luminosity',
+      }}
+      aria-hidden="true"
+    />
+  )
+}
+
 export default function MapView() {
   const mapCenter = useMapStore(s => s.center)
   const mapZoom = useMapStore(s => s.zoom)
@@ -387,19 +453,6 @@ export default function MapView() {
    */
   const landDataReady = useMapStore(s => s.landDataReady)
   const landDataFailed = useMapStore(s => s.landDataFailed)
-  // 海面纹理：暴风雨天换更暗的版本——底图也参与天候叙事
-  const weatherKind = useGameStore(s => s.weather.kind)
-  /*
-   * 航季：海面底色随季节偏冷暖。
-   *
-   * 【为什么只改底色】2D 的海是「底色定色相 + 贴图给明暗（luminosity）」，
-   * 底色一改整片海的色相就跟着走，不需要动贴图、也不会破坏对比度。
-   * 3D 那边乘的是同一份 seaTint（见 utils/season），所以切视图颜色一致。
-   */
-  const gameDay = useGameStore(s => s.fleet.day)
-  // 2026-12-15：PNG 66KB → WebP q90 17KB（逐像素 PSNR 45，平铺接缝与标准差不变）
-  const seaTile = weatherKind === 'storm' ? 'sea-tile-storm.webp' : 'sea-tile.webp'
-  const seaBg = `${import.meta.env.BASE_URL}assets/sea/${seaTile}`
   const [geoData, setGeoData] = useState<{
     land: GeoJSON.GeoJsonObject | null
     borders: GeoJSON.GeoJsonObject | null
@@ -601,43 +654,8 @@ export default function MapView() {
           */}
           {mapReady && (
           <MapErrorBoundary>
-            {/*
-              海面单独成层，不放在 MapContainer 的 background 上。
-              理由：滤镜要分开给。
-              - 海面：见下方 luminosity 混合（纹理只贡献明暗，色相可控）
-              - 陆地：羊皮纸填充，本就该是暖色，不能被同一层滤镜染冷
-              以前两者共用一个容器背景 + 容器级 sepia，结果海浪被洗成土黄、
-              陆地被染灰，海陆糊成一片。现在海是深蓝、海岸线是深褐、陆地是暖黄，
-              玩家的第一判断是"哪里能开船"。
-            */}
-            <div
-              className="absolute inset-0 pointer-events-none"
-              style={{
-                backgroundColor: seasonSeaCss(gameDay),
-                // 再压一档：luminosity 只换色相、不改明度，纹理的 Y 约 83 偏亮，
-                // 直接用会得到"晴朗天空蓝"。降明度 + 轻微去饱和，
-                // 才落到参考图那种沉静的古海图深蓝。
-                filter: 'saturate(0.82) brightness(0.86)',
-                backgroundImage: `url(${seaBg})`,
-                backgroundRepeat: 'repeat',
-                backgroundSize: '512px 512px',
-                /*
-                 * 【为什么用 background-blend-mode: luminosity】
-                 * sea-tile.png 是几乎不透明的青灰纹理，实测渲染像素 rgb(64,88,91)
-                 * 与底色常量 #3d5a5e=(61,90,94) 几乎一致——说明改 backgroundColor
-                 * 对画面**没有任何影响**，纹理自己把颜色定死了。
-                 *
-                 * 而那张纹理的色相是"青绿"（R 最低、G≈B），参考图的海是"深蓝"
-                 * （B 明显高于 G）。这不是深浅问题，是通道顺序不对，靠调暗调亮都改不出来。
-                 *
-                 * luminosity 模式：色相与饱和度全部取自 backgroundColor，明度取自纹理。
-                 * 于是纹理的手绘笔触、浪花、斑驳一点不丢，颜色却完全可控——
-                 * 想换海色只改这一个常量，连素材都不用动。
-                 */
-                backgroundBlendMode: 'luminosity',
-              }}
-              aria-hidden="true"
-            />
+            {/* 海面底色/纹理（航季与暴风雨的订阅收在 SeaBackdrop 里，日结不再重渲染整棵地图） */}
+            <SeaBackdrop />
             {/*
               【海面第二层：只做暗角，不做光斑】
               第一版在这层放了两个大椭圆亮斑（想模拟"光从左上打过来"），

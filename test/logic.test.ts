@@ -19102,7 +19102,7 @@ console.log('== 帧率撑不住时，画质预设是最后一道闸 ==')
     const base = f.split(/[\\/]/).pop() as string
     if (ALLOW.some(re => re.test(base))) continue
     const stem = base.replace(/\.(ts|tsx)$/, '')
-    const re = new RegExp(`['\"][^'\"]*${stem}['\"]`)
+    const re = new RegExp(`['\"][^'\"]*${stem}(?:\\.tsx?)?['\"]`)
     const used = allFiles.some(o => o !== f && re.test(readFileSync(o, 'utf8')))
     if (!used) orphan.push(f.replace(process.cwd(), '').replace(/\\/g, '/'))
   }
@@ -21386,6 +21386,80 @@ console.log('\n== 33. 用户视角审查（续）：通知正文两行不再切�
   const noSrc = readFileSync(join(process.cwd(), 'test', 'e2e', 'notification-overlap.mjs'), 'utf8')
   assert(/e2e-market-wrap/.test(noSrc) && /line-clamp-2/.test(noSrc) && /wrap\.lines >= 2/.test(noSrc),
     'notification-overlap e2e 守住行情速报两行（320/390/1440 三档：不横切、不竖切、真的折到第二行）')
+}
+
+console.log('\n== 34. 航行中常驻条 A* 挪出主线程（12-17 第 20 轮） ==')
+{
+  /*
+   * 航行中每跨 0.25° 量化格，主屏「下一站」常驻条就对里程碑港重跑一次 routeFacts（A*）：
+   * 剖析版 prod 实测（1440×900、默认航速 3×）6 秒 17 次、合计 225ms、最慢一帧 100ms；
+   * CPU 4× 时单次 86~136ms → 5 条 114~158ms 长任务。
+   *
+   * 第 20 轮把 routeFacts 交给 Worker（routeWorker.ts）算，主线程只收结果。
+   * 口径不许改：Worker 里跑的是同一个 utils/voyage.routeFacts；这里守的是「在哪算」
+   * 与「算不出来时怎么兜底」，不是新公式。
+   */
+  const workerPath = join(process.cwd(), 'src', 'utils', 'routeWorker.ts')
+  const workerSrc = readFileSync(workerPath, 'utf8')
+  const workerCode = workerSrc.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')
+  assert(/from '@\/utils\/voyage'/.test(workerSrc) && /\brouteFacts\b/.test(workerCode),
+    'routeWorker 里跑的是 utils/voyage.routeFacts（与主线程同一个函数）')
+  assert(/loadSeaMask/.test(workerCode) && /loadPortChannels/.test(workerCode) && /isSeaMaskLoaded/.test(workerCode),
+    'routeWorker 自己加载海陆掩码与港口航道（Worker 有独立全局，模块级掩码不会共享）')
+  assert(/!isSeaMaskLoaded\(\)/.test(workerCode) && /sea-mask-not-loaded/.test(workerCode),
+    '掩码没到位时回 error，不把直线距离当结果（少报 35%~49%）')
+  assert(/\.then\(\(\) => undefined, \(\) => undefined\)/.test(workerCode),
+    '掩码加载失败也 resolve 进 onmessage 回 error（否则请求永久挂起、常驻条数字不动）')
+  assert(!/\bwindow\b|\bdocument\b|\blocalStorage\b/.test(workerCode) && /self as unknown/.test(workerCode),
+    'routeWorker 不摸 DOM（Worker 里没有 window/document/localStorage）')
+
+  const asyncSrc = readFileSync(join(process.cwd(), 'src', 'utils', 'routeFactsAsync.ts'), 'utf8')
+  const asyncCode = asyncSrc.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')
+  assert(/new Worker\(new URL\('\.\/routeWorker\.ts', import\.meta\.url\), \{ type: 'module' \}\)/.test(asyncCode),
+    'routeFactsAsync 用 Vite 的 Worker URL 写法拉起 routeWorker（打包成分离 chunk）')
+  assert(/typeof Worker === 'undefined'/.test(asyncCode) && /const facts = routeFacts\(from, to, day, knownPassages\)/.test(asyncCode),
+    'Worker 不可用（node 单测 / 旧浏览器）退回主线程同一个 routeFacts')
+  assert(/w\.onerror = \(\) => \{[\s\S]*workerUnavailable = true[\s\S]*failAllPending\(/.test(asyncCode),
+    'Worker 脚本崩了 → 标不可用并让在途请求 reject（调用方兜底回主线程），后续不再反复 new')
+  assert(/from '@\/utils\/voyage'/.test(asyncSrc) && !/getRouteGeometry|haversineNm|dailyDistanceNm/.test(asyncCode),
+    'routeFactsAsync 只转发 utils/voyage.routeFacts，不自己写第二套里程公式')
+  assert(/const MAX_FACTS_CACHE = 96/.test(asyncCode) && /factsCache\.size > MAX_FACTS_CACHE/.test(asyncCode),
+    '结果缓存有上限（航行中每格一条，不设上限会无限涨）')
+  assert(/const inflight = new Map<string, Promise<RouteFacts>>\(\)/.test(asyncCode) && /if \(running\) return running/.test(asyncCode),
+    '同键在途去重：三个调用点同一帧读到同一个请求，不各算一遍 A*')
+  assert(/export function peekRouteFacts/.test(asyncCode) && /factsCache\.get\(factsKey/.test(asyncCode),
+    'peekRouteFacts 同步读缓存（航路卡/甲板面板首帧不空一帧）')
+
+  const hookSrc = readFileSync(join(process.cwd(), 'src', 'hooks', 'useVoyageNext.ts'), 'utf8')
+  const hookCode = hookSrc.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')
+  assert(/from '@\/utils\/routeFactsAsync'/.test(hookCode) && /requestRouteFacts\(/.test(hookCode) && /peekRouteFacts\(/.test(hookCode),
+    'useVoyageNext 走 routeFactsAsync（peek 首帧 + 异步请求）')
+  assert(!/\brouteFacts\(/.test(hookCode),
+    'useVoyageNext 不再在主线程直接调 routeFacts（A* 只在 Worker 或降级路径里跑）')
+  assert(/const doneCount = voyageMilestones/.test(hookCode) && /voyageDays\(\{/.test(hookCode),
+    '天数仍按 voyageDays 同一函数（口径没动）')
+  assert(/quantizeHere\(/.test(hookCode) && /s\.fleet\.isSailing/.test(hookCode) && /SAIL_HERE_GRID_DEG = 0\.25/.test(hookCode),
+    '船位仍按 0.25° 量化格订阅（频率闸没被顺手删掉）')
+  assert(/routeState\.portId !== picked\.id/.test(hookCode) && /if \(cancelled\) return/.test(hookCode),
+    '结果按目的港归属 + 取消标记：换港不挂旧港里程、过时请求不覆盖新值')
+  const hintE2e = readFileSync(join(process.cwd(), 'test', 'e2e', 'next-port-hint.mjs'), 'utf8')
+  assert(/waitForFunction/.test(hintE2e) && /海里/.test(hintE2e) && /下一站：/.test(hintE2e),
+    'next-port-hint e2e 等数字出现（Worker 异步首帧不会再靠同步断言抢跑）')
+
+  /*
+   * 出航镜头：flyTo 的 1.5 秒每帧都在触发 Leaflet move 事件（矢量层投影/裁剪/简化 +
+   * TerrainDecor/MiniMap 重绘）→ 实测 33~83ms 长帧（单帧最慢 89.5ms），
+   * 玩家感受就是「一出发就卡」。改成 `setView(..., { animate: false })` 直接落位。
+   * 地图早期 getZoom() 可能 NaN（会抛 Invalid LatLng 白屏）→ 逐项校验 + try/catch 不能少。
+   */
+  const shipAnimSrc = readFileSync(join(process.cwd(), 'src', 'components', 'map', 'ShipAnimation.tsx'), 'utf8')
+  const shipAnimCode = shipAnimSrc.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')
+  assert(/map\.setView\(position, zoom, \{ animate: false \}\)/.test(shipAnimCode),
+    '出航镜头直接 setView(animate:false) 落到船上（不再 flyTo 播 1.5s 重动画）')
+  assert(!/map\.flyTo\(/.test(shipAnimCode),
+    '不再调用 map.flyTo（每帧 move 事件 = 全图矢量层重算）')
+  assert(/isFinite\(position\[0\]\)/.test(shipAnimCode) && /if \(!isFinite\(zoom\)\) return/.test(shipAnimCode) && /catch \{/.test(shipAnimCode),
+    '早期 map.getZoom() 为 NaN 的校验与 try/catch 保留（否则 Invalid LatLng 白屏）')
 }
 
 console.log(`\n最终结果：${passed} 通过 / ${failed} 失败`)
