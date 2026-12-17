@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Ship, Utensils, Droplets, Heart, Anchor, Wind, Skull, Map, ChevronRight, Star, Users, Sailboat, Tag, Globe, Award, Crown } from 'lucide-react'
+import { Ship, Utensils, Droplets, Heart, Anchor, Wind, Skull, Map as MapIcon, ChevronRight, Star, Users, Sailboat, Tag, Globe, Award, Crown } from 'lucide-react'
 import { useGameStore } from '@/store/useGameStore'
 import { useMapStore } from '@/store/useMapStore'
 import { routes } from '@/data/routes'
@@ -17,7 +17,7 @@ import { shipSprite } from '@/data/shipSprites'
 import { dailyDistanceNm, daysForDistance, effectiveFleetSpeed } from '@/utils/navigation'
 import { STANCES } from '@/utils/segment'
 import { WEATHER_INFO, weatherFavorFactor } from '@/utils/weather'
-import { LOW_MORALE, dailyRates, daysToDestination, formatSupplyDays, supplyDaysRemaining, supplyLevel } from '@/utils/voyage'
+import { LOW_MORALE, dailyRates, daysToDestination, formatSupplyDays, routeFacts, supplyDaysRemaining, supplyLevel, voyageDays } from '@/utils/voyage'
 import FullScreenPanel from '@/components/ui/FullScreenPanel'
 import { useShortViewport } from '@/hooks/useIsMobile'
 import { DOCK_TABS } from '@/components/ui/dockTabs'
@@ -43,6 +43,8 @@ export default function FleetPanel() {
   const setActivePanel = useGameStore(s => s.setActivePanel)
   const selectRoute = useGameStore(s => s.selectRoute)
   const setCenter = useMapStore(s => s.setCenter)
+  const landDataReady = useMapStore(s => s.landDataReady)
+  const knownPassages = useGameStore(s => s.knownPassages)
   /* 航线进度按整数百分比订阅（与底栏 / 资源条同一口径，见 BottomBar 的同名注释） */
   const progressPct = useGameStore(s => Math.round(s.routeProgress * 100))
   const setFlagship = useGameStore(s => s.setFlagship)
@@ -124,6 +126,31 @@ export default function FleetPanel() {
   const availableRoutes = fleet.currentPortId
     ? routes.filter(r => r.fromPortId === fleet.currentPortId)
     : []
+  /*
+   * 推荐航线的「多少海里 / 约几天」必须和任务卡、出航计划、主屏「下一站」同源。
+   *
+   * 【原来用 routes.ts 的静态表】那张表是早期演示数据：塞维利亚→哈瓦那写
+   * `distance: 3800, windFavor: 0.4`，而船实际走的 A* 避陆弧长是 4121 海里，
+   * 真实风力 1.32。静态 windFavor 进 `dailyDistanceNm` 又被 `Math.max(0.5, …)`
+   * 夹到 0.5，于是列表写「约 40 天」，同一目的港的委托与出航计划写「约 17 天」
+   * —— 同一个目的地，两个界面差 23 天，玩家不知道该按哪张备水。
+   * 现在：弧长/风/现象走 `routeFacts`（与出航时同一个几何缓存），
+   * 天数走 `voyageDays`（按部就班，含军官与天候）——与全项目其他「约 N 天」
+   * 同一个算法。海陆掩码未就绪时退回旧静态值（此时本来也不报里程）。
+   */
+  const routeLegs = useMemo(() => {
+    const m = new Map<number, { nm: number; days: number }>()
+    const here = fleet.currentPortId != null ? ports.find(p => p.id === fleet.currentPortId) : undefined
+    if (!here || !landDataReady) return m
+    for (const r of routes) {
+      if (r.fromPortId !== here.id) continue
+      const to = ports.find(p => p.id === r.toPortId)
+      if (!to) continue
+      const facts = routeFacts([here.latitude, here.longitude], [to.latitude, to.longitude], fleet.day, knownPassages)
+      m.set(r.id, { nm: facts.distanceNm, days: voyageDays({ ...facts, fleet, officers, weather }) })
+    }
+    return m
+  }, [fleet, officers, weather, landDataReady, knownPassages])
 
   const handleConfirmRoute = () => {
     const route = availableRoutes.find(r => r.id === selectedRouteId)
@@ -575,26 +602,23 @@ export default function FleetPanel() {
                     {availableRoutes.map(route => {
                       const toPort = ports.find(p => p.id === route.toPortId)
                       /*
-                       * 天数与"实际怎么走"用同一口径。
-                       *
-                       * 【原来这里是 calculateSailingDays(route, fleet)】
-                       * 它内部只传了 route.windFavor —— **不含天候、不含方针**。
-                       * 于是面板写"约 2 天"，而实际推进（store / SailingController）
-                       * 用的是 `风向 × 方针航速 × 天候`：抢行天晴时实际只要 1 天多，
-                       * 暴风雨谨慎时可能 4 天。玩家按面板备了 2 天的水，出海就断。
-                       *
-                       * 现在四项全给：风向、方针、天候。列表上的数字就是
-                       * "此刻按当前方针出发要几天"。
+                       * 里程与天数走全项目同一套算法：routeFacts 弧长 + voyageDays
+                       * （按部就班，含军官与天候）。海陆掩码未就绪时 routeLegs 里没有
+                       * 这一条，退回静态表（此时连里程都算不准，只在面板开得极早时出现）。
                        */
-                      const weatherMul = WEATHER_INFO[weather.kind].sailMul * weatherFavorFactor(weather.kind)
-                      // 现象与风乘在同一条链上：少乘这一下，列表会写「顺风 2 天」，
-                      // 而船要横穿无风带，实际走 3 天。
-                      const nmPerDay = dailyDistanceNm(
-                        fleet, officers,
-                        route.windFavor * (route.phenomenonFactor ?? 1),
-                        STANCES[stance].speedMul, weatherMul,
-                      )
-                      const days = daysForDistance(route.distance, nmPerDay)
+                      const leg = routeLegs.get(route.id)
+                      const nm = leg ? leg.nm : route.distance
+                      const days = leg
+                        ? leg.days
+                        : daysForDistance(
+                            route.distance,
+                            dailyDistanceNm(
+                              fleet, officers,
+                              route.windFavor * (route.phenomenonFactor ?? 1),
+                              STANCES[stance].speedMul,
+                              WEATHER_INFO[weather.kind].sailMul * weatherFavorFactor(weather.kind),
+                            ),
+                          )
                       const isSelected = selectedRouteId === route.id
                       /*
                        * 【目的港的那张画】
@@ -664,7 +688,7 @@ export default function FleetPanel() {
                             <div className="min-w-0 flex-1">
                               <div className="flex items-center justify-between">
                                 <span className="text-gold-200 font-serif flex items-center gap-1">
-                                  <Map size={11} /> {toPort?.nameCn}
+                                  <MapIcon size={11} /> {toPort?.nameCn}
                                 </span>
                                 {/*
                                   危险等级越高越要用**亮一档**的红：`danger-400`(#b8432e)
@@ -682,7 +706,7 @@ export default function FleetPanel() {
                                 </span>
                               </div>
                               <div className="flex items-center gap-3 text-gold-500 mt-0.5">
-                                <span className="flex items-center gap-0.5"><Wind size={9} /> {route.distance}海里</span>
+                                <span className="flex items-center gap-0.5"><Wind size={9} /> {nm}海里</span>
                                 <span>约{days}天</span>
                                 <span className="flex items-center gap-0.5"><Skull size={9} /> Lv.{route.dangerLevel}</span>
                               </div>

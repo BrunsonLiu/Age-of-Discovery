@@ -365,9 +365,11 @@ if (HARBOR) {
   })
   await sleep(700)
   const spot = await fxSpot(page, FX_AT)
-  await page.evaluate(async (s) => {
-    const { useFxStore } = await import('/Age-of-Discovery/src/store/useFxStore.ts')
-    useFxStore.getState().fx({
+  await page.evaluate((s) => {
+    // 必须走 window 钩子：裸路径 import 拿到的是另一个模块实例（见 useFxStore 注释）
+    const fx = window.__fxStore
+    if (!fx) throw new Error('window.__fxStore 未暴露（dev 钩子丢了？）')
+    fx.getState().fx({
       kind: 'float', tone: 'danger', text: '无法买入',
       sub: '金币不足、货舱已满或库存不足',
       x: s.x, y: s.y,

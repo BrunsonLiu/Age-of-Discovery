@@ -1664,12 +1664,17 @@ export const useGameStore = create<GameStore>()(
         }
         const fromPort = ports.find(p => p.id === actualRoute.fromPortId)
         const toPort = ports.find(p => p.id === actualRoute.toPortId)
-        // 预定义航线也走真实风带计算，保证预估与实际一致
-        const windFavor = fromPort && toPort
-          ? windFavorForRoute([fromPort.latitude, fromPort.longitude], [toPort.latitude, toPort.longitude], state.fleet.day)
-          : actualRoute.windFavor
+        // 预定义航线也走真实航路：弧长 / 风 / 季节现象与自定义航线、任务卡同源。
+        // 【原来只重算了 windFavor】distance 仍是 routes.ts 的静态值（塞维利亚→哈瓦那
+        // 3800，实际 A* 弧长 4121），phenomenonFactor 缺省 1 → 季风与现象不生效，
+        // 底栏「剩余 N 天」与出航前的预估对不上。现在整份 facts 一起覆盖。
+        const facts = fromPort && toPort
+          ? routeFacts([fromPort.latitude, fromPort.longitude], [toPort.latitude, toPort.longitude], state.fleet.day, state.knownPassages)
+          : null
         return {
-          currentRoute: { ...actualRoute, windFavor },
+          currentRoute: facts
+            ? { ...actualRoute, distance: facts.distanceNm, windFavor: facts.windFavor, phenomenonFactor: facts.phenomenonFactor }
+            : { ...actualRoute },
           routeProgress: 0,
           // 航线起点 = 出发港坐标
           routeOrigin: fromPort ? [fromPort.latitude, fromPort.longitude] : null,

@@ -214,7 +214,7 @@ export default function DialogueOverlay() {
           <button
             type="button"
             onClick={(e) => { e.stopPropagation(); skip() }}
-            className="mt-1.5 w-full text-center text-gold-300/80 text-xs py-1"
+            className="mt-1.5 w-full text-center text-gold-300/80 text-xs py-2 min-h-[32px]"
           >
             跳过这段致辞
           </button>

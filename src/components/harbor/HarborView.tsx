@@ -1026,7 +1026,7 @@ export default function HarborView() {
                           <button
                             onClick={followClue}
                             data-testid="harbor-clue"
-                            className="inline-flex items-center gap-1 text-[12px] font-serif text-gold-100
+                            className="inline-flex min-h-[32px] items-center gap-1 text-[12px] font-serif text-gold-100
                               border border-gold-600/50 rounded px-2 py-1 press hover:bg-gold-700/30 transition-colors"
                           >
                             <MapPin size={12} aria-hidden="true" />

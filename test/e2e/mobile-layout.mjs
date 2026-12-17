@@ -470,9 +470,11 @@ console.log('\n=== 移动端布局（390×844）===')
  *   ③ 横幅本身有高度（不是被压成 0 的隐形元素）。
  */
 {
-  await page.evaluate(async () => {
-    const m = await import('/Age-of-Discovery/src/store/useFxStore.ts')
-    m.useFxStore.getState().fx({ kind: 'banner', tone: 'gold', text: '大帆船 入列', sub: '-3200 金' }, 'ship')
+  await page.evaluate(() => {
+    // 必须走 window 钩子：裸路径 import 拿到的是另一个模块实例（见 useFxStore 注释）
+    const fx = window.__fxStore
+    if (!fx) throw new Error('window.__fxStore 未暴露（dev 钩子丢了？）')
+    fx.getState().fx({ kind: 'banner', tone: 'gold', text: '大帆船 入列', sub: '-3200 金' }, 'ship')
   })
   await sleep(500)
   const fx = await page.evaluate(() => {

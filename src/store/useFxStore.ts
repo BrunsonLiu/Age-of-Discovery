@@ -57,3 +57,18 @@ export const useFxStore = create<FxStore>((set, get) => ({
     return events
   },
 }))
+
+/**
+ * 开发调试钩子：仅 dev 构建暴露，生产会被 tree-shake 掉（与 `__mapStore` / `__dialogueStore` 同款）。
+ *
+ * 【为什么需要】
+ * 扣船的横幅/闪光/飘字只在这条总线上。e2e 过去是
+ * `await import('/Age-of-Discovery/src/store/useFxStore.ts')` 去拿 store ——
+ * 但应用里的 `@/store/useFxStore` 经 Vite 别名解析成 `/@fs/C:/.../src/store/useFxStore.ts`，
+ * 和测试这条裸路径**不是同一个模块实例**：测试往自己的实例里塞事件，FxLayer 订阅的是
+ * 应用那个实例，于是横幅永远不出现、飘字对比度审计其实在量一张空图。
+ * 走 window 钩子才能保证「测试塞进去的那一条」就是「界面消费的那一条」。
+ */
+if (typeof import.meta !== 'undefined' && import.meta.env?.DEV && typeof window !== 'undefined') {
+  ;(window as unknown as { __fxStore: typeof useFxStore }).__fxStore = useFxStore
+}

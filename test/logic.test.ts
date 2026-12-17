@@ -21286,5 +21286,77 @@ console.log('== 31. 加载口径：远处看港不拉全景图 / 岸上底图靠
     '舰队推荐航线不再对单栏无条件 max-h-32')
 }
 
+/*
+ * == 32. 用户视角审查：推荐航线与任务卡同源 / 触屏热区 ==
+ *
+ * 实测（2026-12-17，dev 1440×900）：舰队面板「推荐航线」写
+ *   哈瓦那 3800 海里 · 约 40 天
+ * 而同一目的港的委托卡（useTaskLeg → routeFacts + voyageDays）写
+ *   4121 海里 · 约 17 天
+ * 根因：推荐航线用的是 routes.ts 的静态演示表（distance 3800 / windFavor 0.4），
+ * 0.4 进 dailyDistanceNm 后被 Math.max(0.5, …) 夹到 0.5 → 3800/(8×0.5×24)=40 天；
+ * 真实 A* 弧长 4121、真实风力 1.32 → 17 天。同一个目的地两个数，玩家不知道该信哪张。
+ */
+console.log('\n== 32. 用户视角审查：推荐航线与任务卡同源 / 触屏热区 ==')
+{
+  const fpUx = readFileSync(join(process.cwd(), 'src', 'components', 'panels', 'FleetPanel.tsx'), 'utf8')
+  const storeUx = readFileSync(join(process.cwd(), 'src', 'store', 'useGameStore.ts'), 'utf8')
+
+  assert(/import \{[^}]*\brouteFacts\b[^}]*\} from '@\/utils\/voyage'/.test(fpUx),
+    'FleetPanel 从 utils/voyage 引入 routeFacts（弧长/风/现象与任务卡同源）')
+  assert(/import \{[^}]*\bvoyageDays\b[^}]*\} from '@\/utils\/voyage'/.test(fpUx),
+    'FleetPanel 从 utils/voyage 引入 voyageDays（按部就班，全项目同一个「约 N 天」）')
+  assert(/const leg = routeLegs\.get\(route\.id\)/.test(fpUx) && /\{nm\}海里/.test(fpUx) && /约\{days\}天/.test(fpUx),
+    '推荐航线每一行的海里/天数取自 routeLegs（routeFacts + voyageDays），不是静态 route.distance')
+  assert(!/\{route\.distance\}海里/.test(fpUx),
+    '推荐航线不再直接印 routes.ts 的静态 distance')
+
+  // 数值取证：静态表演示值与真实 A* 弧长必须不同（否则这条守卫是空测）
+  const sevUx = ports.find(p => p.id === 6)!
+  const havUx = ports.find(p => p.id === 1)!
+  const r9Ux = routes.find(r => r.id === 9)!
+  const factsUx = routeFacts([sevUx.latitude, sevUx.longitude], [havUx.latitude, havUx.longitude], 1)
+  assert(factsUx.distanceNm !== r9Ux.distance,
+    `塞维利亚→哈瓦那：静态表 ${r9Ux.distance} 海里 ≠ 实际弧长 ${factsUx.distanceNm} 海里`)
+  assert(factsUx.distanceNm > 4000 && factsUx.distanceNm < 4300,
+    `实际弧长在 4121 附近（实测 ${factsUx.distanceNm}）`)
+  assert(factsUx.windFavor > 0.4,
+    `真实风力 ${factsUx.windFavor.toFixed(2)} 高于静态表 0.4（静态值被 0.5 钳位才算出 40 天）`)
+
+  // selectRoute：点推荐航线/地图预定义航线起航时，也要用真实航路覆盖三个字段
+  const selStart = storeUx.indexOf('selectRoute: (route) =>')
+  const selBody = storeUx.slice(selStart, storeUx.indexOf('advanceDay: () =>', selStart))
+  assert(/routeFacts\(/.test(selBody) && /distance: facts\.distanceNm/.test(selBody)
+    && /windFavor: facts\.windFavor/.test(selBody) && /phenomenonFactor: facts\.phenomenonFactor/.test(selBody),
+    'selectRoute 起航时用 routeFacts 覆盖 distance/windFavor/phenomenonFactor（预定义航线不再沿用静态表）')
+
+  // 触屏热区：390 宽下「跳过这段致辞」原来 py-1 只有 24px、「在地图上看看」28px
+  const dlgUx = readFileSync(join(process.cwd(), 'src', 'components', 'ui', 'DialogueOverlay.tsx'), 'utf8')
+  assert(/py-2 min-h-\[32px\]/.test(dlgUx) && /跳过这段致辞/.test(dlgUx),
+    '触屏「跳过这段致辞」热区 ≥32px（原来 24px）')
+  const hvUx = readFileSync(join(process.cwd(), 'src', 'components', 'harbor', 'HarborView.tsx'), 'utf8')
+  const clueAt = hvUx.indexOf('data-testid="harbor-clue"')
+  const clueBlock = hvUx.slice(clueAt, hvUx.indexOf('</button>', clueAt) + '</button>'.length)
+  assert(/min-h-\[32px\]/.test(clueBlock) && /在地图上看看/.test(clueBlock),
+    '岸上「在地图上看看」热区 ≥32px（原来 28px）')
+
+  /*
+   * 兑现层 store 必须走 window 钩子（__fxStore）。
+   * e2e 里 `import('/Age-of-Discovery/src/store/useFxStore.ts')` 拿到的是另一个模块实例：
+   * 应用侧 `@/store/useFxStore` 被 Vite 解析成 `/@fs/.../src/store/useFxStore.ts`，
+   * 两个 URL 两份 store。真实后果：mobile-layout 横幅断言查不到元素、常常报 null；
+   * 更糟的是 contrast-audit 的 --overlay=fx 往空实例里塞飘字，量的是没有飘字的图。
+   */
+  const fxStoreSrc = readFileSync(join(process.cwd(), 'src', 'store', 'useFxStore.ts'), 'utf8')
+  assert(/\b__fxStore\b/.test(fxStoreSrc) && /import\.meta\.env\?\.DEV/.test(fxStoreSrc),
+    'useFxStore 在 dev 下暴露 window.__fxStore 钩子（与 __mapStore / __dialogueStore 同款）')
+  const mlSrc = readFileSync(join(process.cwd(), 'test', 'e2e', 'mobile-layout.mjs'), 'utf8')
+  assert(/window\.__fxStore/.test(mlSrc) && !/import\('\/Age-of-Discovery\/src\/store\/useFxStore\.ts'\)/.test(mlSrc),
+    'mobile-layout 横幅测试走 window.__fxStore，不再裸路径 import store（双实例）')
+  const caSrc = readFileSync(join(process.cwd(), 'test', 'e2e', 'contrast-audit.mjs'), 'utf8')
+  assert(/window\.__fxStore/.test(caSrc) && !/import\('\/Age-of-Discovery\/src\/store\/useFxStore\.ts'\)/.test(caSrc),
+    'contrast-audit 飘字审计走 window.__fxStore（否则量的是空图）')
+}
+
 console.log(`\n最终结果：${passed} 通过 / ${failed} 失败`)
 if (failed > 0) process.exit(1)
