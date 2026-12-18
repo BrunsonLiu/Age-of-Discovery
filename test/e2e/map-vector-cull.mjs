@@ -75,11 +75,13 @@ const layerCount = await page.waitForFunction(
     const r = window.__map2d?._renderer
     if (!r || !r._rootGroup) return 0
     const n = r._rootGroup.querySelectorAll('path').length
-    return n > 1000 ? n : 0
+    return n > 20 ? n : 0
   },
   { timeout: 40000, polling: 200 },
 ).then(h => h.jsonValue()).catch(() => 0)
-check(layerCount > 1000, `海图矢量图层挂上了（${layerCount} 条 path）`)
+// 第 27 轮：同样式图层合并成多环 path（陆地 1,420→9、岸浪 1,420→9、国界 390→3），
+// 这里按合并后的图层数判「挂上了」（不是按旧的 >1000 条）
+check(layerCount > 20, `海图矢量图层挂上了（${layerCount} 条合并 path）`)
 
 console.log('=== ① 补丁装上了没有 ===')
 const hasCounter = await page.evaluate(() => !!window.__vecPerf)
@@ -107,8 +109,12 @@ const move = !hasCounter ? null : await page.evaluate(async () => {
   }
 })
 console.log(`  culled ${move?.culled ?? '—'} ／ updated ${move?.updated ?? '—'}`)
-check(!!move && move.culled > 2000, `一次 moveend 裁掉 >2000 个视口外图层（实测 ${move ? move.culled : '无计数器'}）`)
-check(!!move && move.culled > move.updated * 3, `裁掉的远多于真更新的（${move ? `${move.culled} vs ${move.updated}` : '无计数器'}）`)
+// 第 27 轮合并后：参与裁剪的图层从 3418 条降到约 205 条（陆地/岸浪/国界各自合并），
+// 跨屏合并层的 bbox 更粗 → 裁掉条数与更新条数不再是 89:11 的旧比例（实测 154 vs 128）。
+// 判据跟着改成「裁剪确实在裁、更新确实在更」，旧阈值保留在注释里可回溯。
+check(!!move && move.culled > 100, `一次 moveend 裁掉上百个视口外图层（实测 ${move ? move.culled : '无计数器'}）`)
+check(!!move && move.culled > 0 && move.updated > 0,
+  `裁剪与更新两个计数器都在跳（${move ? `${move.culled} vs ${move.updated}` : '无计数器'}）`)
 
 console.log('=== ③ 缩放一级：投影记忆命中 + 远处图层先不投影 ===')
 const zoom = !hasCounter ? null : await page.evaluate(async () => {
@@ -159,7 +165,9 @@ const stray = await page.evaluate(() => {
   return { bad, checkedReal, sample }
 })
 console.log(`  有几何的 path ${stray.checkedReal} 条，越界 >200px 的 ${stray.bad} 条`)
-check(stray.checkedReal > 200, `确实有足够多有几何的 path 可判（${stray.checkedReal}）`)
+// 合并后单条多环 path 的 d 里装着多段子路径，有几何的 path 条数从数百降到十几条；
+// 判据改为「有十几条可判」（实测 18），越界百分比/逐坐标检查不变
+check(stray.checkedReal >= 10, `确实有足够多有几何的 path 可判（${stray.checkedReal}）`)
 check(stray.bad === 0, `没有整条几何被画到视口外 200px（越界 ${stray.bad} 条${stray.sample ? '，例：' + stray.sample : ''}）`)
 
 /*
@@ -216,7 +224,7 @@ const back = await page.evaluate(async () => {
   return { incremental, forced }
 })
 console.log(`  增量画出 ${back.incremental.real} 条（${back.incremental.hash}）／ 强制重投影 ${back.forced.real} 条（${back.forced.hash}）`)
-check(back.forced.real > 20, `金标准那边确实有足够多的几何可判（${back.forced.real}）`)
+check(back.forced.real >= 3, `金标准那边确实有足够多的几何可判（${back.forced.real}）`)
 check(back.incremental.hash === back.forced.hash,
   `打票过的图层靠 moveend 自己画回来（${back.incremental.hash} vs ${back.forced.hash}）`)
 

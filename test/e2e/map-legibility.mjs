@@ -126,13 +126,20 @@ const layers = await page.evaluate(() => {
     landFill: fills.has('url(#landpaper)') || fills.has('#e7d5ab'),
     landCount: paths.filter(p => (p.getAttribute('fill') || '').toLowerCase().includes('landpaper')).length,
     coastCount: paths.filter(p => (p.getAttribute('stroke') || '').toLowerCase() === '#3d2810').length,
+    // 第 27 轮：陆地按样式合并成多环 path（1,420 → 9 条）—— 条数之外还要看几何总量
+    landChars: paths.filter(p => (p.getAttribute('fill') || '').toLowerCase().includes('landpaper'))
+      .reduce((s, p) => s + (p.getAttribute('d') || '').length, 0),
+    coastChars: paths.filter(p => (p.getAttribute('stroke') || '').toLowerCase() === '#3d2810')
+      .reduce((s, p) => s + (p.getAttribute('d') || '').length, 0),
     containerBg: cs?.backgroundColor,
     vintageZ: overlay ? getComputedStyle(overlay).zIndex : null,
     markerZ: markerPane ? getComputedStyle(markerPane).zIndex : null,
   }
 })
-check(layers.landCount > 100, `陆地多边形已渲染（${layers.landCount} 个）`)
-check(layers.coastCount > 100, `海岸线已渲染（${layers.coastCount} 条）`)
+check(layers.landCount >= 1 && layers.landChars > 1000,
+  `陆地多边形已渲染（${layers.landCount} 条合并 path，可见几何 d 共 ${layers.landChars} 字符）`)
+check(layers.coastCount >= 1 && layers.coastChars > 1000,
+  `海岸线已渲染（${layers.coastCount} 条合并 path，可见几何 d 共 ${layers.coastChars} 字符）`)
 check(layers.vintageZ !== null && Number(layers.vintageZ) > 600,
   `复古装饰层在矢量图层之上（z-index ${layers.vintageZ}）`)
 check(layers.markerZ !== null && Number(layers.markerZ) >= Number(layers.vintageZ),

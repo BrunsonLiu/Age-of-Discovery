@@ -600,6 +600,27 @@ function MapViewInner() {
   const preparedLand = useMemo(() => prepareGeoJson(geoData.land), [geoData.land])
   const preparedMajorLand = useMemo(() => prepareGeoJson(majorLand), [majorLand])
   const preparedBorders = useMemo(() => prepareGeoJson(geoData.borders), [geoData.borders])
+  /*
+   * 【第 27 轮：国界从"陆地一到就取"挪到 stage3 之后的空闲】
+   *
+   * 原来 loadData 里 land 到手就立刻 fetchBordersGeojson：4G 实测 1217→1366ms
+   * 到（53.7KB），和地图字体/海面贴图抢同一条下行；到货后的那次 setGeoData
+   * 提交正好落在映射挂载之后（时间线 1687ms +54.7ms FunctionCall），
+   * 而国界只是 0.4 透明度的细虚线装饰，这一下停顿玩家看得见、国界早几百毫秒
+   * 到却没人察觉。现在与 stage2（岸浪/小地图）、stage3（A* 与商船）同一套节奏：
+   * 地图画出来、装饰补完、主线程真空闲了再取再挂；3D 视图自己会取（同一份
+   * Promise，Map3DView boot 里调 fetchBordersGeojson），切回 2D 时已在手里。
+   */
+  useEffect(() => {
+    if (!stage3 || geoData.borders) return
+    let alive = true
+    fetchBordersGeojson()
+      .then(borders => {
+        if (alive && borders) setGeoData(prev => (prev.borders ? prev : { ...prev, borders }))
+      })
+      .catch(() => { /* 国界线加载失败就不显示，不影响地图 */ })
+    return () => { alive = false }
+  }, [stage3, geoData.borders])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState(false)
   // 3D chunk / 组件装配失败后的重试代数；只影响懒加载实例，不碰玩家存档。
@@ -673,10 +694,7 @@ function MapViewInner() {
        * 等空闲，并按 saveData / effectiveType 决定要不要取。
        */
       prefetch3DLater()
-
-      fetchBordersGeojson()
-        .then(borders => setGeoData(prev => ({ ...prev, borders: borders ?? null })))
-        .catch(() => { /* 国界线加载失败就不显示，不影响地图 */ })
+      // 国界不在这里取（第 27 轮：挪到 stage3 之后的空闲，见上面 preparedBorders 下面那段）
     } catch {
       setLoadError(true)
       setLoading(false)
@@ -875,11 +893,13 @@ function MapViewInner() {
                       少做约四成的样式/布局/建层工作；白沫在地图画出后的下一个宏任务补上
                       （与 MiniMap/TerrainDecor 同一拍，见 stage2 注释）。 */}
                   {stage2 && <SurfLine land={geoData.land} />}
-                  <PreparedGeoJSON key="land" data={preparedLand} style={landStyleFor} interactive={false} />
+                  {/* className="land-layer"：whenMapDrawn 的唯一判据（合并成多环 path 后
+                      条数不再是 1,420，不能再用 >100 条来认"陆地进 DOM"） */}
+                  <PreparedGeoJSON key="land" data={preparedLand} style={landStyleFor} interactive={false} className="land-layer" />
                 </>
               )}
 
-              {preparedBorders.length > 0 && (
+              {stage3 && preparedBorders.length > 0 && (
                 <PreparedGeoJSON key="borders" data={preparedBorders} style={bordersStyle} interactive={false} />
               )}
 

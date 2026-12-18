@@ -21897,5 +21897,87 @@ console.log('\n== 34. 航行中常驻条 A* 挪出主线程（12-17 第 20 轮�
   }
 }
 
+/*
+ * 第 39 节：第 27 轮 冷启动加载缓慢（2026-12-19）
+ *
+ * ① 大数据集按样式合并成多环 path（PreparedGeoJSON.mergeByStyle）：陆地 1,420→9 条、
+ *    岸浪 1,420→9 条、国界 390→3 条；只合并 interactive===false / 同样式 / 按点数分块；
+ *    DOM 子路径与呈现属性逐字不变（_cmp_paths 对拍 hash 相同，class 多一个 land-layer）。
+ * ② whenMapDrawn 判据从「overlay pane >100 条 path」改成「path.land-layer 存在」（条数不再是 1,420）。
+ * ③ 国界 fetch 与挂载挪到 stage3 之后（loadData 里不再取；消除落在地图挂载后的 +54.7ms 提交）。
+ * ④ prefetchSurface 拆两批：面板/岸上不变，航海志/浮层/事件卡/帮助延后 2500ms 再排空闲。
+ */
+{
+  const pgSrc27 = readFileSync(join(process.cwd(), 'src', 'utils', 'preparedGeoJson.ts'), 'utf8')
+  assert(/points: number/.test(pgSrc27) && /multi: boolean/.test(pgSrc27)
+    && /points \+= r\.pts\.length/.test(pgSrc27)
+    && /kind = 'poly'\s*\n\s*multi = true/.test(pgSrc27)
+    && /kind = 'line'\s*\n\s*multi = true/.test(pgSrc27),
+    'prepareGeoJson 记录每 Feature 的点数与嵌套型标记（合并分块 / 摊平用）')
+
+  const pjcSrc27 = readFileSync(join(process.cwd(), 'src', 'components', 'map', 'PreparedGeoJSON.tsx'), 'utf8')
+  assert(/const MERGE_MIN = 64/.test(pjcSrc27) && /const MERGE_MAX_POINTS = 8000/.test(pjcSrc27)
+    && /if \(interactive \|\| data\.length < MERGE_MIN\) return null/.test(pjcSrc27),
+    '合并只对交互关闭的大数据集生效（可交互图层仍一 Feature 一 path）')
+  assert(/const key = item\.kind \+ '\|' \+ JSON\.stringify\(s\)/.test(pjcSrc27)
+    && /cur\.points \+ item\.points > MERGE_MAX_POINTS/.test(pjcSrc27),
+    '按「类型 + 解析后样式」分桶（陆地两档描边不串样式）并按点数分块')
+  assert(/if \(item\.multi\) \{[\s\S]{0,160}cur\.parts\.push\(part\)[\s\S]{0,160}cur\.parts\.push\(item\.latlngs\)/.test(pjcSrc27),
+    'Multi* 摊平、单 Polygon 包一层成「多边形 → 环」，与 Leaflet MultiPolygon 同形')
+  assert(/raw\._latlngs = m\.latlngs/.test(pjcSrc27) && /raw\._bounds = m\.bounds/.test(pjcSrc27)
+    && /className \? \{ className \} : \{\}/.test(pjcSrc27),
+    '合并图层直写多环 latlngs / 并集 bbox，并透传 className')
+  assert(/const merged = mergeByStyle\(data, style, pane, interactive, className\)/.test(pjcSrc27),
+    'PreparedGeoJSON 优先走合并路径（返回 null 才逐 Feature）')
+
+  const mvSrc27 = readFileSync(join(process.cwd(), 'src', 'components', 'map', 'MapView.tsx'), 'utf8')
+  assert(/key="land" data=\{preparedLand\} style=\{landStyleFor\} interactive=\{false\} className="land-layer"/.test(mvSrc27),
+    '陆地图层带 className="land-layer"（whenMapDrawn 的判据）')
+  {
+    const iLoad = mvSrc27.indexOf('const loadData = useCallback')
+    const iEnd = mvSrc27.indexOf('}, [])', iLoad)
+    const loadBody = iLoad >= 0 && iEnd > iLoad ? mvSrc27.slice(iLoad, iEnd) : ''
+    assert(loadBody.length > 0 && !/fetchBordersGeojson\(\)/.test(loadBody),
+      'loadData 里不再取国界（第 27 轮移到 stage3 之后）')
+  }
+  assert(/if \(!stage3 \|\| geoData\.borders\) return/.test(mvSrc27)
+    && /fetchBordersGeojson\(\)[\s\S]{0,200}setGeoData\(prev => \(prev\.borders \? prev : \{ \.\.\.prev, borders \}\)\)/.test(mvSrc27),
+    '国界在 stage3 之后的空闲取（已到手则不重取，切视图回来不闪）')
+  assert(/\{stage3 && preparedBorders\.length > 0 && \(/.test(mvSrc27),
+    '国界图层挂在 stage3 之后（不落在首帧/stage2 提交里）')
+
+  const mrSrc27 = readFileSync(join(process.cwd(), 'src', 'utils', 'mapReady.ts'), 'utf8')
+  assert(/document\.querySelector\('\.leaflet-overlay-pane path\.land-layer'\)/.test(mrSrc27)
+    && !/> 100/.test(mrSrc27.replace(/\/\*[\s\S]*?\*\//g, '')),
+    'whenMapDrawn 认 path.land-layer 而不是数 >100 条 path')
+
+  const mainSrc27 = readFileSync(join(process.cwd(), 'src', 'pages', 'MainMap.tsx'), 'utf8')
+  {
+    const iFn = mainSrc27.indexOf('function prefetchSurface')
+    const iEnd = mainSrc27.indexOf('\n}', iFn)
+    const fn = iFn >= 0 && iEnd > iFn ? mainSrc27.slice(iFn, iEnd) : ''
+    const iPanels = fn.indexOf('const loadPanels')
+    const iLater = fn.indexOf('const loadLater')
+    const iTimeout = fn.indexOf('window.setTimeout(later, 2500)')
+    assert(iPanels > 0 && iLater > iPanels && iTimeout > iLater,
+      'prefetchSurface 拆两批：面板/岸上先取，航海志/浮层/事件卡/帮助延后 2500ms')
+    const p1 = fn.slice(iPanels, iLater)
+    const p2 = fn.slice(iLater, iTimeout)
+    for (const m of ['HarborView', 'FleetPanel', 'PortDetail', 'TradePanel', 'ShipyardPanel']) {
+      assert(p1.includes(`import('@/components/${m === 'HarborView' ? 'harbor' : 'panels'}/${m}')`), `第一批保留 ${m}`)
+    }
+    for (const mod of [
+      '@/components/logbook/LogbookScreen',
+      '@/components/map/VoyagePlanModal',
+      '@/components/map/SegmentDecision',
+      '@/components/map/HelmModal',
+      '@/components/events/EventCard',
+      '@/components/intro/HelpPanel',
+    ]) {
+      assert(p2.includes(`import('${mod}')`), `第二批含 ${mod}`)
+    }
+  }
+}
+
 console.log(`\n最终结果：${passed} 通过 / ${failed} 失败`)
 if (failed > 0) process.exit(1)

@@ -42,6 +42,10 @@ export type PreparedFeature = {
   latlngs: unknown
   /** Leaflet `Polyline._bounds` 同口径的经纬度包围盒；空几何为无效包围盒（与 Leaflet 一致，不是 null） */
   bounds: L.LatLngBounds
+  /** 顶点总数（去闭合尾点后）；合并小图层时按它分块（第 27 轮） */
+  points: number
+  /** 原几何是不是嵌套型（MultiPolygon / MultiLineString）：合并时决定 latlngs 怎么摊平 */
+  multi: boolean
 }
 
 const EMPTY: PreparedFeature[] = []
@@ -87,6 +91,7 @@ function prepareFeature(f: GeoJSON.Feature): PreparedFeature {
   const g = f.geometry
   let kind: PreparedFeature['kind'] = null
   let latlngs: unknown = null
+  let multi = false
   const rings: RingBox[] = []
   if (g) {
     if (g.type === 'Polygon') {
@@ -101,6 +106,7 @@ function prepareFeature(f: GeoJSON.Feature): PreparedFeature {
       latlngs = out
     } else if (g.type === 'MultiPolygon') {
       kind = 'poly'
+      multi = true
       const coords = g.coordinates as number[][][][]
       const out = new Array<L.LatLng[][]>(coords.length)
       for (let p = 0; p < coords.length; p++) {
@@ -121,6 +127,7 @@ function prepareFeature(f: GeoJSON.Feature): PreparedFeature {
       latlngs = r.pts
     } else if (g.type === 'MultiLineString') {
       kind = 'line'
+      multi = true
       const coords = g.coordinates as number[][][]
       const out = new Array<L.LatLng[]>(coords.length)
       for (let i = 0; i < coords.length; i++) {
@@ -136,8 +143,10 @@ function prepareFeature(f: GeoJSON.Feature): PreparedFeature {
   let maxLat = -Infinity
   let minLng = Infinity
   let maxLng = -Infinity
+  let points = 0
   for (let i = 0; i < rings.length; i++) {
     const r = rings[i]
+    points += r.pts.length
     if (r.pts.length === 0 && !Number.isFinite(r.minLat)) continue
     if (r.minLat < minLat) minLat = r.minLat
     if (r.maxLat > maxLat) maxLat = r.maxLat
@@ -147,7 +156,7 @@ function prepareFeature(f: GeoJSON.Feature): PreparedFeature {
   const bounds = minLat === Infinity
     ? new L.LatLngBounds([])
     : L.latLngBounds([minLat, minLng], [maxLat, maxLng])
-  const prepared: PreparedFeature = { feature: f, kind, latlngs, bounds }
+  const prepared: PreparedFeature = { feature: f, kind, latlngs, bounds, points, multi }
   featureCache.set(f, prepared)
   return prepared
 }

@@ -20,7 +20,7 @@ for (let i = 0; i < 400; i++) {
     children: document.getElementById('root')?.children.length ?? 0,
     text: (document.body.innerText || '').trim().slice(0, 24),
     intro: !!document.querySelector('[data-testid=intro-screen]'),
-    map: document.querySelectorAll('.leaflet-overlay-pane path').length > 100,
+    map: !!document.querySelector('.leaflet-overlay-pane path.land-layer') || document.querySelectorAll('.leaflet-overlay-pane path').length > 100,
     bg: getComputedStyle(document.body).backgroundColor,
   })).catch(() => null)
   if (s) {

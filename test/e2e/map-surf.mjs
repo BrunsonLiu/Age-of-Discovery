@@ -76,6 +76,9 @@ const readSurf = () => page.evaluate(() => {
   return {
     panes: [coastal, surfPane, overlay].filter(Boolean).length,
     surf: surfPaths.length,
+    // 第 27 轮：岸浪按样式合并成多环 path（1,420 → 9 条），条数不再是判据；
+    // 用「非空 path 数与可见子路径的 d 总长」代表"浪线真的画出来了"
+    surfChars: surfPaths.reduce((s, p) => s + ((p.getAttribute('d') || '').length > 8 ? (p.getAttribute('d') || '').length : 0), 0),
     shallow: cPaths.filter((p) => (p.getAttribute('stroke') || '') === '#7fa3bd').length,
     land: oPaths.filter((p) => (p.getAttribute('stroke') || '').toLowerCase() === '#3d2810').length,
     zCoastal: z(coastal), zSurf: z(surfPane), zOverlay: z(overlay),
@@ -94,7 +97,8 @@ const readSurf = () => page.evaluate(() => {
 // ------------------------------------------------------------ ① 图层顺序
 const a = await readSurf()
 check(a.panes === 3, `三层各在自己的 pane（浅滩 coastal / 岸浪 surf / 陆地 overlay）`)
-check(a.surf > 1000, `浪线画出来了（${a.surf} 条 path）`)
+check(a.surf > 0 && a.surfChars > 1000,
+  `浪线画出来了（${a.surf} 条合并 path，可见子路径 d 共 ${a.surfChars} 字符）`)
 check(a.shallow > 0, `浅滩 12 层在 coastal pane（${a.shallow} 条 path）`)
 check(a.zCoastal < a.zSurf,
   `浪线排在浅水层之后（z 浅水 ${a.zCoastal} → 浪线 ${a.zSurf}，否则白沫被 12 层青蓝洗淡）`)

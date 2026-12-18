@@ -62,7 +62,8 @@ const clicked = await page.evaluate(() => {
   return true
 })
 const mapMs = await until(
-  () => document.querySelectorAll('.leaflet-overlay-pane path').length > 100,
+  // 第 27 轮：陆地合并成多环 path（1,420→9），判据改认 path.land-layer；旧的 >100 保留给旧产物
+  () => !!document.querySelector('.leaflet-overlay-pane path.land-layer') || document.querySelectorAll('.leaflet-overlay-pane path').length > 100,
   60000, 200, '地图可看',
 )
 await sleep(1500)

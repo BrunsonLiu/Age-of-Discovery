@@ -126,18 +126,27 @@ function prefetchSurface(): void {
    */
   if (!import.meta.env.PROD) return
   /*
-   * 分两批：
-   *   ① 地图块（62KB gz）—— 玩家点「启航」立刻就要它，所以首帧一画完就去取。
-   *      实测：只在空闲时取，动作快的玩家点完「启航」要干等 352ms（4 屏文字很快读完的人并不多，
-   *      但"点下去没反应"正是这个项目反复修的那类问题）。
-   *   ② 其余（面板 / 浮层 / 岸上 / 事件卡）—— 都是"要打开才用"，放空闲里取，别抢开局大图的带宽。
+   * 【第 27 轮：拆成两批，第二批晚 2.5 秒再排空闲】
+   *
+   * 4G 瀑布（生产包）显示：地图画出来（landSvg ~1.4s）后，whenMapDrawn 的空闲回调
+   * 一到，11 个面板块 **1874→2491ms 连发 150KB**，正好压在岸上全景图（295KB，
+   * 1649→2140 仍在路上）、地图片字体、纸纹贴图上面 —— 同一时间还有地图自己的
+   * stage2/stage3 两次提交在跑。其中 `events`(35KB)+`EventCard`(30.8KB)+
+   * `LogbookScreen`(16.6KB)+浮层/帮助这一组是"要打开才用"的，开局第一秒根本用不到。
+   * 所以：
+   *   ① 面板/岸上（HarborView、FleetPanel、PortDetail、TradePanel、ShipyardPanel）——
+   *      海图上侧栏/底栏一点就开，仍在地图画完后的空闲里立刻取（原时机不变）；
+   *   ② 航海志 / 出航计划 / 段决策 / 操舵 / 事件卡 / 帮助 —— 延后 2500ms 再排空闲回调，
+   *      把 1.9~2.5s 的请求风暴让给首屏尾部资源；真有人抢先点开也不过多等这几十 KB。
    */
-  const load = () => {
+  const loadPanels = () => {
     void import('@/components/harbor/HarborView')
     void import('@/components/panels/FleetPanel')
     void import('@/components/panels/PortDetail')
     void import('@/components/panels/TradePanel')
     void import('@/components/panels/ShipyardPanel')
+  }
+  const loadLater = () => {
     void import('@/components/logbook/LogbookScreen')
     void import('@/components/map/VoyagePlanModal')
     void import('@/components/map/SegmentDecision')
@@ -148,8 +157,13 @@ function prefetchSurface(): void {
   const ric = (window as unknown as {
     requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number
   }).requestIdleCallback
-  if (ric) ric(load, { timeout: 1200 })
-  else window.setTimeout(load, 300)
+  if (ric) ric(loadPanels, { timeout: 1200 })
+  else window.setTimeout(loadPanels, 300)
+  const later = () => {
+    if (ric) ric(loadLater, { timeout: 2000 })
+    else window.setTimeout(loadLater, 800)
+  }
+  window.setTimeout(later, 2500)
 }
 import { useDialogueStore } from '@/store/useDialogueStore'
 

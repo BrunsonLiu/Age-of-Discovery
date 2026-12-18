@@ -30,8 +30,15 @@ export function whenMapDrawn(onReady: () => void, fallbackMs = 8000): () => void
     onReady()
   }
 
+  /*
+   * 【第 27 轮：判据从「>100 条 path」改成「带 land-layer 的 path 存在」】
+   * 陆地原先一 Feature 一条 path（1,420 条），>100 只是它的代理指标；
+   * 第 27 轮把同样式的陆地合并成十几条多环 path（几何逐点不变），条数不再够判。
+   * PreparedGeoJSON 给陆地图层的 path 加了 className="land-layer"（见 MapView），
+   * 直接认"陆地那层的 path 进了 DOM"比数条数更贴近判据本意。
+   */
   const tick = () => {
-    if (document.querySelectorAll('.leaflet-overlay-pane path').length > 100) fire()
+    if (document.querySelector('.leaflet-overlay-pane path.land-layer')) fire()
     else raf = requestAnimationFrame(tick)
   }
 

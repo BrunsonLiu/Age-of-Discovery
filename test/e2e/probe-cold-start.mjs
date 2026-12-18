@@ -73,7 +73,7 @@ await page.reload({ waitUntil: 'domcontentloaded', timeout: 120000 })
 await page.waitForFunction(() => !!document.querySelector('.leaflet-container'), { timeout: 120000 })
 const domMs = Date.now() - t0
 await page.waitForFunction(
-  () => document.querySelectorAll('.leaflet-overlay-pane path').length > 100,
+  () => !!document.querySelector('.leaflet-overlay-pane path.land-layer') || document.querySelectorAll('.leaflet-overlay-pane path').length > 100,
   { timeout: 120000 },
 )
 const readyMs = Date.now() - t0
