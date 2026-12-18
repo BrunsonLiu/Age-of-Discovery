@@ -929,7 +929,9 @@ function MapViewInner() {
                   mousemove 逐像素来，重渲染会把航速帧率吃掉 */}
               <CursorCoords />
               <OceanLabels />
-              <PortMarker />
+              {/* 第 30 轮：港口名（Tooltip）随 stage2 挂载——初始提交里它的
+                  `_setPosition` 强制布局要 29ms（见 PortMarker 文件头注释） */}
+              <PortMarker namesReady={stage2} />
               {/*
                 第二段：装饰层与航线（见上方 stage2 的注释）。
                 不挡"看见地图"，等 `whenMapDrawn` 之后的下一个宏任务再挂。

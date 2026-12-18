@@ -21769,7 +21769,7 @@ console.log('\n== 34. 航行中常驻条 A* 挪出主线程（12-17 第 20 轮�
     && /cancelIdleCallback/.test(mvSrc25),
     'MapView stage3 在 stage2 之后的空闲回调挂载（rIC timeout 600 兜底，卸载取消）')
   {
-    const iPort = mvSrc25.indexOf('<PortMarker />')
+    const iPort = mvSrc25.indexOf('<PortMarker')
     const iS2 = mvSrc25.indexOf('{stage2 && (')
     const iS3 = mvSrc25.indexOf('{stage3 && (')
     const iShip = mvSrc25.indexOf('<ShipAnimation />')
@@ -22075,6 +22075,49 @@ console.log('== 41. 第 29 轮：高程图回读分条让出 / ScrollFade 首次
       '滚动 / resize / 内容变化三种触发不变（即时测量）')
     assert(/alive = false\r?\n\s*cancelAnimationFrame\(raf\)\r?\n\s*window\.clearTimeout\(timer\)/.test(sfCode),
       '卸载时取消首帧测量（alive + cancelAnimationFrame + clearTimeout）')
+  }
+}
+
+console.log('== 42. 第 30 轮：粗层掩码分片让出 / 港口名随 stage2（2026-12-19） ==')
+{
+  /*
+   * 【粗层掩码】（`_prof_boot28` 桌面 17.6~19.0ms / 4G 18.4~19.4ms；`_lt29` 首个长任务 51~56ms）
+   * `buildCoarseMask` 是 `loadSeaMask` 的同步尾巴：一次跑完 360 行降采样，挡在「地图可挂载」前。
+   * 现在每 60 行让出一条宏任务（与高程 128 行分条同一手法），结果逐格不变；
+   * 分片期间 `isSeaMaskLoaded()` 必须为 false，否则粗路径会把未建好的格子当海，算出的航路穿陆并被缓存。
+   */
+  {
+    const seaSrc = readFileSync(join(process.cwd(), 'src', 'utils', 'seaRoute.ts'), 'utf8')
+    const seaCode = seaSrc.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\r\n]*/g, '')
+    const mRows = seaCode.match(/const COARSE_SLICE_ROWS = (\d+)/)
+    assert(!!mRows && Number(mRows[1]) >= 20 && Number(mRows[1]) <= 120,
+      'COARSE_SLICE_ROWS 在 20~120 行之间（360 行的粗层分 3~18 片）')
+    assert(/function yieldToTask\(\): Promise<void> \{\r?\n\s*return new Promise\(\(resolve\) => \{ setTimeout\(resolve, 0\) \}\)\r?\n\}/.test(seaCode),
+      'yieldToTask 用 setTimeout(0) 让出宏任务')
+    assert(/for \(let cy = 0; cy < COARSE_HEIGHT; cy\+\+\) \{\r?\n\s*if \(cy > 0 && cy % COARSE_SLICE_ROWS === 0\) await yieldToTask\(\)/.test(seaCode),
+      '快路径每 COARSE_SLICE_ROWS 行让出一次（首片不让）')
+    assert(/async function buildCoarseMask\(\): Promise<void>/.test(seaCode),
+      'buildCoarseMask 改为 async（可被 await、分片间让出）')
+    assert(/maskBytes = new Uint8Array\(buf\)\r?\n\s*await buildCoarseMask\(\)/.test(seaCode),
+      'loadSeaMask 等待粗层建完再结束（不把半成品当就绪）')
+    assert(/return maskBytes !== null && coarseMask !== null/.test(seaCode),
+      'isSeaMaskLoaded 同时要求粗层非空（分片期间不算就绪）')
+  }
+  /*
+   * 【港口名】首提交里 PortMarker 的 permanent Tooltip `onAdd→update→_updatePosition→_setPosition`
+   * 读 offsetWidth 强制同步布局：桌面 28.7~29.4ms / 4G 12.6~24.4ms；地图稳定后同函数只要 1~5ms。
+   * 现在 Tooltip 随 stage2 挂（徽章 Marker 仍在 stage1，`.port-marker-icon` 判据不变），
+   * 名字晚约 20~40ms 出现。
+   */
+  {
+    const pmSrc = readFileSync(join(process.cwd(), 'src', 'components', 'map', 'PortMarker.tsx'), 'utf8')
+    const mvSrc30 = readFileSync(join(process.cwd(), 'src', 'components', 'map', 'MapView.tsx'), 'utf8')
+    assert(/export function PortMarker\(\{ namesReady = true \}: \{ namesReady\?: boolean \}\)/.test(pmSrc),
+      'PortMarker 接受 namesReady（默认 true，保持旧调用点行为）')
+    assert(/\{namesReady && \(\s*<Tooltip\b/.test(pmSrc),
+      'Tooltip 包在 namesReady 条件里（stage1 不挂名字层）')
+    assert(mvSrc30.includes('<PortMarker namesReady={stage2} />'),
+      'MapView 把 stage2 传给 PortMarker.namesReady（名字随 stage2）')
   }
 }
 

@@ -111,7 +111,20 @@ function createPortIcon(isCurrent: boolean, scale: PortScale, lift = 0) {
   return icon
 }
 
-export function PortMarker() {
+/*
+ * 【第 30 轮：港口名（Tooltip）等地图首帧之后再挂】
+ *
+ * 冷启动剖析（生产包 1440×900，CDP Profiler）里，地图挂载那一个长任务
+ * （桌面 114~123ms、4G 109~135ms）中自耗时最大的 JS 函数是 Leaflet 的
+ * `_setPosition`（桌面 28.7~29.4ms、4G 12.6~24.4ms）——它来自 Tooltip 的
+ * `onAdd → update → _updatePosition`：在 React 刚插完陆地/浅滩/港口 DOM 的同一任务里
+ * 读 `offsetWidth` 强制同步布局，把整片刚变脏的子树（8 层 SVG + 标记）当场排一遍。
+ * 同一函数在地图稳定后再触发（换缩放/改属性）只要 1~5ms（实测 4.8 / 2.9 / 1.1ms）。
+ * 所以把「名字图层」挪到 stage2（与地形/小地图同一拍：地图首帧画出后的下一个宏任务），
+ * 初始提交不再包含这次强制布局；代价是首帧只显示港口徽章、港名晚一帧（~16ms）出现，
+ * 悬停提示同理。徽章本身仍按时挂载（`.port-marker-icon` 判据不变）。
+ */
+export function PortMarker({ namesReady = true }: { namesReady?: boolean }) {
   const discoveredPorts = useGameStore((s) => s.discoveredPorts)
   const currentPortId = useGameStore((s) => s.fleet.currentPortId)
   const isSailing = useGameStore((s) => s.fleet.isSailing)
@@ -180,6 +193,7 @@ export function PortMarker() {
               },
             }}
           >
+            {namesReady && (
             <Tooltip
               direction={side}
               offset={offsetFor(side, portScaleOf(port), isCurrent, dockLift)}
@@ -227,6 +241,7 @@ export function PortMarker() {
                 {port.nameCn}
               </span>
             </Tooltip>
+            )}
           </Marker>
         )
       })}

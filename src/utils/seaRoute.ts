@@ -93,6 +93,22 @@ let maskPromise: Promise<void> | null = null
 /** 粗层陆海掩码（由细层降采样得到） */
 let coarseMask: Uint8Array | null = null
 
+/**
+ * 第 30 轮：粗层掩码分片构建，每片多少行粗格。
+ *
+ * 【为什么分片】`buildCoarseMask` 冷启动自耗时实测桌面 17.6~19.0ms、4G 18.4~19.4ms
+ * （CDP Profiler；`k2` 在 `.then` 里同步跑完，直接顶出一个 52~56ms 的长任务）。
+ * 它必须跑完后航路搜索才敢用粗层（半成品会被当成全是海，粗路径会穿陆），
+ * 所以不改"何时算"，只改"一次算多少"：360 行分 6 片（每片 60 行 ≈ 3ms），
+ * 片间让出一条宏任务（`setTimeout 0`），与高程图回读（`STRIP_ROWS`）同一手法。
+ * 分片只是把同一个两重循环按行切开，结果逐格相同（单测守）。
+ */
+const COARSE_SLICE_ROWS = 60
+
+function yieldToTask(): Promise<void> {
+  return new Promise((resolve) => { setTimeout(resolve, 0) })
+}
+
 /** 加载海陆掩码（幂等） */
 export function loadSeaMask(baseUrl: string): Promise<void> {
   if (maskBytes) return Promise.resolve()
@@ -102,9 +118,9 @@ export function loadSeaMask(baseUrl: string): Promise<void> {
       if (!r.ok) throw new Error(`sea-mask.bin ${r.status}`)
       return r.arrayBuffer()
     })
-    .then(buf => {
+    .then(async buf => {
       maskBytes = new Uint8Array(buf)
-      buildCoarseMask()
+      await buildCoarseMask()
     })
     .catch(err => {
       console.warn('海陆掩码加载失败，航路规划将退化为直线', err)
@@ -113,7 +129,9 @@ export function loadSeaMask(baseUrl: string): Promise<void> {
 }
 
 export function isSeaMaskLoaded(): boolean {
-  return maskBytes !== null
+  // 细层到位 + 粗层建完才算「能用」：粗层分片期间若被当成就绪，
+  // 粗路径会把未建好的格子全当海，算出的航路会穿陆并被缓存下来。
+  return maskBytes !== null && coarseMask !== null
 }
 
 /**
@@ -141,7 +159,7 @@ export function isSeaMaskLoaded(): boolean {
 const POPCOUNT = new Uint8Array(256)
 for (let i = 1; i < 256; i++) POPCOUNT[i] = POPCOUNT[i >> 1] + (i & 1)
 
-function buildCoarseMask(): void {
+async function buildCoarseMask(): Promise<void> {
   if (!maskBytes) return
   const bytes = maskBytes
   const sub = Math.round(COARSE_STEP / MASK_STEP)
@@ -161,6 +179,8 @@ function buildCoarseMask(): void {
   const rowPrefix = new Int32Array(bytesPerRow + 1)
   const colLand = new Uint8Array(COARSE_WIDTH)
   for (let cy = 0; cy < COARSE_HEIGHT; cy++) {
+    // 第 30 轮：每 COARSE_SLICE_ROWS 行让出一条宏任务（见常量注释）；末片后不再让
+    if (cy > 0 && cy % COARSE_SLICE_ROWS === 0) await yieldToTask()
     colLand.fill(0)
     let total = 0
     for (let dy = 0; dy < sub; dy++) {
