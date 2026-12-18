@@ -457,8 +457,18 @@ function SeaBackdrop() {
  * MapView 不接任何 props、自己订阅 mapStore，父级重渲染与它无关 → memo 掉。
  */
 function MapViewInner() {
-  const mapCenter = useMapStore(s => s.center)
-  const mapZoom = useMapStore(s => s.zoom)
+  /*
+   * MapContainer 的 center/zoom 只在**首次挂载**时读一次（Leaflet 会忽略后续 props 变化），
+   * 真正驱动地图视野的是 MapController 的 setView effect。
+   * 以前这里用 useMapStore 订阅：拖图松手 setCenter、缩放结束 setZoom 都会让
+   * MapViewInner 整棵树重渲染——连带 PortMarker 重建 20 个图标与 Tooltip
+   * （Tooltip.update() 里读 offsetWidth 强制同步布局，实测拖图松手 ~28ms React
+   * 工作 + 缩放中 ~56ms 布局），并把 3418 条矢量层全部重新协调一遍。
+   * 改成非响应式读取：需要随 renderMode 变化拿到当前视野时（2D↔3D 切换会重渲染），
+   * 渲染时 getState() 取的就是当时的最新值。
+   */
+  const mapCenter = useMapStore.getState().center
+  const mapZoom = useMapStore.getState().zoom
   // 2D（Leaflet 矢量图）/ 3D（three.js 立体海图）两种视图，默认 2D
   const renderMode = useMapStore(s => s.renderMode)
   const setRenderMode = useMapStore(s => s.setRenderMode)

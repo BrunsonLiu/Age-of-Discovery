@@ -21649,5 +21649,64 @@ console.log('\n== 34. 航行中常驻条 A* 挪出主线程（12-17 第 20 轮�
     'pane 的 z 必须是整数（CSS 计算值会取整，399.5 变成 400 压到陆地之上）')
 }
 
+/*
+ * 第 36 节：第 24 轮 2D 矢量与首帧音频（2026-12-19）
+ *
+ * ① 矢量层：全局 noClip 证伪（缩放整环 1.26MB/层、GPU 874ms）→ 默认关闭只留 A/B；
+ *    bbox 预筛放开到上一帧画着东西的图层（projected 1062→279），旧的 d 靠 DEFERRED 清一次；
+ *    Polyline 裁剪余量取 0；内联 _projectLatlngs（_projectLatlngs 含子 282→82ms）。
+ * ② 渲染源：PortMarker 图标缓存 + 只订阅 zoom>3；MapViewInner 改非响应式读取 center/zoom。
+ * ③ 首帧音频：噪声缓冲逐片生成、BGM 首小节推迟一个宏任务、拨弦缓冲缓存。
+ */
+{
+  const lvpSrc = readFileSync(join(process.cwd(), 'src', 'utils', 'leafletVectorPerf.ts'), 'utf8')
+  assert(/const NO_CLIP_PATCH = PROBE && FLAG === 'noclip'/.test(lvpSrc),
+    '全局 noClip 默认关闭，只在 ?vecperf=noclip 下做 A/B（实测缩放整环 1.26MB/层、GPU 874ms）')
+  assert(/if \(!NO_PRE\) \{[\s\S]{0,420}llOutside\(vp, lb\.getSouth/.test(lvpSrc)
+    && !/if \(!NO_PRE\) \{[\s\S]{0,420}this\._parts/.test(lvpSrc),
+    'bbox 预筛对上一帧画着东西的图层同样生效（不再要求 _parts 为空）')
+  assert(/path\.getAttribute\('d'\) !== 'M0 0'\) path\.setAttribute\('d', 'M0 0'\)/.test(lvpSrc),
+    '被预筛跳过的旧 d 只清一次成退化路径（放大后不留旧缩放坐标）')
+  assert(/const w = this instanceof L\.Polygon \? \(this\.options\?\.weight \?\? 0\) : 0/.test(lvpSrc),
+    'Polyline 的裁剪余量取 0（Polyline 用紧框，不按 weight 外扩）')
+  const projStart = lvpSrc.indexOf('proto._projectLatlngs = function')
+  const projBody = projStart >= 0 ? lvpSrc.slice(projStart, projStart + 2800) : ''
+  assert(projBody.length > 0 && projBody.includes('Math.round(scale * (a * xProj + b)) - ox')
+    && projBody.includes('R * Math.log((1 + sin) / (1 - sin)) / 2') && projBody.includes('Math.sin(lat * D)'),
+    '内联 _projectLatlngs 逐项对齐 SphericalMercator 公式（不是近似）')
+  assert(/this\._upZ === zoom && this\._upX === origin\.x && this\._upY === origin\.y[\s\S]{0,160}noClip \|\| \(this\._upFull && insideClip\(bounds, px, w\)\)/.test(lvpSrc),
+    '同视角平移只跳过「整块在裁剪框内」的图层（partial/empty 仍重裁）')
+
+  const pmSrc = readFileSync(join(process.cwd(), 'src', 'components', 'map', 'PortMarker.tsx'), 'utf8')
+  assert(/const PORT_ICON_CACHE = new Map<string, L\.DivIcon>\(\)/.test(pmSrc)
+    && /const key = `\$\{isCurrent \? 1 : 0\}\|\$\{scale\}\|\$\{lift\}`/.test(pmSrc)
+    && /PORT_ICON_CACHE\.set\(key, icon\)/.test(pmSrc),
+    'PortMarker 图标实例按 (当前港/规模/抬升) 缓存，重渲染不再 setIcon 重建 DOM')
+  assert(/const namesAlwaysOn = useMapStore\(\(s\) => s\.zoom > 3\)/.test(pmSrc),
+    'PortMarker 只订阅 zoom > 3 布尔值（不每级缩放重渲染整组港口）')
+
+  const mvSrc2 = readFileSync(join(process.cwd(), 'src', 'components', 'map', 'MapView.tsx'), 'utf8')
+  const mvi = mvSrc2.indexOf('function MapViewInner()')
+  const mviBody = mvi >= 0 ? mvSrc2.slice(mvi, mvi + 1400) : ''
+  assert(mviBody.includes('const mapCenter = useMapStore.getState().center')
+    && mviBody.includes('const mapZoom = useMapStore.getState().zoom')
+    && !/useMapStore\(\(?s\w*\)?\s*=>\s*s\.(center|zoom)\)/.test(mviBody),
+    'MapViewInner 不再响应式订阅 center/zoom（松手/缩放结束不重渲染整棵地图树）')
+
+  const audSrc = readFileSync(join(process.cwd(), 'src', 'utils', 'audio.ts'), 'utf8')
+  assert(/const NOISE_SLICE = 32768/.test(audSrc) && /buildNoiseBuffer\(/.test(audSrc)
+    && /window\.setTimeout\(step, 0\)/.test(audSrc) && /token !== buildToken/.test(audSrc),
+    '环境音噪声缓冲逐片生成（不再在 pointerdown 里同步跑 70 万样本）')
+  assert(!/src\.buffer = noiseBuffer\(/.test(audSrc), '三段环境音不再同步调用 noiseBuffer')
+  assert(/buildToken\+\+ \/\/ 作废在途的逐片噪声生成/.test(audSrc), 'stopAmbience 作废在途分片')
+  const bgmSrc = readFileSync(join(process.cwd(), 'src', 'utils', 'bgm.ts'), 'utf8')
+  assert(/window\.setTimeout\(\(\) => \{\s*if \(scheduler !== null\) tick\(\)\s*\}, 0\)/.test(bgmSrc),
+    'startBgm 首小节合成推迟到下一个宏任务（pointerdown 只做 ~0.2ms 调度）')
+  const engSrc = readFileSync(join(process.cwd(), 'src', 'utils', 'bgmEngine.ts'), 'utf8')
+  assert(/const PLUCK_CACHE = new WeakMap<BaseAudioContext, Map<string, AudioBuffer>>\(\)/.test(engSrc)
+    && /cachedPluckBuffer\(ctx, f, dur, 0\.996\)/.test(engSrc),
+    '拨弦 Karplus-Strong 缓冲按 (采样率/频率/时长/阻尼) 缓存复用')
+}
+
 console.log(`\n最终结果：${passed} 通过 / ${failed} 失败`)
 if (failed > 0) process.exit(1)

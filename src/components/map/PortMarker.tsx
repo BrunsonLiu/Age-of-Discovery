@@ -47,7 +47,17 @@ function badgeSize(isCurrent: boolean, scale: PortScale): number {
   return isCurrent ? SCALE_SIZE[scale] + 4 : SCALE_SIZE[scale]
 }
 
+/**
+ * 图标实例按 (当前港?, 规模, 抬升) 缓存：同一参数复用同一个 L.DivIcon。
+ * 每次渲染都 new 一个 divIcon 会让 react-leaflet 的 Marker 判定 icon 变了 → setIcon
+ * 重建 DOM（并重播 portPulse 动画）。
+ */
+const PORT_ICON_CACHE = new Map<string, L.DivIcon>()
+
 function createPortIcon(isCurrent: boolean, scale: PortScale, lift = 0) {
+  const key = `${isCurrent ? 1 : 0}|${scale}|${lift}`
+  const cached = PORT_ICON_CACHE.get(key)
+  if (cached) return cached
   const size = badgeSize(isCurrent, scale)
   // 锚改用金色：徽章是深底，原来那个深褐锚在深底上等于没有。
   const color = isCurrent ? '#f0d88a' : '#d4b884'
@@ -90,13 +100,15 @@ function createPortIcon(isCurrent: boolean, scale: PortScale, lift = 0) {
     </div>
     </div>
   `
-  return L.divIcon({
+  const icon = L.divIcon({
     html,
     className: 'port-marker-icon',
     iconSize: [HIT, HIT],
     // lift 把徽章整体画到坐标点上方：anchor 下移 -> div 上移 -> 徽章上移
     iconAnchor: [HIT / 2, HIT / 2 + lift],
   })
+  PORT_ICON_CACHE.set(key, icon)
+  return icon
 }
 
 export function PortMarker() {
@@ -122,8 +134,9 @@ export function PortMarker() {
    * 信息没有减少，只是把"一直挂着"换成"要的时候出现"。
    * 默认缩放是 5，所以这条只在玩家主动拉远时生效。
    */
-  const zoom = useMapStore((s) => s.zoom)
-  const namesAlwaysOn = zoom > 3
+  // 只订阅「是否 >3」这个布尔值：每缩放一级都重渲染整组港口（重建图标 + Tooltip.update
+  // 强制布局）没必要，只有跨过 3 这一档名字显示规则真正变了才需要重渲染。
+  const namesAlwaysOn = useMapStore((s) => s.zoom > 3)
   /*
    * 标签偏移必须按**徽章半径**算，不能用固定 16。
    * 徽章现在按规模 21/26/32（当前港口再 +4），而 Leaflet 的 tooltip 偏移是

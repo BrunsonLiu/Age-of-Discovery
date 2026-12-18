@@ -47,6 +47,8 @@ let sourceNodes: AudioScheduledSourceNode[] = []
 let lfoNodes: OscillatorNode[] = []
 let gullTimer: number | null = null
 let running = false
+/** 环境音构建代次：stopAmbience / 重新启动时 +1，在途的逐片噪声生成据此中止 */
+let buildToken = 0
 
 /** BGM 相对音量的用户偏好（0~1），独立于总开关 */
 const BGM_LEVEL_KEY = 'age-of-discovery-bgm-level'
@@ -106,25 +108,48 @@ function ensureContext(): AudioContext | null {
 
   return ctx
 }
-/** 生成一段循环的白噪声缓冲 */
-function noiseBuffer(context: AudioContext, seconds = 4): AudioBuffer {
-  const length = context.sampleRate * seconds
+/**
+ * 逐片生成一段循环的白噪声缓冲（粉红化 = 对白噪声做轻微积分）。
+ *
+ * 三段加起来 6s+5s+5s ≈ 70 万样本，同步跑实测 19ms（冷启动更久），
+ * 落在首次 pointerdown 的长任务里会顶掉拖拽起手那一帧。
+ * 每片 `NOISE_SLICE` 样本 ≈ 1.5ms，片间 `setTimeout(0)` 让回主线程；
+ * `token` 与模块代次不符（stopAmbience / 重新启动）就中止，避免往旧代次里建源节点。
+ */
+const NOISE_SLICE = 32768
+function buildNoiseBuffer(
+  context: AudioContext,
+  seconds: number,
+  token: number,
+  done: (buffer: AudioBuffer) => void,
+) {
+  const length = Math.floor(context.sampleRate * seconds)
   const buffer = context.createBuffer(1, length, context.sampleRate)
   const data = buffer.getChannelData(0)
+  let i = 0
   let last = 0
-  for (let i = 0; i < length; i++) {
-    // 对白噪声做轻微积分，得到更低频、更像海浪的"粉红"质感
-    const white = Math.random() * 2 - 1
-    last = (last + 0.02 * white) / 1.02
-    data[i] = last * 3.5
+  const step = () => {
+    if (token !== buildToken) return
+    const end = Math.min(length, i + NOISE_SLICE)
+    for (; i < end; i++) {
+      // 对白噪声做轻微积分，得到更低频、更像海浪的"粉红"质感
+      const white = Math.random() * 2 - 1
+      last = (last + 0.02 * white) / 1.02
+      data[i] = last * 3.5
+    }
+    if (i < length) {
+      window.setTimeout(step, 0)
+      return
+    }
+    done(buffer)
   }
-  return buffer
+  step()
 }
 
-function startWavesDeep(context: AudioContext, out: GainNode) {
+function startWavesDeep(context: AudioContext, out: GainNode, buffer: AudioBuffer) {
   // 低沉的涌浪：低频噪声 + 低通 + 缓慢起伏
   const src = context.createBufferSource()
-  src.buffer = noiseBuffer(context, 6)
+  src.buffer = buffer
   src.loop = true
   const lp = context.createBiquadFilter()
   lp.type = 'lowpass'
@@ -147,10 +172,10 @@ function startWavesDeep(context: AudioContext, out: GainNode) {
   lfoNodes.push(lfo)
 }
 
-function startWavesFoam(context: AudioContext, out: GainNode) {
+function startWavesFoam(context: AudioContext, out: GainNode, buffer: AudioBuffer) {
   // 浪花沙沙声：高频噪声 + 高通 + 更快的起伏
   const src = context.createBufferSource()
-  src.buffer = noiseBuffer(context, 5)
+  src.buffer = buffer
   src.loop = true
   const hp = context.createBiquadFilter()
   hp.type = 'highpass'
@@ -172,10 +197,10 @@ function startWavesFoam(context: AudioContext, out: GainNode) {
   lfoNodes.push(lfo)
 }
 
-function startWind(context: AudioContext, out: GainNode) {
+function startWind(context: AudioContext, out: GainNode, buffer: AudioBuffer) {
   // 海风：中频带通噪声，缓慢流动
   const src = context.createBufferSource()
-  src.buffer = noiseBuffer(context, 5)
+  src.buffer = buffer
   src.loop = true
   const bp = context.createBiquadFilter()
   bp.type = 'bandpass'
@@ -383,19 +408,34 @@ export function startAmbience() {
   const context = ensureContext()
   if (!context || !masterGain || !sfxBus || !ambienceBus) return
   if (context.state === 'suspended') void context.resume()
-  if (running) {
-    // 环境音已在跑，但主音量可能还是 0（例如音效先于环境音启动）
-    raiseMasterGain(context)
-    return
-  }
+  // 创建/恢复上下文与抬主音量必须留在当前调用栈（用户手势里）；
+  // 三段噪声缓冲的逐样本生成则拆到后续宏任务（见 buildNoiseBuffer）
+  raiseMasterGain(context)
+  if (running) return
 
   running = true
-  startWavesDeep(context, ambienceBus)
-  startWavesFoam(context, ambienceBus)
-  startWind(context, ambienceBus)
-  scheduleGulls(context, ambienceBus)
-
-  raiseMasterGain(context)
+  const token = ++buildToken
+  const out = ambienceBus
+  const steps: Array<{ seconds: number; start: (buffer: AudioBuffer) => void }> = [
+    { seconds: 6, start: (b) => startWavesDeep(context, out, b) },
+    { seconds: 5, start: (b) => startWavesFoam(context, out, b) },
+    { seconds: 5, start: (b) => startWind(context, out, b) },
+  ]
+  let idx = 0
+  const next = () => {
+    if (token !== buildToken) return
+    if (idx >= steps.length) {
+      scheduleGulls(context, out)
+      return
+    }
+    const s = steps[idx++]
+    buildNoiseBuffer(context, s.seconds, token, (buffer) => {
+      if (token !== buildToken) return
+      s.start(buffer)
+      next()
+    })
+  }
+  next()
 }
 
 export function setAmbienceEnabled(enabled: boolean) {
@@ -419,6 +459,7 @@ export function isAmbienceEnabled(): boolean {
 /** 组件卸载/游戏重置时彻底停止并释放节点 */
 export function stopAmbience() {
   running = false
+  buildToken++ // 作废在途的逐片噪声生成
   if (gullTimer !== null) {
     clearTimeout(gullTimer)
     gullTimer = null
@@ -449,6 +490,7 @@ if (typeof import.meta !== 'undefined' && import.meta.env?.DEV && typeof window 
     getSfxBus: () => sfxBus,
     getBgmBus: () => bgmBus,
     isRunning: () => running,
+    start: () => startAmbience(),
     /** 供自动化测试触发音效（避免测试脚本重复 import 模块而拿到副本实例） */
     playCue: (name: CueName) => playCue(name),
     setEnabled: (on: boolean) => setAmbienceEnabled(on),

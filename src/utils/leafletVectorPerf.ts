@@ -58,8 +58,10 @@
  *   - 判"外面"要求超出视口 **16px 等效**的余量（`_pxBounds` 按 `_clickTolerance`
  *     最多膨胀 10px + weight/2，余量必须盖住它）。
  *
- * 【A/B 开关（只在 dev / 剖析版认）】`?vecperf=off|nocull|nomemo|nopre`
- * 三个补丁可以单独关，出视觉差异时一眼看出是哪一半的责任。
+ * 【A/B 开关（只在 dev / 剖析版认）】`?vecperf=off|nocull|nomemo|nopre|noclip`
+ * 三个补丁可以单独关，出视觉差异时一眼看出是哪一半的责任；
+ * `noclip` 是反向档（默认裁剪，加它才拿掉裁剪，见补丁五）。
+ * 另有补丁六（内联投影）、补丁七（预筛放开 + DEFERRED 清 d）、补丁四（同视角平移不重写）默认开。
  */
 import L from 'leaflet'
 
@@ -73,10 +75,30 @@ type VecPath = {
   _pkZ?: number
   _pkX?: number
   _pkY?: number
-  options?: { weight?: number; stroke?: boolean }
+  /** 上一轮原版 `_update` 走完时，该图层整块都在渲染器裁剪框内（没有被裁掉任何边） */
+  _upFull?: boolean
+  /** DOM 上 `d` 实际是按哪套 (zoom, pixelOrigin) 画出来的（补丁四：同视角平移不再重写） */
+  _upZ?: number
+  _upX?: number
+  _upY?: number
+  options?: { weight?: number; stroke?: boolean; noClip?: boolean }
   _update: () => void
   _project: () => void
   _convertLatLngs: (latlngs: unknown) => unknown
+  _projectLatlngs: (latlngs: LlNode[], result: L.Point[][], projectedBounds: L.Bounds) => void
+  _simplifyPoints: () => void
+  _rings?: L.Point[][]
+  _path?: SVGPathElement
+}
+
+/** `_latlngs` 的递归结构：要么是一环 LatLng，要么是更深一层的数组 */
+type LlNode = LatLngLike[] | LlNode[]
+type LatLngLike = { lat: number; lng: number }
+
+type CrsLike = {
+  scale: (zoom: number) => number
+  projection: { R: number; MAX_LATITUDE?: number }
+  transformation: { _a: number; _b: number; _c: number; _d: number }
 }
 
 /** 视口在经纬度上的包围盒（每次视角变化只算一遍，缓存在 renderer 上） */
@@ -121,12 +143,19 @@ const PROBE = import.meta.env.DEV || import.meta.env.VITE_PROBE === '1'
  * 出视觉差异时能一眼看出是哪一半的责任（写这个模块时就是这么定的责）。
  */
 const FLAG = PROBE && typeof location !== 'undefined'
-  ? (/[?&]vecperf=(off|nocull|nomemo|nopre)\b/.exec(location.search)?.[1] ?? '')
+  ? (/[?&]vecperf=(off|nocull|nomemo|nopre|noclip)\b/.exec(location.search)?.[1] ?? '')
   : ''
 const OFF = FLAG === 'off'
 const NO_CULL = OFF || FLAG === 'nocull'
 const NO_MEMO = OFF || FLAG === 'nomemo'
 const NO_PRE = OFF || FLAG === 'nopre'
+/**
+ * 全局 `noClip`（补丁五）**默认关闭**，只在 `?vecperf=noclip` 下打开做 A/B。
+ * 实测（剖析版 5174）：它让拖图变便宜（`updated` 554→256），但缩放反而崩 ——
+ * 整环无裁剪写进 `d`，单次缩放后全图 SVG 文本 1.79MB（clip 下只有几 KB），
+ * 放大 6 步 `_simplifyDPStep` 含子 499ms、`updated` 1062。所以默认走逐帧裁剪。
+ */
+const NO_CLIP_PATCH = PROBE && FLAG === 'noclip'
 
 let installed = false
 
@@ -137,18 +166,51 @@ export function installVectorPerf(): void {
 
   // Polygon 继承 Polyline，所以补在 Polyline 上就同时盖住陆地/国界/经纬网/航线。
   const proto = L.Polyline.prototype as unknown as VecPath
+  /*
+   * 补丁五：**全局 noClip** —— 仅 `?vecperf=noclip` 的 A/B 档，默认关闭（理由见常量定义处）。
+   * 它确实省平移（同一视角 `d` 逐字不变，`_upZ` 命中整步跳过），但整环写进 `d` 让缩放变贵。
+   */
+  if (NO_CLIP_PATCH) {
+    const po = proto.options as { noClip?: boolean } | undefined
+    if (po) po.noClip = true
+  }
   const origUpdate = proto._update
   const origProject = proto._project
   const origConvert = proto._convertLatLngs
+  const origProjLatlngs = proto._projectLatlngs
+  const origSimplifyPoints = proto._simplifyPoints
 
-  const counters = { culled: 0, memoHit: 0, projected: 0, deferred: 0, updated: 0 }
+  const detail: Record<string, number> = {}
+  const counters = { culled: 0, memoHit: 0, projected: 0, deferred: 0, updated: 0, fullHit: 0, detail }
   if (PROBE && typeof window !== 'undefined') {
     ;(window as unknown as { __vecPerf?: typeof counters }).__vecPerf = counters
   }
 
   proto._convertLatLngs = function (this: VecPath, latlngs: unknown) {
     this._pkZ = undefined // 几何换了 → 投影记忆作废（见文件头"补丁二"）
+    this._upFull = undefined
+    this._upZ = undefined
     return origConvert.call(this, latlngs)
+  }
+  // 线宽变了 → 裁剪框外扩量（weight）与 _pxBounds 的 clickTolerance 都跟着变，两条记忆都作废
+  {
+    const pathProto = L.Path.prototype as unknown as {
+      setStyle: (style: unknown) => unknown
+      options?: { weight?: number }
+      _upFull?: boolean
+      _pkZ?: number
+    }
+    const origSetStyle = pathProto.setStyle
+    pathProto.setStyle = function (this: { options?: { weight?: number }; _upFull?: boolean; _upZ?: number; _pkZ?: number }, style: unknown) {
+      const before = this.options?.weight
+      const r = origSetStyle.call(this, style)
+      if (this.options?.weight !== before) {
+        this._upFull = undefined
+        this._upZ = undefined
+        this._pkZ = undefined
+      }
+      return r
+    }
   }
 
   if (!NO_MEMO || !NO_PRE) {
@@ -164,10 +226,11 @@ export function installVectorPerf(): void {
         }
       }
       /*
-       * 补丁三的预筛。只在"这一帧本来就什么都不用画"（`_parts` 为空）时生效：
-       * 上一帧画着东西的图层必须走完整路径，否则屏幕上会留一块按旧视角画出的幽灵。
+       * 补丁三的预筛：按经纬度 bbox 判"这一帧注定看不见"就不投影（见文件头）。
+       * 对上一帧画着东西的图层同样成立 —— 但那种图层的 DOM 里还留着按旧缩放画的 d，
+       * 所以判定交给 `_update` 的 DEFERRED 分支去清（补丁七）。
        */
-      if (!NO_PRE && (this._parts?.length ?? 0) === 0) {
+      if (!NO_PRE) {
         const lb = this._bounds
         if (lb && lb.isValid()) {
           const vp = viewportLl(map, this._renderer, zoom, origin)
@@ -186,6 +249,79 @@ export function installVectorPerf(): void {
       if (PROBE) counters.projected++
       return origProject.call(this)
     }
+  }
+
+  if (NO_CLIP_PATCH) {
+    // 无裁剪时 `_parts` 是整条原始环：Leaflet 的 Douglas-Peucker（smoothFactor=1）会对整环跑
+    // O(n log n)，实测缩放窗口 `_simplifyDPStep` 499ms。拿掉裁剪后简化不再省任何光栅化开销
+    // （全环都进了 d），直接跳过。
+    proto._simplifyPoints = function (this: VecPath) {
+      if (this.options?.noClip) return
+      return origSimplifyPoints.call(this)
+    }
+  }
+
+  /*
+   * 补丁六：`_projectLatlngs` 内联投影。
+   *
+   * 缩放结束（`_onZoomEnd`）要把每个可见图层逐点重投影。原版每个点走
+   *   latLngToLayerPoint → toLatLng×2 → project → crs.latLngToPoint
+   *   → SphericalMercator.project（new Point）→ Transformation._transform（就地）
+   *   → _round（Math.round×2）→ _subtract（又 new Point）+ getPixelOrigin()
+   * 一个点 3 个 Point 分配 + 6 次函数调用；实测缩放窗口里 latLngToPoint 自耗时 66ms、
+   * GC 49ms、latLngToLayerPoint 15ms、_round 11ms、getPixelOrigin 13ms。
+   * 这里把同一套公式在每层开头取一次常量（crs.scale / transformation / projection.R），
+   * 逐点只做「clamp → sin → 两次乘加 → Math.round → 减原点 → new Point」。
+   * **运算顺序与原版逐项对齐**（`R * lng * D`、`R * log((1+sin)/(1-sin)) / 2`、
+   * `scale * (a * x + b)`），输出点逐位相同，不是近似（`probe-map-path-hash` 核对）。
+   */
+  proto._projectLatlngs = function (
+    this: VecPath,
+    latlngs: LlNode[],
+    result: L.Point[][],
+    projectedBounds: L.Bounds,
+  ) {
+    const map = this._map
+    const origin = map?.getPixelOrigin()
+    if (!map || !origin) return origProjLatlngs.call(this, latlngs, result, projectedBounds)
+    const crs = map.options.crs as unknown as CrsLike
+    const proj = crs.projection
+    const tr = crs.transformation
+    if (!proj || typeof proj.R !== 'number' || !tr) {
+      return origProjLatlngs.call(this, latlngs, result, projectedBounds)
+    }
+    const scale = crs.scale(map.getZoom())
+    const R = proj.R
+    const MAX = proj.MAX_LATITUDE ?? 85.0511287798
+    const D = Math.PI / 180
+    const a = tr._a, b = tr._b, c = tr._c, dd = tr._d
+    const ox = origin.x, oy = origin.y
+    const point = L.point
+    const walk = (nodes: LlNode[]): void => {
+      const len = nodes.length
+      if (len === 0) return
+      const first = nodes[0] as unknown as LatLngLike
+      if (typeof first.lat === 'number') {
+        const ring: L.Point[] = new Array(len)
+        for (let i = 0; i < len; i++) {
+          const ll = nodes[i] as unknown as LatLngLike
+          let lat = ll.lat
+          lat = lat > MAX ? MAX : lat < -MAX ? -MAX : lat
+          const sin = Math.sin(lat * D)
+          const xProj = R * ll.lng * D
+          const yProj = R * Math.log((1 + sin) / (1 - sin)) / 2
+          const x = Math.round(scale * (a * xProj + b)) - ox
+          const y = Math.round(scale * (c * yProj + dd)) - oy
+          const pt = point(x, y)
+          ring[i] = pt
+          projectedBounds.extend(pt)
+        }
+        result.push(ring)
+      } else {
+        for (let i = 0; i < len; i++) walk(nodes[i] as LlNode[])
+      }
+    }
+    walk(latlngs)
   }
 
   /*
@@ -207,21 +343,112 @@ export function installVectorPerf(): void {
         this._project()
         if (this._pkZ === DEFERRED) {
           if (PROBE) counters.culled++
+          this._upFull = false
+          this._upZ = undefined
+          // 上一帧的 d 是按旧缩放画的：留在新缩放的坐标里会错位，清成退化路径（只清一次）
+          if ((this._parts?.length ?? 0) > 0) {
+            this._parts = []
+            const path = this._path
+            if (path && path.getAttribute('d') !== 'M0 0') path.setAttribute('d', 'M0 0')
+          }
           return
         }
       }
       const bounds = this._renderer?._bounds
       const px = this._pxBounds
       // 上一轮就没画出任何东西 + 这一轮仍在视口外 → 写下去也还是一条退化路径
-      if (!NO_CULL && bounds && px && (this._parts?.length ?? 0) === 0
-        && outsideClip(bounds, px, this.options?.weight)) {
-        if (PROBE) counters.culled++
-        return
+      // 外扩余量只给 Polygon（`Polygon._clipPoints` 把裁剪框按 weight 外扩），
+      // Polyline 用的是紧框（差一个 weight 的余量会让贴边线每轮都白跑一次 `_update`）
+      if (!NO_CULL && bounds && px && (this._parts?.length ?? 0) === 0) {
+        const w = this instanceof L.Polygon ? (this.options?.weight ?? 0) : 0
+        if (outsideClip(bounds, px, w)) {
+          if (PROBE) counters.culled++
+          this._upFull = false
+          return
+        }
       }
-      if (PROBE) counters.updated++
-      return origUpdate.call(this)
+      /*
+       * 补丁四：平移结束时不重算「整块都在裁剪框内」的图层。
+       *
+       * 纯平移不换 zoom / pixelOrigin → 投影结果 `_pts` 逐位不变（补丁二已证），
+       * 所以在 `_onMoveEnd` 里只有渲染器 `_bounds` 挪了位置。原版 Leaflet 仍然对每个图层
+       * 重跑 clip → simplify → pointsToPath → setAttribute('d', 同一串字)：
+       * 实测松手一次 1097 个可见 path 全写一遍（JS ~30ms），接着 GPU 进程把整片 SVG 重新
+       * 光栅化（单帧 150ms）。而「上一轮就没被裁过、这一轮仍完整落在裁剪框内」的图层，
+       * clipPolygon 返回的就是原环，d 与 DOM 现值逐字相同 —— 整步跳过，像素等价。
+       */
+      if (!OFF && bounds && px && (this._parts?.length ?? 0) > 0) {
+        const map = this._map
+        const origin = map.getPixelOrigin()
+        const zoom = map.getZoom()
+        const w = this.options?.weight
+        const noClip = !!this.options?.noClip
+        if (origin && this._upZ === zoom && this._upX === origin.x && this._upY === origin.y
+          && (noClip || (this._upFull && insideClip(bounds, px, w)))) {
+          if (PROBE) counters.fullHit++
+          return
+        }
+        if (PROBE) {
+          const paneCls = ((this._renderer as unknown as { _container?: HTMLElement })?._container?.parentElement?.getAttribute('class') ?? '').replace(/leaflet-pane ?|leaflet-/g, '') || '?'
+          let k: string
+          if (!origin) k = 'noOrigin'
+          else if (this._upZ === undefined) k = 'noUpZ@' + paneCls + ':pk' + String(this._pkZ)
+          else if (this._upZ !== zoom) k = 'zMiss'
+          else if (this._upX !== origin.x || this._upY !== origin.y) k = 'xyMiss'
+          else if (!noClip && !this._upFull) {
+            k = insideClip(bounds, px, w) ? 'notFullButInside' : 'partialClip'
+          } else k = 'other:' + (noClip ? 'noclip' : 'clip')
+          detail[k] = (detail[k] ?? 0) + 1
+        }
+      }
+      if (PROBE) {
+        counters.updated++
+        if (!bounds || !px) detail.noBox = (detail.noBox ?? 0) + 1
+        else if ((this._parts?.length ?? 0) === 0) {
+          const paneCls = ((this._renderer as unknown as { _container?: HTMLElement })?._container?.parentElement?.getAttribute('class') ?? '').replace(/leaflet-pane ?|leaflet-/g, '') || '?'
+          const k = 'empty@' + paneCls + ':pk' + String(this._pkZ) + ':' + ((this._bounds && this._bounds.isValid()) ? 'b' : 'nb')
+          detail[k] = (detail[k] ?? 0) + 1
+          const dbg = (window as unknown as { __vecSamples?: unknown[] }).__vecSamples
+          if (dbg && dbg.length < 24) {
+            dbg.push({
+              pane: paneCls, px: [px.min.x, px.min.y, px.max.x, px.max.y],
+              b: bounds ? [bounds.min.x, bounds.min.y, bounds.max.x, bounds.max.y] : null,
+              w: this.options?.weight, isPoly: this instanceof L.Polygon, noclip: !!this.options?.noClip,
+              rings: this._rings?.length ?? -1, ring0: this._rings?.[0]?.length ?? -1,
+              upZ: this._upZ, upX: this._upX, pkZ: this._pkZ, upFull: this._upFull,
+            })
+          }
+        }
+      }
+      origUpdate.call(this)
+      if (PROBE) {
+        const paneCls = ((this._renderer as unknown as { _container?: HTMLElement })?._container?.parentElement?.getAttribute('class') ?? '').replace(/leaflet-pane ?|leaflet-/g, '') || '?'
+        const dl = this._path?.getAttribute('d')?.length ?? 0
+        const k = 'bytes@' + paneCls + ':' + String(this.options?.weight ?? '')
+        detail[k] = (detail[k] ?? 0) + dl
+      }
+      const b2 = this._renderer?._bounds
+      const origin2 = this._map.getPixelOrigin()
+      const zoom2 = this._map.getZoom()
+      this._upFull = !!(b2 && this._pxBounds && (this._parts?.length ?? 0) > 0
+        && insideClip(b2, this._pxBounds, this.options?.weight))
+      if (origin2 && this._pkZ === zoom2 && this._pkX === origin2.x && this._pkY === origin2.y) {
+        this._upZ = zoom2
+        this._upX = origin2.x
+        this._upY = origin2.y
+      } else {
+        this._upZ = undefined
+      }
+      return
     }
   }
+}
+
+/** `px` 整块都在渲染器裁剪框内（按描边宽度外扩）——clip 不会切掉任何一点 */
+function insideClip(bounds: L.Bounds, px: L.Bounds, weight: number | undefined): boolean {
+  const w = weight ?? 0
+  return px.min.x >= bounds.min.x - w && px.max.x <= bounds.max.x + w
+    && px.min.y >= bounds.min.y - w && px.max.y <= bounds.max.y + w
 }
 
 /**

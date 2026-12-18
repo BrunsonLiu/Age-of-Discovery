@@ -219,10 +219,32 @@ export function barDuration(mood: BgmMood): number {
   return spec.rhythm.reduce((a, b) => a + b, 0) * spec.beat
 }
 
+/**
+ * 拨弦缓冲缓存：同一个音符（频率 × 时长 × 阻尼 × 采样率）合成一次后复用。
+ * 每次重新跑 Karplus-Strong 是 O(sr × dur) 的 JS 循环，一小节 4~6 个音实测 5ms 起，
+ * 换情绪/新小节反复重算没有意义；轻微差异靠 pan 的随机量保留。
+ */
+const PLUCK_CACHE = new WeakMap<BaseAudioContext, Map<string, AudioBuffer>>()
+
+function cachedPluckBuffer(ctx: BaseAudioContext, frequency: number, duration: number, damping: number): AudioBuffer {
+  let byKey = PLUCK_CACHE.get(ctx)
+  if (!byKey) {
+    byKey = new Map()
+    PLUCK_CACHE.set(ctx, byKey)
+  }
+  const key = `${ctx.sampleRate}|${frequency.toFixed(3)}|${duration}|${damping}`
+  let buf = byKey.get(key)
+  if (!buf) {
+    buf = pluckBuffer(ctx, frequency, duration, damping)
+    byKey.set(key, buf)
+  }
+  return buf
+}
+
 /** 拨弦一个音 */
 function playPluck(ctx: BaseAudioContext, bus: AudioNode, note: string, when: number, vol: number, dur: number) {
   const f = freq(note)
-  const buffer = pluckBuffer(ctx, f, dur, 0.996)
+  const buffer = cachedPluckBuffer(ctx, f, dur, 0.996)
   const src = ctx.createBufferSource()
   src.buffer = buffer
   const g = ctx.createGain()

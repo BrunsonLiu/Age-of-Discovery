@@ -59,7 +59,11 @@ export function startBgm() {
   nextBarTime = ctx.currentTime + 0.15
   barIndex = 0
   scheduler = window.setInterval(tick, 250)
-  tick()
+  // 首小节要合成若干 Karplus-Strong 拨弦缓冲（实测 5~14ms；冷启动含首次 JIT 曾到 57ms），
+  // 不能压在触发它的 pointerdown 里 —— 推迟到下一个宏任务，setInterval 照样兜底
+  window.setTimeout(() => {
+    if (scheduler !== null) tick()
+  }, 0)
 }
 
 /** 停止 BGM 调度（已排定的音符会自然衰减完） */
