@@ -252,7 +252,7 @@ import { buildMap3DLayers } from '../src/components/map3d/mapLayers3d'
 import { routeCurrentFactor, currentAt } from '../src/utils/seaCurrents'
 import * as THREE from 'three'
 import { advanceAlongRoute } from '../src/utils/sailStep'
-import { decidePixelRatio, decideQualityDowngrade, PIXEL_RATIO_STEP, SLOW_FRAME_MS, MIN_SAMPLES } from '../src/utils/adaptiveResolution'
+import { decidePixelRatio, decideQualityDowngrade, PIXEL_RATIO_STEP, SLOW_FRAME_MS, MIN_SAMPLES, SLOW_SHARE, slowFrameShare } from '../src/utils/adaptiveResolution'
 import { isTapGesture, TAP_SLOP_MOUSE, TAP_SLOP_TOUCH } from '../src/utils/tapGesture'
 import { landPaperPatternMarkup, PAPER_TILE } from '../src/utils/paperTexture'
 import { buildRhumbNetwork, RHUMB_CENTERS } from '../src/utils/rhumbLines'
@@ -6962,6 +6962,19 @@ console.log('== 56. 3D 自适应分辨率：只降不升、单帧尖峰不误判
   const once = decidePixelRatio(1.5, fill(40, 40))!
   assert(once === 1, `1.5 应一步降到 1（实际 ${once}）`)
   assert(decidePixelRatio(once, fill(40, 40)) === null, '到 1 后停止')
+
+  // —— 8) 交替掉帧（2026-12-18 实测 UHD 630 3D 标准档：中位数 16.7、每 6 帧掉 1 帧到 33.4ms）——
+  // 中位数是流畅的 16.7，光看中位数两道防线全哑火；慢帧占比 17.5% > 10% 才抓得到。
+  const bimodal = Array.from({ length: 40 }, (_, i) => (i % 6 === 0 ? 33.4 : 16.7))
+  assert(slowFrameShare(fill(40, 16.7)) === 0 && Math.abs(slowFrameShare(bimodal) - 7 / 40) < 1e-9,
+    `慢帧占比：满帧 0、交替掉帧 7/40（实际 ${slowFrameShare(bimodal)}）`)
+  assert(decidePixelRatio(1.5, bimodal) !== null,
+    '中位数 16.7ms 但每 6 帧掉 1 帧到 33.4ms → 也要降分辨率')
+  // 边界：正好 10%（40 帧里 4 帧尖峰）不触发（上面 spike 已钉住「不降」，这里钉住判据边界本身）
+  const ten = [...fill(36, 16.7), ...fill(4, 33.4)]
+  assert(slowFrameShare(ten) === 0.1 && decidePixelRatio(1.5, ten) === null,
+    '正好 10% 慢帧不触发（要严格大于 SLOW_SHARE）')
+  assert(ten.length === 40 && SLOW_SHARE === 0.1, 'SLOW_SHARE 常量 = 10%')
 }
 
 console.log('== 57. 3D 点击判定：手指抖动不该让航向设不上 ==')
@@ -17229,6 +17242,17 @@ console.log('== 岸上天光：同一座港，白天和夜里是两张画 ==')
   assert(/animation:\s*sceneMeteor/.test(cssAll), '流星复用 sceneMeteor 曲线（不另写一条）')
   assert(/className="harbor-meteor"/.test(hv2), '组件里真的挂了这个元素')
   assert(/\.harbor-rain\s*\{/.test(cssAll) && /harborRainFall/.test(cssAll), '雨幕的 tile 与 keyframes 都在')
+  /*
+   * 岸上雨幕：2026-12-18 真 GPU 实测 background-position 动画 1920×1080 整屏重绘
+   * （n=170 med=19.8 p90=26.1 ≈ 50fps；藏掉雨幕 med=16.7 p90=17）。
+   * 现在动画在 ::before 的 translate3d 上，keyframes 里不许再出现 background-position。
+   */
+  const rainKf = cssAll.match(/@keyframes harborRainFall\s*\{[\s\S]*?\n\}/)?.[0] ?? ''
+  assert(/translate3d/.test(rainKf) && !/background-position/.test(rainKf),
+    'harborRainFall 只动 translate3d（background-position 是全屏重绘）')
+  const rainBlock = cssAll.match(/\.harbor-rain::before\s*\{[\s\S]*?\n\}/)?.[0] ?? ''
+  assert(/top:\s*-52px/.test(rainBlock) && /background-size:\s*7px 52px/.test(rainBlock),
+    '雨纹画在 ::before 上（比容器高一格 52px，向下滚一格无缝循环）')
 }
 
 console.log('== 图鉴的「传说」一轨 + 上岸按钮不再是半透明 ==')
@@ -18244,6 +18268,13 @@ console.log('== 帧率撑不住时，画质预设是最后一道闸 ==')
   assert(decideQualityDowngrade('high', quarter, true) === 'mid',
     '四分之一帧卡顿时要降档（这正是玩家最难受的"一卡一顺"）')
 
+  // —— 7b) 交替掉帧：p75 落在 16.7 那一半里，但慢帧占比 17.5% > 10% 也要降 ——
+  // UHD 630 标准档实测 14 秒 1025 帧里 173 帧 >33ms，p75 却是 16.7 ——
+  // 旧判据到这里就放行，玩家一直一卡一顺。
+  const bimodal33 = Array.from({ length: 40 }, (_, i) => (i % 6 === 0 ? 33.4 : 16.7))
+  assert(decideQualityDowngrade('mid', bimodal33, true) === 'low',
+    'p75 是 16.7 但慢帧占比 17.5% → mid 也要降到 low')
+
   /* 源码守卫：两个 3D 视图用的是同一个判据、同一个冷却时长，不许各写一套 */
   const deck = readFileSync(join(process.cwd(), 'src', 'components', 'deck', 'DeckView.tsx'), 'utf8')
   const map3d = readFileSync(join(process.cwd(), 'src', 'components', 'map3d', 'Map3DView.tsx'), 'utf8')
@@ -18251,6 +18282,8 @@ console.log('== 帧率撑不住时，画质预设是最后一道闸 ==')
   assert(/decideQualityDowngrade\(getQuality\(\)/.test(map3d), '3D 板用同一个判定')
   assert(/lastDowngrade > 6/.test(deck) && /lastQualityDropAt > 6000/.test(map3d),
     '两处冷却都是 6 秒（一次误判不许连降两档）')
+  assert(/slowFrameShare\(frameMsBuf\) > SLOW_SHARE/.test(deck),
+    '甲板也认慢帧占比（实测甲板平均 18.8ms 的交替掉帧：只看平均 >23ms 永远不降）')
 }
 
 /*

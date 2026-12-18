@@ -9,7 +9,7 @@ import { cloudDriftRadPerSec, createCloudLayer } from './cloudBillboards'
 import { skyAt } from '@/utils/skyClock'
 import { useIsTouchPrimary } from '@/hooks/useIsMobile'
 import { getPreset, getQuality, onQualityChange, setQuality } from '@/utils/quality'
-import { decideQualityDowngrade } from '@/utils/adaptiveResolution'
+import { decideQualityDowngrade, slowFrameShare, SLOW_SHARE } from '@/utils/adaptiveResolution'
 import { createDeckShip, type DeckShip } from './shipModel'
 import { DECK_WAVES, deckShipPose, deckWaveHeight } from './deckWaves'
 import { findCoast, coastLayout, bearingWord, compassWord, wrapDeg, type CoastSighting } from './deckCoast'
@@ -1804,11 +1804,19 @@ export default function DeckView() {
       accN = 0
       if (now < graceUntil) return
       if (now - lastAdjust < 2) return
-      if (avg > 0.023 && prScale > preset.minScale) {
+      /*
+       * 「慢」= 平均帧时 > 23ms **或** 最近 40 帧里超过 1 成 > 24ms。
+       * 【为什么要加后半句】真 GPU 1920×1080 实测甲板视角（`.workbuddy/_probe_deck_trace.mjs`）：
+       * GPU 线程 94% 满载，帧间隔中位数 16.7ms、每 9 帧掉 1 帧到 33.2ms（>33=64/593），
+       * 平均只有 18.8ms —— 光看平均永远不降，玩家感受到的是持续的一卡一顺。
+       * 3D 海图那边同一个毛病（见 adaptiveResolution.ts 的 SLOW_SHARE）。
+       */
+      const slow = avg > 0.023 || slowFrameShare(frameMsBuf) > SLOW_SHARE
+      if (slow && prScale > preset.minScale) {
         prScale = Math.max(preset.minScale, prScale - 0.12)
         renderer.setPixelRatio(basePR * prScale)
         lastAdjust = now
-      } else if (avg > 0.023 && now - lastDowngrade > 6) {
+      } else if (slow && now - lastDowngrade > 6) {
         const next = decideQualityDowngrade(getQuality(), frameMsBuf, true)
         if (next) {
           lastDowngrade = now

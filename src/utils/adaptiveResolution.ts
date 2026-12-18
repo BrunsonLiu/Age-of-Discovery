@@ -42,6 +42,28 @@ export const SLOW_FRAME_MS = 24
 export const MIN_SAMPLES = 30
 
 /**
+ * 「慢帧占比」门槛：最近 40 帧里超过这个比例是慢帧（> SLOW_FRAME_MS）就算卡。
+ *
+ * 【为什么光看中位数不够 —— 2026-12-18 实测】核显（Intel UHD 630）1920×1080
+ * 3D「标准」档：帧间隔 **中位数 16.7ms、每 6 帧却掉 1 帧到 33.4ms**（p90 33.4，
+ * 14 秒 1025 帧里 173 帧 >33ms），GPU 线程 99% 满负荷偶尔赶不上垂直同步。
+ * 只看中位数会判成「流畅」→ `decidePixelRatio` 不降、`decideQualityDowngrade`
+ * 也因 p75=16.7 不触发，自适应两道防线全哑火，玩家感受到的是 **一卡一顺**。
+ * 玩家对交替掉帧比对稳定 40fps 更敏感，所以慢帧占比 **超过** 10%（每秒约 6 帧掉）
+ * 也当「慢」处理。真正 60fps 的机器慢帧占比 0~2%，不会被误伤；
+ * 正好 10%（40 帧里 4 帧偶发尖峰）不触发 —— 单测钉住这条边界。
+ */
+export const SLOW_SHARE = 0.1
+
+/** 慢帧占比是否达到门槛（`frameMs` 是最近若干帧的帧间隔） */
+export function slowFrameShare(frameMs: readonly number[], limit = SLOW_FRAME_MS): number {
+  if (!frameMs.length) return 0
+  let slow = 0
+  for (const ms of frameMs) if (ms > limit) slow++
+  return slow / frameMs.length
+}
+
+/**
  * 根据最近若干帧的间隔，决定要不要降渲染分辨率。
  *
  * @param current  当前 pixelRatio
@@ -63,7 +85,8 @@ export function decidePixelRatio(
   const sorted = [...frameMs].sort((a, b) => a - b)
   const median = sorted[Math.floor(sorted.length / 2)]
 
-  if (!(median > SLOW_FRAME_MS)) return null
+  // 中位数慢（整机 40fps 以下）或慢帧占比够高（一卡一顺的交替掉帧，见 SLOW_SHARE）
+  if (!(median > SLOW_FRAME_MS) && slowFrameShare(frameMs) <= SLOW_SHARE) return null
 
   // 一次只降一档：降太多会直接糊成一片，而慢的原因可能是暂时的
   const next = Math.max(minRatio, Math.round((current - PIXEL_RATIO_STEP) * 100) / 100)
@@ -103,7 +126,9 @@ export function decideQualityDowngrade(
   const p75 = sorted[Math.floor(sorted.length * 0.75)]
   // 比 decidePixelRatio 的 24ms 更宽：分辨率已经糊了还卡，说明是真跑不动，
   // 但也要留一点余量，别因为一次 GC 就把玩家的画质降掉。
-  if (!(p75 > SLOW_FRAME_MS + 8)) return null
+  // 同样认「慢帧占比」：中位数 16.7ms、每 6 帧掉 1 帧到 33.4ms 的交替掉帧
+  // p75 落在 16.7 那一半里、光看 p75 判不出来（UHD 630 标准档实测 17% >33ms）。
+  if (!(p75 > SLOW_FRAME_MS + 8) && slowFrameShare(frameMs, SLOW_FRAME_MS + 8) <= SLOW_SHARE) return null
 
   return current === 'high' ? 'mid' : 'low'
 }
