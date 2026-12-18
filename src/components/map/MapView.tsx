@@ -35,6 +35,7 @@ import { landPaperPatternMarkup, PAPER_SPRITE } from '@/utils/paperTexture'
 import { fetchBordersGeojson } from '@/utils/mapGeoJson'
 import { prefetch3D, prefetch3DLater } from '@/utils/prefetch3d'
 import { installVectorPerf } from '@/utils/leafletVectorPerf'
+import { whenMapDrawn } from '@/utils/mapReady'
 import 'leaflet/dist/leaflet.css'
 import { Compass, Map as MapIcon, Sailboat } from 'lucide-react'
 
@@ -499,6 +500,71 @@ function MapViewInner() {
    */
   const landDataReady = useMapStore(s => s.landDataReady)
   const landDataFailed = useMapStore(s => s.landDataFailed)
+  /*
+   * 【第 25 轮：两段式挂载 —— 先让「陆地/海岸/港口」上屏，再补装饰与航线】
+   *
+   * 冷启动剖析（剖析版 1440×900，CDP Profiler）显示：地图子树挂载在同一个长任务里
+   * 连做了几件**不是"看见地图"必需**的事：
+   *   · RouteLine / NpcShips2D 的 useMemo 里现跑 A*（`searchFine` 25.7 + `greatCircleAt`
+   *     10.9 + `findSeaPath` 8.1 + `searchCoarse` 5.6ms，都在挂载那一刻）；
+   *   · 风向箭头（~87 个带 drop-shadow 的 div 图标）/ 洋流折线 / 海盗区；
+   *   · 小地图 canvas、地形装饰 pane、漂流物/遗物/古海图墨圈/国别航路等装饰层。
+   * 它们晚一两帧到玩家完全无感（`mapDrawn` 判据只看陆地多边形进没进 DOM），
+   * 却让"地图能看"晚了一整段长任务。所以这里把它们排到 `whenMapDrawn` 之后的下一个
+   * 宏任务（rAF 轮询命中 → 首帧已绘制 → setTimeout(0) → 第二次提交）。
+   * 挂载失败的兜底已经在 `whenMapDrawn` 里（8s），不会永久缺席。
+   */
+  const [stage2, setStage2] = useState(false)
+  useEffect(() => {
+    if (stage2) return
+    let alive = true
+    let timer = 0
+    const cancel = whenMapDrawn(() => {
+      timer = window.setTimeout(() => { if (alive) setStage2(true) }, 0)
+    })
+    return () => {
+      alive = false
+      cancel()
+      window.clearTimeout(timer)
+    }
+  }, [stage2])
+  /*
+   * 【第 25 轮：第二段再拆出第三段 —— 把 A* 与风向箭头挪到空闲时】
+   *
+   * 第 25 轮把第二段排到 `whenMapDrawn` 之后实测（剖析版 1440×900，CDP Profiler）：
+   * 那次提交本身又是一个 92ms 长任务（生产产物 79ms）—— 因为里面混着
+   *   · RouteLine 的 useMemo 对开局在港的每条候选航线跑 `getRouteGeometry`（A*：
+   *     `searchFine` 26 + `greatCircleAt` 11 + `findSeaPath` 6 + `searchCoarse` 5）；
+   *   · NpcShips2D 的 useMemo 对全部 NPC_LEGS 再跑一遍 A*；
+   *   · MapOverlays 的 ~87 个风向箭头 Marker + 洋流折线（`splitAtLand` 里又跑 `isOnLand`）。
+   * 这些没有一件是"陆地第一眼"必需的：航线虚线开局不显示（停泊时只是候选），
+   * 商船、风向箭头晚一两帧到玩家无感 —— 但挤在同一个提交里，就是地图刚能看
+   * 紧跟着一次明显卡顿。所以它们再等一次：第二段提交绘制完之后的空闲回调
+   * （`requestIdleCallback`，没有就退 `setTimeout(0)`；`timeout` 兜底 600ms，
+   * 不会因为页面一直忙而永久缺席）。
+   */
+  const [stage3, setStage3] = useState(false)
+  useEffect(() => {
+    if (!stage2 || stage3) return
+    let alive = true
+    let timer = 0
+    let ricId = 0
+    const run = () => { if (alive) setStage3(true) }
+    const ric = (window as unknown as {
+      requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number
+      cancelIdleCallback?: (id: number) => void
+    })
+    if (typeof ric.requestIdleCallback === 'function') {
+      ricId = ric.requestIdleCallback(run, { timeout: 600 })
+    } else {
+      timer = window.setTimeout(run, 0)
+    }
+    return () => {
+      alive = false
+      if (ricId && typeof ric.cancelIdleCallback === 'function') ric.cancelIdleCallback(ricId)
+      window.clearTimeout(timer)
+    }
+  }, [stage2, stage3])
   const [geoData, setGeoData] = useState<{
     land: GeoJSON.GeoJsonObject | null
     borders: GeoJSON.GeoJsonObject | null
@@ -784,9 +850,6 @@ function MapViewInner() {
                       强弱与推进速度都绑风速（weather.windSpeed），与航速同源。 */}
                   <SurfLine land={geoData.land} />
                   <GeoJSON key="land" data={geoData.land} style={landStyleFor} interactive={false} />
-                  {/* 地形符号：山丘/树丛。挂在自定义 terrainPane(z=450)，
-                      压在陆地之上、港口标记(z=600)之下 */}
-                  <TerrainDecor geojson={geoData.land} />
                 </>
               )}
 
@@ -808,12 +871,9 @@ function MapViewInner() {
               <LandPaperPattern />
               <MapHandleBridge />
               <MapController />
-              <MapOverlays />
               {/* 季节性海上现象：这一季的这片水（见 data/seaPhenomena）——
                   纯展示、不吃点击；画在底图之上、船与港口之下 */}
               <SeaPhenomena />
-              {/* 右上角小地图：全世界轮廓 + 当前视野框，点击跳转 */}
-              <MiniMap land={geoData.land} />
               {/* 右下角比例尺：长度从当前投影量出来（见 ScaleBar 的注释） */}
               <ScaleBar />
               {/* 航程圈（底栏开关）：半径 = 每日航程 × 天数，与出航计划同一个函数 */}
@@ -822,22 +882,43 @@ function MapViewInner() {
               {/* 光标读数：指哪儿读哪儿（度分 + 气候带）。只改 DOM 不进 state —— 
                   mousemove 逐像素来，重渲染会把航速帧率吃掉 */}
               <CursorCoords />
-              {/* 传说海域：开局国别对应的那一个神话坐标（开到附近就兑现一次） */}
-              <NationLegend />
-              {/* 国别航路：下一段要去哪个港（菱形 + 段号），走完一段就跳到下一个 */}
-              <NationStory />
               <OceanLabels />
-              <RouteLine />
               <PortMarker />
-              {/* 古海图（学者公会 90 档）：纸上的虚线墨圈，标出最近的未至之地。
-                  放在 PortMarker 之后：它只是"图上的墨"，不该压住任何能点的东西 */}
-              <OldChartMarks />
-              {/* 海面漂流物：可点的木桶/货箱/零钱/瓶中信（见 data/debris） */}
-              <SeaDebris />
-              {/* 海上遗物：半埋在海里的历史/神话实物（见 data/relics） */}
-              <SeaRelics />
-              {/* NPC 商船放在玩家船之前：同屏时玩家船压在它们上面 */}
-              <NpcShips2D />
+              {/*
+                第二段：装饰层与航线（见上方 stage2 的注释）。
+                不挡"看见地图"，等 `whenMapDrawn` 之后的下一个宏任务再挂。
+              */}
+              {stage2 && (
+                <>
+                  {/* 地形符号：山丘/树丛。挂在自定义 terrainPane(z=450)，
+                      压在陆地之上、港口标记(z=600)之下 */}
+                  <TerrainDecor geojson={geoData.land} />
+                  {/* 右上角小地图：全世界轮廓 + 当前视野框，点击跳转 */}
+                  <MiniMap land={geoData.land} />
+                  {/* 传说海域：开局国别对应的那一个神话坐标（开到附近就兑现一次） */}
+                  <NationLegend />
+                  {/* 国别航路：下一段要去哪个港（菱形 + 段号），走完一段就跳到下一个 */}
+                  <NationStory />
+                  {/* 古海图（学者公会 90 档）：纸上的虚线墨圈，标出最近的未至之地。
+                      放在 PortMarker 之后：它只是"图上的墨"，不该压住任何能点的东西 */}
+                  <OldChartMarks />
+                  {/* 海面漂流物：可点的木桶/货箱/零钱/瓶中信（见 data/debris） */}
+                  <SeaDebris />
+                  {/* 海上遗物：半埋在海里的历史/神话实物（见 data/relics） */}
+                  <SeaRelics />
+                </>
+              )}
+              {/*
+                第三段：要跑 A* / 建几十个 Marker 的三块（见上方 stage3 的注释）。
+                仍放在玩家船之前：NpcShips2D 的商船要压在 ShipAnimation 下面。
+              */}
+              {stage3 && (
+                <>
+                  <MapOverlays />
+                  <RouteLine />
+                  <NpcShips2D />
+                </>
+              )}
               <ShipAnimation />
             </MapContainer>
           </MapErrorBoundary>

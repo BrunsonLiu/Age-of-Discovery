@@ -21708,5 +21708,104 @@ console.log('\n== 34. 航行中常驻条 A* 挪出主线程（12-17 第 20 轮�
     '拨弦 Karplus-Strong 缓冲按 (采样率/频率/时长/阻尼) 缓存复用')
 }
 
+/*
+ * 第 37 节：第 25 轮 冷启动加载缓慢（2026-12-19）
+ *
+ * ① 海陆粗掩码：字节 popcount 查表 + 行前缀和（Node 实测 29.6→5.9ms，与逐格版逐字节一致）。
+ * ② 地形撒点生成器：列级 yield（每列让出主线程）。
+ * ③ 小地图：轮廓绘制挪出提交帧（rAF → setTimeout 0）+ 亚像素小岛外接框筛除（41.6→9.6ms）。
+ * ④ 高程采样：解码后等空闲再做 drawImage/getImageData（不在首帧长任务里）。
+ * ⑤ MapView 两/三段式挂载：stage1 陆地海岸港口 → whenMapDrawn → stage2 装饰 → rIC → stage3 A* 与箭头。
+ * ⑥ --bar-h/--tab-h 首值交给 ResizeObserver 初始通知（不在挂载时同步 getBoundingClientRect 强制布局）。
+ * ⑦ WindParticles 整屏 canvas 的位图分配推到 rAF（不在首帧提交里分配）。
+ */
+{
+  const seaSrc = readFileSync(join(process.cwd(), 'src', 'utils', 'seaRoute.ts'), 'utf8')
+  assert(/const POPCOUNT = new Uint8Array\(256\)/.test(seaSrc)
+    && /const rowPrefix = new Int32Array\(bytesPerRow \+ 1\)/.test(seaSrc)
+    && /function buildCoarseMaskSlow\(/.test(seaSrc)
+    && /coarseMask = buildCoarseMaskSlow\(bytes, sub\)/.test(seaSrc)
+    && /sea \* 2 >= total \? 0 : 1/.test(seaSrc),
+    'buildCoarseMask 走 popcount 前缀和快路径，不满足字节对齐前提时退回逐格版（同一份阈值语义）')
+
+  const tdSrc = readFileSync(join(process.cwd(), 'src', 'utils', 'terrainDecor.ts'), 'utf8')
+  const tdLf = tdSrc.replace(/\r\n/g, '\n')
+  assert(/for \(let c = 0; c < lngCols; c\+\+\) \{[\s\S]{0,900}?\n {8}yield\n/.test(tdLf)
+    && (tdLf.match(/for \(let c = 0; c < lngCols; c\+\+\) \{/g) || []).length === 1,
+    'buildTerrainSymbolsChunked 在列循环开头 yield（每列都让出主线程；不消耗随机数）')
+
+  const mmSrc = readFileSync(join(process.cwd(), 'src', 'components', 'map', 'MiniMap.tsx'), 'utf8')
+  assert(/raf = requestAnimationFrame\(\(\) => \{ timer = window\.setTimeout\(draw, 0\) \}\)/.test(mmSrc)
+    && /cancelAnimationFrame\(raf\)[\s\S]{0,80}window\.clearTimeout\(timer\)/.test(mmSrc),
+    'MiniMap 轮廓绘制挪出 React 提交帧（rAF → setTimeout 0，卸载时两个句柄都取消）')
+  assert(/const MINI_SKIP_SPAN = 0\.5/.test(mmSrc)
+    && /if \(x1 - x0 < MINI_SKIP_SPAN && y1 - y0 < MINI_SKIP_SPAN\) continue/.test(mmSrc)
+    && /Math\.floor\(ring\.length \/ 72\)/.test(mmSrc),
+    'MiniMap 跳过亚像素小岛（外接框 <0.5°）+ 每圈上限 72 点')
+  assert(/background: MINI_SEA/.test(mmSrc), 'MiniMap 陆地 canvas 先铺海色，绘制推迟的空窗不是透明块')
+
+  const elSrc = readFileSync(join(process.cwd(), 'src', 'utils', 'elevation.ts'), 'utf8')
+  const waitIdx = elSrc.indexOf('function waitForIdle(): Promise<void>')
+  assert(waitIdx > 0 && /await waitForIdle\(\)/.test(elSrc)
+    && /requestIdleCallback\(\(\) => window\.setTimeout\(resolve, 0\), \{ timeout: 600 \}\)/.test(elSrc),
+    'elevation 有 waitForIdle（rIC + setTimeout 0 兜底）')
+  {
+    const fnStart = elSrc.indexOf('async function loadElevationSamplerUncached')
+    const body = fnStart >= 0 ? elSrc.slice(fnStart, fnStart + 1800) : ''
+    const iWait = body.indexOf('await waitForIdle()')
+    const iDraw = body.indexOf('ctx.drawImage')
+    const iRead = body.indexOf('getImageData')
+    assert(iWait > 0 && iDraw > iWait && iRead > iWait,
+      'waitForIdle 在 drawImage/getImageData 之前：图像解码不再和首帧提交抢同一个任务')
+  }
+
+  const mvSrc25 = readFileSync(join(process.cwd(), 'src', 'components', 'map', 'MapView.tsx'), 'utf8')
+  assert(/const \[stage2, setStage2\] = useState\(false\)/.test(mvSrc25)
+    && /const cancel = whenMapDrawn\(\(\) => \{\s*timer = window\.setTimeout\(\(\) => \{ if \(alive\) setStage2\(true\) \}, 0\)\s*\}\)/.test(mvSrc25),
+    'MapView stage2 排在 whenMapDrawn 之后的下一个宏任务（唯一的「地图可看」判据）')
+  assert(/const \[stage3, setStage3\] = useState\(false\)/.test(mvSrc25)
+    && /if \(!stage2 \|\| stage3\) return/.test(mvSrc25)
+    && /ric\.requestIdleCallback\(run, \{ timeout: 600 \}\)/.test(mvSrc25)
+    && /cancelIdleCallback/.test(mvSrc25),
+    'MapView stage3 在 stage2 之后的空闲回调挂载（rIC timeout 600 兜底，卸载取消）')
+  {
+    const iPort = mvSrc25.indexOf('<PortMarker />')
+    const iS2 = mvSrc25.indexOf('{stage2 && (')
+    const iS3 = mvSrc25.indexOf('{stage3 && (')
+    const iShip = mvSrc25.indexOf('<ShipAnimation />')
+    assert(iPort > 0 && iS2 > iPort && iS3 > iS2 && iShip > iS3,
+      '三段顺序：stage1 含 PortMarker → stage2 → stage3 → ShipAnimation（DOM 顺序不倒）')
+    const s2 = iS2 >= 0 && iS3 > iS2 ? mvSrc25.slice(iS2, iS3) : ''
+    const s3 = iS3 >= 0 && iShip > iS3 ? mvSrc25.slice(iS3, iShip) : ''
+    assert(s2.includes('<TerrainDecor geojson={geoData.land} />') && s2.includes('<MiniMap land={geoData.land} />')
+      && !s2.includes('<RouteLine />') && !s2.includes('<NpcShips2D') && !s2.includes('<MapOverlays'),
+      'stage2 只放不跑 A* 的装饰层（TerrainDecor/MiniMap…）')
+    assert(s3.includes('<MapOverlays />') && s3.includes('<RouteLine />') && s3.includes('<NpcShips2D />'),
+      'stage3 放跑 A*/建大量 Marker 的三块：MapOverlays、RouteLine、NpcShips2D')
+  }
+
+  const bbSrc = readFileSync(join(process.cwd(), 'src', 'components', 'ui', 'BottomBar.tsx'), 'utf8')
+  {
+    const iEffect = bbSrc.indexOf("setProperty('--bar-h'")
+    const around = iEffect > 0 ? bbSrc.slice(Math.max(0, iEffect - 900), iEffect + 400) : ''
+    assert(!/^\s*apply\(\)\s*$/m.test(around) && /new ResizeObserver\(apply\)/.test(around),
+      'BottomBar 不再在挂载时同步 apply()（首值由 ResizeObserver 初始通知写，不强制同步布局）')
+  }
+  const mtSrc = readFileSync(join(process.cwd(), 'src', 'components', 'ui', 'MobileTabBar.tsx'), 'utf8')
+  {
+    const iEffect = mtSrc.indexOf("setProperty('--tab-h'")
+    const around = iEffect > 0 ? mtSrc.slice(Math.max(0, iEffect - 500), iEffect + 400) : ''
+    assert(!/^\s*write\(\)\s*$/m.test(around) && /new ResizeObserver\(write\)/.test(around),
+      'MobileTabBar 同样只靠 ResizeObserver 写 --tab-h（不在 effect 里同步读一次）')
+  }
+
+  const wpSrc = readFileSync(join(process.cwd(), 'src', 'components', 'map', 'WindParticles.tsx'), 'utf8')
+  assert(/const initRaf = requestAnimationFrame\(\(\) => \{[\s\S]{0,160}resize\(\)[\s\S]{0,120}raf = requestAnimationFrame\(loop\)/.test(wpSrc)
+    && /cancelAnimationFrame\(initRaf\)/.test(wpSrc) && /let disposed = false/.test(wpSrc),
+    'WindParticles 首帧之后才分配整屏 canvas（rAF 初始化、卸载取消、StrictMode 防重入）')
+  assert(!/^\s*resize\(\)\s*\n\s*window\.addEventListener\('resize', resize\)/m.test(wpSrc),
+    'WindParticles 挂载时不再同步 resize()（整屏位图分配挪出首帧提交）')
+}
+
 console.log(`\n最终结果：${passed} 通过 / ${failed} 失败`)
 if (failed > 0) process.exit(1)

@@ -130,7 +130,8 @@ export default function MobileTabBar({
     const write = () => {
       document.documentElement.style.setProperty('--tab-h', `${Math.round(el.getBoundingClientRect().height)}px`)
     }
-    write()
+    // 第 25 轮：与 BottomBar 同一个改法 —— 首值交给 ResizeObserver 的初始通知
+    // （布局完成后、绘制前），不在挂载时同步读一次强制布局。
     const ro = new ResizeObserver(write)
     ro.observe(el)
     return () => ro.disconnect()

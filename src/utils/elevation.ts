@@ -45,6 +45,28 @@ export function loadElevationSampler(url: string): Promise<ElevationSampler | nu
   return p
 }
 
+/**
+ * 让出到**空闲且已绘制之后**再继续。
+ *
+ * 高程图的同步尾巴（2048×1024 的 drawImage + getImageData 8MB）实测 32ms
+ * （第 25 轮冷启动剖析 `loadElevationSamplerUncached` 自耗时）—— `img.decode()`
+ * 的 promise 一 resolve 它就插进当时正在跑哪一帧就在哪一帧。
+ * 它是装饰层（地形符号）的输入，不是首帧可见的条件：先 rIC 等到空闲，再退一个宏任务
+ * 确保浏览器的渲染步骤已经跑完，才做这段同步读图。没有 rIC 的环境退回 setTimeout。
+ */
+function waitForIdle(): Promise<void> {
+  return new Promise((resolve) => {
+    const w = window as unknown as {
+      requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number
+    }
+    if (typeof w.requestIdleCallback === 'function') {
+      w.requestIdleCallback(() => window.setTimeout(resolve, 0), { timeout: 600 })
+    } else {
+      window.setTimeout(resolve, 0)
+    }
+  })
+}
+
 async function loadElevationSamplerUncached(url: string): Promise<ElevationSampler | null> {
   try {
     const img = new Image()
@@ -53,6 +75,7 @@ async function loadElevationSamplerUncached(url: string): Promise<ElevationSampl
     const W = img.naturalWidth
     const H = img.naturalHeight
     if (!W || !H) return null
+    await waitForIdle()
     const canvas = document.createElement('canvas')
     canvas.width = W
     canvas.height = H

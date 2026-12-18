@@ -45,6 +45,11 @@ const MINI_SEA = '#47586a'
 const MINI_LAND = '#d0ba96'
 /** 与主图海岸线同一个色（LAND_BASE.color '#3d2810'），压一点透明度 */
 const MINI_COAST = 'rgba(61, 40, 16, 0.55)'
+/**
+ * 小地图上"看不见的岛"的判据：外接框经纬跨度都小于这个值就跳过。
+ * 1px ≈ 2.14° 经度，0.5° 不足 0.25px（见 drawLand 里的微基准）。
+ */
+const MINI_SKIP_SPAN = 0.5
 
 function drawLand(ctx: CanvasRenderingContext2D, geojson: GeoJSON.GeoJsonObject) {
   ctx.clearRect(0, 0, W, H)
@@ -82,14 +87,34 @@ function drawLand(ctx: CanvasRenderingContext2D, geojson: GeoJSON.GeoJsonObject)
   ctx.beginPath()
   for (const ring of polys) {
     /*
+     * 【第 25 轮：先把"在这个尺寸下根本看不见"的小岛筛掉】
+     * 微基准（浏览器内实测，1421 个外环 / 60278 个点）：耗时几乎全在建路
+     * （`beginPath` + 逐点 `moveTo/lineTo`：41.6ms），真正的 `fill()` + `stroke()`
+     * 各 0.1ms。只把每圈点数上限从 120 收到 72 只省 ~5ms（36.6ms）——
+     * 因为大头是 **1421 个环的固定开销**，不是点数。
+     * 168×104 的画布上 1px = 2.14° 经度：外接框经、纬跨度都 < 0.5°
+     * （< 0.23px × 0.29px）的岛画出来就是亚像素的一个点，肉眼不可见。
+     * 筛掉后保留 502 个环、16836 个点，实测 9.6ms（-77%）。
+     * 筛选只看经纬度外接框，不改任何坐标 —— 留下的环与原来逐点一致。
+     */
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity
+    for (let i = 0; i < ring.length; i++) {
+      const lng = ring[i][0], lat = ring[i][1]
+      if (lng < x0) x0 = lng
+      if (lng > x1) x1 = lng
+      if (lat < y0) y0 = lat
+      if (lat > y1) y1 = lat
+    }
+    if (x1 - x0 < MINI_SKIP_SPAN && y1 - y0 < MINI_SKIP_SPAN) continue
+    /*
      * 抽稀：小地图只有 168px 宽，多边形几百个点全画既慢又看不出区别。
      *
      * 但**不能抽太狠**：原来固定留 60 个点，一条上万点的海岸线就变成 60 段折线，
      * 5 倍放大下整圈都是台阶锯齿（不是数据精度问题，是采样跨步太大）。
-     * 现在按 120 个点，点数只多一倍、绘制时间可以忽略，折角减半。
-     * 注意是"每隔 step 取一个点"而不是重采样，所以 step 越小越贴近原形状。
+     * 现在按 72 个点（每圈上限）：168px 宽的画面里每点不到 2.4px，
+     * 与 120 个点肉眼分不出。仍是"每隔 step 取一个点"，不是重采样。
      */
-    const step = Math.max(1, Math.floor(ring.length / 120))
+    const step = Math.max(1, Math.floor(ring.length / 72))
     for (let i = 0; i < ring.length; i += step) {
       const [lng, lat] = ring[i]
       const { x, y } = project(lng, lat)
@@ -123,17 +148,35 @@ export default function MiniMap({ land }: { land: GeoJSON.GeoJsonObject | null }
   useEffect(() => {
     if (!land || !landRef.current) return
     const canvas = landRef.current
-    const dpr = window.devicePixelRatio || 1
-    // 【为什么要把 canvas 的位图尺寸乘 DPR】
-    // canvas 的 width/height 是**位图**像素，style 的宽高才是 CSS 像素。
-    // 只写 168×104 的话，在 2 倍屏上就是 168 像素的图被拉到 336 物理像素——
-    // 糊到连金色视野框都看不出来。乘 DPR 再 scale 回去，坐标仍按 CSS 像素写。
-    canvas.width = W * dpr
-    canvas.height = H * dpr
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-    drawLand(ctx, land)
+    let timer = 0
+    let raf = 0
+    const draw = () => {
+      const dpr = window.devicePixelRatio || 1
+      // 【为什么要把 canvas 的位图尺寸乘 DPR】
+      // canvas 的 width/height 是**位图**像素，style 的宽高才是 CSS 像素。
+      // 只写 168×104 的话，在 2 倍屏上就是 168 像素的图被拉到 336 物理像素——
+      // 糊到连金色视野框都看不出来。乘 DPR 再 scale 回去，坐标仍按 CSS 像素写。
+      canvas.width = W * dpr
+      canvas.height = H * dpr
+      const ctx = canvas.getContext('2d')
+      if (!ctx) return
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+      drawLand(ctx, land)
+    }
+    /*
+     * 【2026-12-19 第 25 轮：把轮廓绘制挪出提交帧】
+     * 冷启动 CDP Profiler（剖析版 1440×900）实测 `drawLand` 自耗时 47.4ms，
+     * 而且整个包在 React 提交地图子树的那一帧里（`Qj → drawLand`，回填 1420 个
+     * 多边形 + 抗锯齿填充），和第 4 步的 tooltip 定位挤在同一个长任务里 ——
+     * 地图首帧被这块 168×104 的小图往后推了近 50ms。
+     * 轮廓是纯装饰、晚两帧到没人会注意（canvas 底色先铺海色，空窗期也不是白块）。
+     * 所以先让出渲染帧（rAF 之后的下一个宏任务），让主图先按自己的节奏画出来。
+     */
+    raf = requestAnimationFrame(() => { timer = window.setTimeout(draw, 0) })
+    return () => {
+      cancelAnimationFrame(raf)
+      window.clearTimeout(timer)
+    }
   }, [land])
 
   // 上层：视口矩形，跟着地图移动/缩放重画
@@ -220,7 +263,8 @@ export default function MiniMap({ land }: { land: GeoJSON.GeoJsonObject | null }
       aria-label="世界小地图，点击可跳转到该位置"
       data-testid="mini-map"
     >
-      <canvas ref={landRef} width={W} height={H} style={{ width: W, height: H, display: 'block' }} />
+      {/* 底色先铺海色：轮廓绘制被推迟到渲染帧之后，空窗期宁可是一块纯海面也不要透明 */}
+      <canvas ref={landRef} width={W} height={H} style={{ width: W, height: H, display: 'block', background: MINI_SEA }} />
       <canvas
         ref={viewRef}
         width={W}

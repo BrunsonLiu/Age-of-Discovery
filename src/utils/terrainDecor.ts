@@ -528,6 +528,15 @@ export function* buildTerrainSymbolsChunked(
       const lngCols = Math.max(1, Math.round(wDeg / lngStep))
 
       for (let c = 0; c < lngCols; c++) {
+        /*
+         * 每列让出一次（第 25 轮）：原来只在整行跑完 yield，而欧亚一行的经度列数
+         * 接近一百、每格要做 5 次 pointInRings —— 单行最长实测 20ms+，
+         * `runInIdleChunks` 的 8ms 预算管不住「一次 next() 内部」的耗时
+         *（冷启动时间桶里 1200~1300ms 那一格 23ms 全是 pointInRingBanded）。
+         * yield 在列循环开头：不消耗随机数、不改变任何分支顺序，输出逐项不变，
+         * 只把「一行一片」变成「一列一片」，让调度器能在 8ms 处真的收手。
+         */
+        yield
         if (out.length >= maxSymbols) break
         // 格内抖动：纯网格会排成阵列，抖动半个格子才自然
         const lng = b.minLng + (c + 0.25 + rand() * 0.5) * (wDeg / lngCols)
@@ -631,7 +640,7 @@ export function* buildTerrainSymbolsChunked(
 
         out.push({ lat, lng, kind, scale, rank })
       }
-      /* 一行跑完让出一次：欧亚那种大块一行约 5~15ms，正好是一片的上限 */
+      /* 行末再让一次：列级 yield 已经是主体（见内层循环开头），这里保住原节奏 */
       yield
     }
   }

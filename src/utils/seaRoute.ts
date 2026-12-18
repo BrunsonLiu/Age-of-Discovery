@@ -130,9 +130,76 @@ export function isSeaMaskLoaded(): boolean {
  *
  * 50% 是实测出来的平衡点（见 COARSE_SEA_THRESHOLD 的注释）。
  */
+/*
+ * 字节 popcount 查表（Uint8Array 256 项，模块加载时建一次）。
+ * 粗层降采样曾经对每个细格读一次 bit、共 64800×25 = 162 万次，冷启动实测
+ * 自耗时 37~40ms（CDP Profiler，`buildCoarseMask` 是 `loadSeaMask` 的同步尾巴，
+ * 而 `loadLandData` 又在等它 → 直接挡在「地图内容可挂载」前面）。
+ * 改成按字节查表 + 行内前缀和：一行 3600 格 = 450 字节只数 450 次，
+ * 每个粗格用「首字节高位 + 中间整字节前缀差 + 末字节低位」O(1) 拼出陆地格数。
+ */
+const POPCOUNT = new Uint8Array(256)
+for (let i = 1; i < 256; i++) POPCOUNT[i] = POPCOUNT[i >> 1] + (i & 1)
+
 function buildCoarseMask(): void {
   if (!maskBytes) return
+  const bytes = maskBytes
   const sub = Math.round(COARSE_STEP / MASK_STEP)
+  const coarse = new Uint8Array(COARSE_WIDTH * COARSE_HEIGHT)
+  /*
+   * 快路径前提：每个粗格都完整落在细层网格内（当前 720×5=3600、360×5=1800 正好
+   * 贴边，不存在环绕/越界），且一行位数是 8 的整数倍。任何一条不成立就退回
+   * 逐格版（语义与慢路径完全一致，只是慢）。
+   */
+  const bytesPerRow = MASK_WIDTH >> 3
+  if (sub > 8 || sub <= 0 || (MASK_WIDTH & 7) !== 0
+    || COARSE_WIDTH * sub > MASK_WIDTH || COARSE_HEIGHT * sub > MASK_HEIGHT) {
+    coarseMask = buildCoarseMaskSlow(bytes, sub)
+    return
+  }
+  const rowMask = (1 << sub) - 1
+  const rowPrefix = new Int32Array(bytesPerRow + 1)
+  const colLand = new Uint8Array(COARSE_WIDTH)
+  for (let cy = 0; cy < COARSE_HEIGHT; cy++) {
+    colLand.fill(0)
+    let total = 0
+    for (let dy = 0; dy < sub; dy++) {
+      const gy = cy * sub + dy
+      const base = gy * bytesPerRow
+      let acc = 0
+      rowPrefix[0] = 0
+      for (let b = 0; b < bytesPerRow; b++) {
+        acc += POPCOUNT[bytes[base + b]]
+        rowPrefix[b + 1] = acc
+      }
+      for (let cx = 0; cx < COARSE_WIDTH; cx++) {
+        const gx0 = cx * sub
+        const b0 = gx0 >> 3
+        const o0 = gx0 & 7
+        const endBit = gx0 + sub - 1
+        const b1 = endBit >> 3
+        if (b0 === b1) {
+          // 整个粗格在同一个字节内（o0 + sub ≤ 8）
+          colLand[cx] += POPCOUNT[(bytes[base + b0] & (rowMask << o0)) & 255]
+        } else {
+          // 首字节从 o0 到 7 + 中间整字节 + 末字节 0..(endBit & 7)
+          colLand[cx] += POPCOUNT[bytes[base + b0] >> o0]
+            + (rowPrefix[b1] - rowPrefix[b0 + 1])
+            + POPCOUNT[bytes[base + b1] & ((1 << ((endBit & 7) + 1)) - 1)]
+        }
+      }
+      total += sub
+    }
+    for (let cx = 0; cx < COARSE_WIDTH; cx++) {
+      const sea = total - colLand[cx]
+      coarse[cy * COARSE_WIDTH + cx] = total > 0 && sea * 2 >= total ? 0 : 1
+    }
+  }
+  coarseMask = coarse
+}
+
+/** 逐格版（边界/常量改动时的退回路径；与快路径同语义） */
+function buildCoarseMaskSlow(bytes: Uint8Array, sub: number): Uint8Array {
   const coarse = new Uint8Array(COARSE_WIDTH * COARSE_HEIGHT)
   for (let cy = 0; cy < COARSE_HEIGHT; cy++) {
     for (let cx = 0; cx < COARSE_WIDTH; cx++) {
@@ -144,7 +211,7 @@ function buildCoarseMask(): void {
         for (let dx = 0; dx < sub; dx++) {
           const gx = (cx * sub + dx) % MASK_WIDTH
           const i = gy * MASK_WIDTH + gx
-          const isLand = ((maskBytes[i >> 3] >> (i & 7)) & 1) === 1
+          const isLand = ((bytes[i >> 3] >> (i & 7)) & 1) === 1
           if (!isLand) sea++
           total++
         }
@@ -152,7 +219,7 @@ function buildCoarseMask(): void {
       coarse[cy * COARSE_WIDTH + cx] = total > 0 && sea / total >= COARSE_SEA_THRESHOLD ? 0 : 1
     }
   }
-  coarseMask = coarse
+  return coarse
 }
 
 /** 该格子是否在陆地上（掩码未加载时一律返回 false，即视为海） */

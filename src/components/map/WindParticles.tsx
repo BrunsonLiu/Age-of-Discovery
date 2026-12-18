@@ -68,7 +68,6 @@ export default function WindParticles({ windBearing, windSpeed = 12 }: WindParti
       canvas.style.height = `${h}px`
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     }
-    resize()
     window.addEventListener('resize', resize)
 
     // 风向向量（屏幕坐标：东=+x，北=-y）
@@ -128,9 +127,24 @@ export default function WindParticles({ windBearing, windSpeed = 12 }: WindParti
       }
       ctx.globalAlpha = 1
     }
-    raf = requestAnimationFrame(loop)
+    /*
+     * 【第 25 轮：整屏 canvas 的位图分配推迟到首帧绘制之后】
+     * 原来 `resize()` 在挂载时同步执行：`canvas.width = 1440×900` 会立刻分配并清零
+     * 一块整屏位图 —— 冷启动剖析里它被记在首帧前的长任务里（实测抖动 5~63ms，
+     * 与 GPU 进程的提交排队同一条线）。风痕是透明度 0.05~0.15 的淡线氛围层，
+     * 晚一帧到玩家不可能察觉；所以让出第一帧，rAF 里再分配+开循环。
+     * `disposed` 防的仍是 StrictMode 的挂载→卸载→再挂载：卸载后回调不得再起循环。
+     */
+    let disposed = false
+    const initRaf = requestAnimationFrame(() => {
+      if (disposed) return
+      resize()
+      raf = requestAnimationFrame(loop)
+    })
 
     return () => {
+      disposed = true
+      cancelAnimationFrame(initRaf)
       cancelAnimationFrame(raf)
       window.removeEventListener('resize', resize)
     }

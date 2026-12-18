@@ -57,6 +57,18 @@ export default function BottomBar({ compact = false }: { compact?: boolean }) {
    * 把实测高度写成 CSS 变量，浮卡改成 `calc(var(--bar-h) + 8px)`：
    * 梁是 58 就抬 66、是 98 就抬 106，谁折行都自动跟着走。
    */
+  /*
+   * 【第 25 轮：不再在挂载时同步读一次高度】
+   * 原来这里在 `useLayoutEffect` 里先 `apply()` 一次（`getBoundingClientRect`）。
+   * 挂载那一刻整棵应用刚插进 DOM、样式还没算过，这一读就是**强制同步布局**：
+   * 冷启动 CDP Profiler（剖析版 1440×900）里 `apply` 自耗时 46ms，占了首屏
+   * 第一个长任务（128–210ms）的一半 —— 此时 React 还没提交完，地图、开场卡
+   * 全被它挡在后面。
+   * ResizeObserver 在**浏览器自己完成布局之后、绘制之前**一定会回调一次（observe
+   * 的初始通知），读数同样真实、却不替浏览器提前触发那次布局。
+   * 在这一帧绘制前 `--bar-h` 就会写好；各处 `var(--bar-h, 58px)` 的兜底值
+   * 只在这之前的一瞬生效，不会闪。
+   */
   const barRef = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const el = barRef.current
@@ -64,7 +76,6 @@ export default function BottomBar({ compact = false }: { compact?: boolean }) {
     const apply = () => {
       document.documentElement.style.setProperty('--bar-h', `${Math.round(el.getBoundingClientRect().height)}px`)
     }
-    apply()
     const ro = new ResizeObserver(apply)
     ro.observe(el)
     return () => ro.disconnect()

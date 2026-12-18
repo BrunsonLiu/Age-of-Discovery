@@ -111,6 +111,17 @@ const mounted = await page.waitForFunction(
 ).then(() => true).catch(() => false)
 check(mounted, '几何有结论后地图挂载出来')
 
+/*
+ * 第 25 轮：NpcShips2D 挪到了第三段（地图画出来之后的空闲回调才挂载，见
+ * MapView.tsx 的 stage3 注释 —— 它挂载那一刻要对全部 NPC_LEGS 跑 A*）。
+ * 所以这里等商船真的出现（最多 8 秒）；等不到 → shown 为空 → 下面的断言照样失败，
+ * 守卫的语义（商船必须出来、且航程是避陆真值）不变。
+ */
+await page.waitForFunction(
+  () => document.querySelectorAll('.npc-ship-icon [data-leg-nm]').length > 0,
+  { timeout: 8000, polling: 100 },
+).catch(() => {})
+
 /** 屏幕上这四条商船腿的航程（组件自己算的那份） */
 const shown = await page.evaluate(() => {
   const els = [...document.querySelectorAll('.npc-ship-icon [data-leg-nm]')]
