@@ -1,7 +1,9 @@
 import { useEffect, useMemo } from 'react'
-import { GeoJSON, useMap } from 'react-leaflet'
+import { useMap } from 'react-leaflet'
 import { useGameStore } from '@/store/useGameStore'
 import { surfDash, surfOpacity, surfStrength, surfWeight } from '@/utils/surf'
+import { prepareGeoJson } from '@/utils/preparedGeoJson'
+import { PreparedGeoJSON } from './PreparedGeoJSON'
 
 /**
  * 岸边浪线：沿海岸画一道白沫。
@@ -82,12 +84,15 @@ export function SurfLine({ land }: { land: GeoJSON.GeoJsonObject | null }) {
     pane.style.setProperty('--surf-dash', surfDash(s))
   }, [map, s])
 
-  if (!land || !paneReady) return null
+  // 与陆地共用同一组 LatLng（见 utils/preparedGeoJson）：这里只查缓存，不重复转换
+  const prepared = useMemo(() => prepareGeoJson(land), [land])
+
+  if (!land || !prepared.length || !paneReady) return null
 
   return (
-    <GeoJSON
+    <PreparedGeoJSON
       key="surf"
-      data={land}
+      data={prepared}
       pane={SURF_PANE}
       style={SURF_STYLE as never}
       interactive={false}

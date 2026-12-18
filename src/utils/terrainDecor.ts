@@ -689,23 +689,9 @@ export function buildMajorLand(
   }
   collect(geojson)
 
-  const areaOf = (f: GeoJSON.Feature) => {
-    const geom = f.geometry
-    if (geom.type !== 'Polygon' && geom.type !== 'MultiPolygon') return 0
-    const rings = geom.type === 'Polygon' ? [geom.coordinates] : geom.coordinates
-    let best = 0
-    for (const poly of rings) {
-      const outer = (poly as [number, number][][])[0] ?? []
-      if (!outer.length) continue
-      const b = bboxOf(outer)
-      const a = (b.maxLng - b.minLng) * (b.maxLat - b.minLat)
-      if (a > best) best = a
-    }
-    return best
-  }
-
+  // 与 landStyleFor 的 `featureArea` 同一把尺（这里先算、那边命中 WeakMap 缓存，见 AREA_CACHE）
   const picked = feats
-    .map(f => ({ f, a: areaOf(f) }))
+    .map(f => ({ f, a: featureArea(f) }))
     .sort((x, y) => y.a - x.a)
     .slice(0, topBlocks)
     .map(x => x.f)
@@ -725,17 +711,31 @@ export function buildMajorLand(
  * 决定描边粗细的应该是主岛。
  */
 export function featureArea(feature: GeoJSON.Feature): number {
+  const cached = AREA_CACHE.get(feature)
+  if (cached !== undefined) return cached
   const geom = feature.geometry
-  if (!geom) return 0
-  if (geom.type !== 'Polygon' && geom.type !== 'MultiPolygon') return 0
-  const polys = geom.type === 'Polygon' ? [geom.coordinates] : geom.coordinates
   let best = 0
-  for (const poly of polys) {
-    const outer = (poly as [number, number][][])[0] ?? []
-    if (!outer.length) continue
-    const b = bboxOf(outer)
-    const a = (b.maxLng - b.minLng) * (b.maxLat - b.minLat)
-    if (a > best) best = a
+  if (geom && (geom.type === 'Polygon' || geom.type === 'MultiPolygon')) {
+    const polys = geom.type === 'Polygon' ? [geom.coordinates] : geom.coordinates
+    for (const poly of polys) {
+      const outer = (poly as [number, number][][])[0] ?? []
+      if (!outer.length) continue
+      const b = bboxOf(outer)
+      const a = (b.maxLng - b.minLng) * (b.maxLat - b.minLat)
+      if (a > best) best = a
+    }
   }
+  AREA_CACHE.set(feature, best)
   return best
 }
+
+/**
+ * 外接矩形面积按 Feature 对象缓存（第 26 轮）。
+ *
+ * 同一批 land Feature 在一次地图挂载里被问两遍面积：`buildMajorLand` 挑浅滩用的
+ * 大陆块，`landStyleFor` 按 `featureArea(f) < 0.3` 决定描边粗细（1,420 块各问一次）。
+ * 两遍都要对每块的外环跑 `bboxOf` —— 剖析版 M6 挂载窗口里 `bboxOf` 自耗时 2.8+3.5ms。
+ * Feature 对象来自解析后的 GeoJSON，几何不可变，WeakMap 命中后第二问为零成本；
+ * 同一份数据在 2D↔3D 切换重新挂载时也直接命中。
+ */
+const AREA_CACHE = new WeakMap<GeoJSON.Feature, number>()

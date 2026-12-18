@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback, useRef, Component, useMemo, lazy, Suspense, memo } from 'react'
-import { MapContainer, GeoJSON, useMap } from 'react-leaflet'
+import { MapContainer, useMap } from 'react-leaflet'
 import { useMapStore } from '@/store/useMapStore'
 import { useGameStore } from '@/store/useGameStore'
 import { seasonSeaCss } from '@/utils/season'
@@ -18,6 +18,8 @@ import { VoyageRings } from './VoyageRings'
 import { Graticule } from './Graticule'
 import { ClimateLines } from './ClimateLines'
 import { SurfLine } from './SurfLine'
+import { PreparedGeoJSON } from './PreparedGeoJSON'
+import { prepareGeoJson } from '@/utils/preparedGeoJson'
 import { buildMajorLand, featureArea } from '@/utils/terrainDecor'
 import { RouteLine } from './RouteLine'
 import { ShipAnimation } from './ShipAnimation'
@@ -60,6 +62,22 @@ installVectorPerf()
  * 所以最淡；越靠岸叠加越多，自然就成了"水越浅越亮"。
  */
 const SHALLOW_OPACITY = [0.045, 0.046, 0.047, 0.048, 0.049, 0.050, 0.051, 0.052, 0.053, 0.055, 0.056, 0.058]
+/*
+ * 浅滩 12 层的线宽（由外到内）与模块级 style 常量。
+ *
+ * 【为什么 style 提到模块级】原来每层在 JSX 里内联 `style={{...}}`：MapView 每次
+ * 重渲染都会造 12 个新对象 → Leaflet 的 `updateGeoJSON` 对每层 `setStyle`，调
+ * `_updateStyle` 把 1,420 条 path 的描边属性重写一遍。现在引用稳定，图层建好后
+ * 不再有任何 setStyle（与 SurfLine 的 SURF_STYLE 同一做法）。
+ */
+const SHALLOW_WIDTHS = [76, 64, 54, 45, 37, 30, 24, 19, 14, 10, 7, 4]
+const SHALLOW_STYLES = SHALLOW_WIDTHS.map((w, i) => ({
+  fillColor: 'transparent', fillOpacity: 0,
+  color: '#7fa3bd',
+  weight: w,
+  opacity: SHALLOW_OPACITY[i],
+  lineJoin: 'round' as const, lineCap: 'round' as const,
+}))
 
 /*
  * 建 coastal pane（浅滩 12 层，z=398，压在 overlay-pane 的陆地之下；岸浪另有
@@ -574,6 +592,14 @@ function MapViewInner() {
     () => (geoData.land ? buildMajorLand(geoData.land, 14) : null),
     [geoData.land],
   )
+  /*
+   * 坐标只转一次（见 utils/preparedGeoJson 的文件头）：陆地 / 岸浪共用全量的
+   * 一组 LatLng，浅滩 12 层共用 majorLand 的一组（buildMajorLand 挑出的 Feature
+   * 与 land 是同一批对象，逐 Feature 缓存直接命中，不重复构造）。
+   */
+  const preparedLand = useMemo(() => prepareGeoJson(geoData.land), [geoData.land])
+  const preparedMajorLand = useMemo(() => prepareGeoJson(majorLand), [majorLand])
+  const preparedBorders = useMemo(() => prepareGeoJson(geoData.borders), [geoData.borders])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState(false)
   // 3D chunk / 组件装配失败后的重试代数；只影响懒加载实例，不碰玩家存档。
@@ -830,31 +856,31 @@ function MapViewInner() {
                       描边是**居中**画的，一半被陆地盖住，所以露出来的最外侧
                       就对应权重最大的那一层。它决定"海与浅滩交界有多生硬"，
                       必须极淡；真正厚的水色由内侧几层叠出来。 */}
-                  {majorLand && [76, 64, 54, 45, 37, 30, 24, 19, 14, 10, 7, 4].map((w, i) => (
-                    <GeoJSON
+                  {preparedMajorLand.length > 0 && SHALLOW_WIDTHS.map((w, i) => (
+                    <PreparedGeoJSON
                       key={`shallows-${w}`}
-                      data={majorLand}
+                      data={preparedMajorLand}
                       pane={COASTAL_PANE}
-                      style={{
-                        fillColor: 'transparent', fillOpacity: 0,
-                        color: '#7fa3bd',
-                        weight: w,
-                        opacity: SHALLOW_OPACITY[i],
-                        lineJoin: 'round', lineCap: 'round',
-                      }}
+                      style={SHALLOW_STYLES[i]}
                       interactive={false}
                     />
                   ))}
-                  {/* 岸边浪线：z=398，在陆地填色**之下** —— 描边居中画，
-                      落进陆地的那半截被自动盖住，只留海面外侧一道白沫。
-                      强弱与推进速度都绑风速（weather.windSpeed），与航速同源。 */}
-                  <SurfLine land={geoData.land} />
-                  <GeoJSON key="land" data={geoData.land} style={landStyleFor} interactive={false} />
+                  {/* 岸边浪线：surf pane z=399，在浅滩(398)之上、陆地(400)之下 —— 描边居中画，
+                      落进陆地的那半截被陆地填色自动盖住，只留海面外侧一道白沫。
+                      强弱与推进速度都绑风速（weather.windSpeed），与航速同源。
+                      【第 26 轮：挪到第二段挂载】它自住 surf pane（z=399 仍低于 overlay 400，
+                      压序不靠 DOM 兄弟次序），所以可以晚于陆地一帧进 DOM。1,420 条虚线 path
+                      约占首帧 path 总数（3,418）的四成：剖析版时间线里首帧 UpdateLayoutTree
+                      3,186 元素 25.7ms + Layout 3,229 对象 24.8ms，少掉这四成让"陆地第一眼"
+                      少做约四成的样式/布局/建层工作；白沫在地图画出后的下一个宏任务补上
+                      （与 MiniMap/TerrainDecor 同一拍，见 stage2 注释）。 */}
+                  {stage2 && <SurfLine land={geoData.land} />}
+                  <PreparedGeoJSON key="land" data={preparedLand} style={landStyleFor} interactive={false} />
                 </>
               )}
 
-              {geoData.borders && (
-                <GeoJSON key="borders" data={geoData.borders} style={bordersStyle} interactive={false} />
+              {preparedBorders.length > 0 && (
+                <PreparedGeoJSON key="borders" data={preparedBorders} style={bordersStyle} interactive={false} />
               )}
 
               {/* 经纬网 + 边缘度数：自带 z=340 的 pane（网线）与 z=520（度数）。

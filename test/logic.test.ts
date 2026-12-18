@@ -21641,8 +21641,8 @@ console.log('\n== 34. 航行中常驻条 A* 挪出主线程（12-17 第 20 轮�
   const mvNow = readFileSync(join(mapDir, 'MapView.tsx'), 'utf8')
   assert(/const COASTAL_PANE = 'coastal'/.test(mvNow) && /pane\.style\.zIndex = '398'/.test(mvNow),
     '浅滩 12 层搬到独立 coastal pane（z=398）')
-  assert(/<GeoJSON\s+key=\{`shallows-\$\{w\}`\}[\s\S]{0,160}pane=\{COASTAL_PANE\}/.test(mvNow),
-    '浅滩 GeoJSON 挂到 coastal pane')
+  assert(/<PreparedGeoJSON\s+key=\{`shallows-\$\{w\}`\}[\s\S]{0,200}pane=\{COASTAL_PANE\}/.test(mvNow),
+    '浅滩图层挂到 coastal pane（第 26 轮起用预转换坐标的 PreparedGeoJSON，DOM 形状同 Leaflet GeoJSON）')
   assert(/<CoastalPaneGate \/>/.test(mvNow) && mvNow.indexOf('<CoastalPaneGate') < mvNow.indexOf('shallows-${w}'),
     'CoastalPaneGate 排在浅滩之前渲染（否则渲染期建图层时 pane 还不存在）')
   assert(!/zIndex = '399\.5'/.test(sfSrc) && !/zIndex = '399\.5'/.test(mvNow),
@@ -21805,6 +21805,96 @@ console.log('\n== 34. 航行中常驻条 A* 挪出主线程（12-17 第 20 轮�
     'WindParticles 首帧之后才分配整屏 canvas（rAF 初始化、卸载取消、StrictMode 防重入）')
   assert(!/^\s*resize\(\)\s*\n\s*window\.addEventListener\('resize', resize\)/m.test(wpSrc),
     'WindParticles 挂载时不再同步 resize()（整屏位图分配挪出首帧提交）')
+}
+
+/*
+ * 第 38 节：第 26 轮 冷启动地图挂载（2026-12-19）
+ *
+ * ① GeoJSON → LatLng 只转一次：preparedGeoJson 按 Feature/数据对象缓存（WeakMap），
+ *    多边形环按 Leaflet 口径去掉闭合尾点，同时备好 `_bounds`（含闭合点，与 Leaflet 先 extend 再 pop 一致，
+ *    空几何是无效 LatLngBounds 而不是 null）。
+ * ② PreparedGeoJSON 用 `new L.Polygon([], opts)` / `new L.Polyline([], opts)` 空数组构造后直写 `_latlngs`/`_bounds`/`feature`，
+ *    跳过构造函数里对共享 LatLng 的重复 `_convertLatLngs` 扫描（M5-PREP: extend 8.3 + _convertLatLngs 6.7+4.9ms）。
+ * ③ _projectLatlngs 的环投影按环数组缓存（WeakMap，键含 z/origin + 长度核对）；同一环（12 层浅滩共享）后续层复用。
+ * ④ featureArea 加 WeakMap 缓存，buildMajorLand 改用 featureArea（同一把尺，不再各算一遍 bbox）。
+ * ⑤ 岸浪（1,420 条 path）挪到 stage2：首帧 UpdateLayoutTree 元素 3,186→1,763、Layout dirty 3,229→1,806；
+ *    surf pane z=399 仍低于 overlay 400，压序不靠 DOM 兄弟次序；必须在浅滩之后、陆地之前渲染。
+ */
+{
+  const pgSrc = readFileSync(join(process.cwd(), 'src', 'utils', 'preparedGeoJson.ts'), 'utf8')
+  assert(/export function prepareGeoJson\(data: GeoJSON\.GeoJsonObject \| null \| undefined\): PreparedFeature\[\]/.test(pgSrc)
+    && /const featureCache = new WeakMap<object, PreparedFeature>\(\)/.test(pgSrc)
+    && /const dataCache = new WeakMap<object, PreparedFeature\[\]>\(\)/.test(pgSrc),
+    'prepareGeoJson 按 Feature/数据对象做 WeakMap 缓存（12 层浅滩共用同一组 LatLng，只转一次）')
+  assert(/if \(dropClosing && n >= 2\) \{[\s\S]{0,140}if \(a\[0\] === b\[0\] && a\[1\] === b\[1\]\) outLen = n - 1/.test(pgSrc),
+    '多边形环按 Leaflet 口径去掉与首点重合的闭合尾点（不靠旧数据干净）')
+  assert(/for \(let i = 0; i < n; i\+\+\) \{[\s\S]{0,520}if \(i < outLen\) out\[i\] = new L\.LatLng\(lat, lng\)/.test(pgSrc),
+    'bbox 按全部原始点统计（含闭合点），LatLng 只建 outLen 个（与 Leaflet 先 extend 再 pop 同口径）')
+  assert(/new L\.LatLngBounds\(\[\]\)/.test(pgSrc) && /L\.latLngBounds\(\[minLat, minLng\], \[maxLat, maxLng\]\)/.test(pgSrc),
+    '空几何得到无效 LatLngBounds（不是 null），有顶点用 L.latLngBounds 构造')
+  assert(/ringToLatLngs\(coords\[i\], true\)/.test(pgSrc) && /ringToLatLngs\(poly\[i\], true\)/.test(pgSrc)
+    && /ringToLatLngs\(g\.coordinates as number\[\]\[\], false\)/.test(pgSrc)
+    && /ringToLatLngs\(coords\[i\], false\)/.test(pgSrc),
+    'Polygon/MultiPolygon 去闭合尾点，LineString/MultiLineString 不去（与 Leaflet geometryToLayer 一致）')
+
+  const pjcSrc = readFileSync(join(process.cwd(), 'src', 'components', 'map', 'PreparedGeoJSON.tsx'), 'utf8')
+  assert(/item\.kind === 'poly' \? new L\.Polygon\(\[\], opts\) : new L\.Polyline\(\[\], opts\)/.test(pjcSrc),
+    'PreparedGeoJSON 用空数组构造 L.Polygon/L.Polyline（跳过构造函数的逐点 _convertLatLngs 扫描）')
+  assert(/raw\._latlngs = item\.latlngs/.test(pjcSrc) && /raw\._bounds = item\.bounds/.test(pjcSrc)
+    && /raw\.feature = item\.feature/.test(pjcSrc) && /if \(!item\.kind\) continue/.test(pjcSrc),
+    '构造后直写 _latlngs/_bounds/feature（结果与 new L.Polygon(latlngs, opts) 逐项相同）')
+  {
+    const pjcCode = pjcSrc.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')
+    assert(!/L\.polygon\(|L\.geoJSON\(/.test(pjcCode),
+      'PreparedGeoJSON 不再走 L.polygon(latlngs) / L.geoJSON（会再扫一遍环）')
+  }
+  assert(/const g = L\.layerGroup\(\)/.test(pjcSrc) && /g\.addLayer\(layer\)/.test(pjcSrc)
+    && /group\.addTo\(map\)[\s\S]{0,80}map\.removeLayer\(group\)/.test(pjcSrc),
+    '仍是一层一个 layerGroup，卸载时整组移除（与 react-leaflet GeoJSON 同生命周期）')
+
+  const sfSrc26 = readFileSync(join(process.cwd(), 'src', 'components', 'map', 'SurfLine.tsx'), 'utf8')
+  assert(/import \{ prepareGeoJson \} from '@\/utils\/preparedGeoJson'/.test(sfSrc26)
+    && /import \{ PreparedGeoJSON \} from '\.\/PreparedGeoJSON'/.test(sfSrc26)
+    && !/import \{[^}]*\bGeoJSON\b[^}]*\} from 'react-leaflet'/.test(sfSrc26),
+    'SurfLine 改用 PreparedGeoJSON（与陆地共用同一组全量 LatLng）')
+  assert(/const prepared = useMemo\(\(\) => prepareGeoJson\(land\), \[land\]\)/.test(sfSrc26)
+    && /<PreparedGeoJSON[\s\S]{0,120}data=\{prepared\}/.test(sfSrc26),
+    'SurfLine 渲染期只查缓存（prepareGeoJson(land)），不自己转换坐标')
+
+  const mvSrc26 = readFileSync(join(process.cwd(), 'src', 'components', 'map', 'MapView.tsx'), 'utf8')
+  assert(/const SHALLOW_STYLES = SHALLOW_WIDTHS\.map/.test(mvSrc26)
+    && /style=\{SHALLOW_STYLES\[i\]\}/.test(mvSrc26) && !/style=\{\{[\s\S]{0,80}#7fa3bd/.test(mvSrc26),
+    '浅滩 12 层样式是模块级常量数组 SHALLOW_STYLES（引用稳定，不每渲染新建 style 对象）')
+  assert(/const preparedLand = useMemo\(\(\) => prepareGeoJson\(geoData\.land\), \[geoData\.land\]\)/.test(mvSrc26),
+    'MapView 渲染期准备陆地 LatLng（preparedLand 只随 geoData.land 变）')
+  assert(/\{stage2 && <SurfLine land=\{geoData\.land\} \/>\}/.test(mvSrc26),
+    '岸浪挪到 stage2 挂载（首帧少挂 1,420 条虚线 path，UpdateLayoutTree 元素 3,186→1,763）')
+  {
+    const iSh = mvSrc26.indexOf('shallows-${w}')
+    const iSf = mvSrc26.indexOf('{stage2 && <SurfLine land={geoData.land} />}')
+    const iLd = mvSrc26.indexOf('key="land"')
+    assert(iSh > 0 && iSf > iSh && iLd > iSf,
+      '源码顺序：浅滩 → 岸浪 → 陆地（surf pane z=399 仍低于 overlay 400，靠 pane 不靠 DOM 兄弟次序）')
+  }
+
+  const lvpSrc26 = readFileSync(join(process.cwd(), 'src', 'utils', 'leafletVectorPerf.ts'), 'utf8')
+  assert(/const ringProjCache = new WeakMap<object, RingProj>\(\)/.test(lvpSrc26)
+    && /hit && hit\.z === zoom && hit\.ox === ox && hit\.oy === oy && hit\.pts\.length === len/.test(lvpSrc26)
+    && /ringProjCache\.set\(nodes as unknown as object, \{ z: zoom, ox, oy, pts: ring, min, max \}\)/.test(lvpSrc26),
+    '_projectLatlngs 环投影缓存键含 z/origin 并核对长度（共享点列只读复用，缩放/平移不串坐标）')
+  assert(/projectedBounds\.extend\(hit\.min\)[\s\S]{0,80}projectedBounds\.extend\(hit\.max\)[\s\S]{0,60}return/.test(lvpSrc26),
+    '命中缓存直接用环的 min/max 扩包围盒（不再重扫整环）')
+
+  const tdSrc26 = readFileSync(join(process.cwd(), 'src', 'utils', 'terrainDecor.ts'), 'utf8')
+  assert(/const AREA_CACHE = new WeakMap<GeoJSON\.Feature, number>\(\)/.test(tdSrc26)
+    && /const cached = AREA_CACHE\.get\(feature\)/.test(tdSrc26) && /AREA_CACHE\.set\(feature, best\)/.test(tdSrc26),
+    'featureArea 按 Feature 缓存（buildMajorLand 与 landStyleFor 共用同一结果）')
+  {
+    const iBml = tdSrc26.indexOf('export function buildMajorLand(')
+    const bml = iBml >= 0 ? tdSrc26.slice(iBml, iBml + 1200) : ''
+    assert(bml.length > 0 && /\.map\(f => \(\{ f, a: featureArea\(f\) \}\)\)/.test(bml) && !/areaOf/.test(bml),
+      'buildMajorLand 直接用 featureArea（不再各算一遍 bbox，与 landStyleFor 同一把尺）')
+  }
 }
 
 console.log(`\n最终结果：${passed} 通过 / ${failed} 失败`)

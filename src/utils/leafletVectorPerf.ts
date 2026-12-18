@@ -124,6 +124,14 @@ type VecRenderer = { _bounds?: L.Bounds; _vp?: Vp }
 const DEFERRED = -1
 
 /**
+ * 补丁六 b：环数组 → 投影结果。键是**环数组对象本身**（`_latlngs` 里的那一层），
+ * 多个图层共享同一组预转换 LatLng（浅滩 12 层）时第二层起直接命中。
+ * 只存 (zoom, pixelOrigin) 的最后一组：视角一变就整体替换（旧点列随图层 `_rings` 一起被换掉后回收）。
+ */
+type RingProj = { z: number; ox: number; oy: number; pts: L.Point[]; min: L.Point; max: L.Point }
+const ringProjCache = new WeakMap<object, RingProj>()
+
+/**
  * 只在 dev / 剖析版暴露的计数器。
  *
  * 存在的理由是**判据得有地方读**：探针要能说"这次 moveend 裁掉了 3076 次、命中记忆 3418 次"，
@@ -274,6 +282,17 @@ export function installVectorPerf(): void {
    * 逐点只做「clamp → sin → 两次乘加 → Math.round → 减原点 → new Point」。
    * **运算顺序与原版逐项对齐**（`R * lng * D`、`R * log((1+sin)/(1-sin)) / 2`、
    * `scale * (a * x + b)`），输出点逐位相同，不是近似（`probe-map-path-hash` 核对）。
+   *
+   * 【补丁六 b：按「环数组」共享投影结果（第 26 轮）】
+   * 剖析版 M5-PREP 里内联投影仍占 `walk` 20.6ms：挂载时浅滩 12 层引用的是**同一组**
+   * LatLng 环（`prepareGeoJson` 逐 Feature 缓存），同一份 15 环 / 31,038 点在同一个
+   * (zoom, pixelOrigin) 下被投影了 12 遍。投影是纯函数（见补丁二），所以按环数组对象
+   * 记 `{zoom, pixelOrigin, 点列, 本环 bbox}`：第二层起直接复用同一组 `L.Point`，
+   * 外包盒用环的两个极值角 extend（与逐点 extend 的 bbox 恒等）。
+   * 复用点列是否安全：Leaflet 的 `clipPolygon` / `clipSegment` / `simplify` / `pointsToPath`
+   * 都只读环数组并产出新数组（`_parts` 每条线各自持有），默认开启裁剪时
+   * `_parts = _rings` 那条路（可能别名写回）只在诊断档 `noClip` 下才会走。
+   * `addLatLng` 会就地 push 进环数组，所以命中时还核对长度一致；几何换了（新数组）即自然失效。
    */
   proto._projectLatlngs = function (
     this: VecPath,
@@ -290,7 +309,8 @@ export function installVectorPerf(): void {
     if (!proj || typeof proj.R !== 'number' || !tr) {
       return origProjLatlngs.call(this, latlngs, result, projectedBounds)
     }
-    const scale = crs.scale(map.getZoom())
+    const zoom = map.getZoom()
+    const scale = crs.scale(zoom)
     const R = proj.R
     const MAX = proj.MAX_LATITUDE ?? 85.0511287798
     const D = Math.PI / 180
@@ -302,7 +322,15 @@ export function installVectorPerf(): void {
       if (len === 0) return
       const first = nodes[0] as unknown as LatLngLike
       if (typeof first.lat === 'number') {
+        const hit = ringProjCache.get(nodes as unknown as object)
+        if (hit && hit.z === zoom && hit.ox === ox && hit.oy === oy && hit.pts.length === len) {
+          result.push(hit.pts)
+          projectedBounds.extend(hit.min)
+          projectedBounds.extend(hit.max)
+          return
+        }
         const ring: L.Point[] = new Array(len)
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
         for (let i = 0; i < len; i++) {
           const ll = nodes[i] as unknown as LatLngLike
           let lat = ll.lat
@@ -312,10 +340,17 @@ export function installVectorPerf(): void {
           const yProj = R * Math.log((1 + sin) / (1 - sin)) / 2
           const x = Math.round(scale * (a * xProj + b)) - ox
           const y = Math.round(scale * (c * yProj + dd)) - oy
-          const pt = point(x, y)
-          ring[i] = pt
-          projectedBounds.extend(pt)
+          ring[i] = point(x, y)
+          if (x < minX) minX = x
+          if (x > maxX) maxX = x
+          if (y < minY) minY = y
+          if (y > maxY) maxY = y
         }
+        const min = point(minX, minY)
+        const max = point(maxX, maxY)
+        projectedBounds.extend(min)
+        projectedBounds.extend(max)
+        ringProjCache.set(nodes as unknown as object, { z: zoom, ox, oy, pts: ring, min, max })
         result.push(ring)
       } else {
         for (let i = 0; i < len; i++) walk(nodes[i] as LlNode[])
