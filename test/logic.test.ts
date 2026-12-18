@@ -22021,5 +22021,62 @@ console.log('== 40. 第 28 轮：开局风痕层不挂载 / 拉丁字体按源�
   }
 }
 
+console.log('== 41. 第 29 轮：高程图回读分条让出 / ScrollFade 首次测量让过首帧（2026-12-19） ==')
+{
+  /*
+   * 【高程图回读】（`_lt29.mjs` 长任务×CPU 采样对齐）
+   * 一次性 drawImage+getImageData(2048×1024) 在冷启动里是一个独立长任务：
+   * 桌面 @1102ms / 56ms（`hl` 自耗时 27.3ms）、4G @1365ms / 64ms（同一函数 17.8ms）。
+   * 现在按 128 行一条带读回、条间 `setTimeout(0)` 让出，拼回同一块缓冲区。
+   * 判据守三件事：① 不再出现整图一次性 getImageData；② 按条带偏移拷回；
+   * ③ 采样/取最大的算法没被顺手改掉（`R = 3`、亮度权重、格心取整）。
+   */
+  {
+    const elevSrc = readFileSync(join(process.cwd(), 'src', 'utils', 'elevation.ts'), 'utf8')
+    // 剥掉注释再验：注释里会写旧实现（`getImageData(0,0,W,H)`）当对照说明
+    const elevCode = elevSrc.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\r\n]*/g, '')
+    // 工作区是 CRLF（git autocrlf），多行正则一律用 \r?\n
+    assert(!/getImageData\(\s*0\s*,\s*0\s*,\s*W\s*,\s*H\s*\)/.test(elevCode),
+      '高程图不再一次性 getImageData(0,0,W,H)（整图 8MB 同步回读）')
+    const mStrip = elevCode.match(/const STRIP_ROWS = (\d+)/)
+    assert(!!mStrip && Number(mStrip[1]) >= 64 && Number(mStrip[1]) <= 256,
+      'STRIP_ROWS 在 64~256 行之间（1024 行的图 4~16 条带）')
+    assert(/for \(let y0 = 0; y0 < H; y0 \+= STRIP_ROWS\)/.test(elevCode),
+      '按 STRIP_ROWS 逐条带循环读回')
+    assert(/const rows = Math\.min\(STRIP_ROWS, H - y0\)\r?\n\s*const strip = ctx\.getImageData\(0, y0, W, rows\)\.data\r?\n\s*data\.set\(strip, y0 \* W \* 4\)/.test(elevCode),
+      '每条带按 y0*W*4 偏移拷回同一块 Uint8ClampedArray（与整图回读逐字节同布局）')
+    assert(/if \(y0 \+ rows < H\) await yieldMacrotask\(\)/.test(elevCode),
+      '条带之间让出宏任务（最后一条读完不再让）')
+    assert(/await yieldMacrotask\(\)\r?\n[\s\S]{0,400}for \(let y0 = 0; y0 < H; y0 \+= STRIP_ROWS\)/.test(elevCode),
+      'drawImage 与第一条带回读之间也隔一次让出')
+    assert(/const R = 3\r?\n\s*return \(lat: number, lng: number\) => \{/.test(elevCode)
+      && /0\.2126 \* data\[i\] \+ 0\.7152 \* data\[i \+ 1\] \+ 0\.0722 \* data\[i \+ 2\]/.test(elevCode),
+      '采样器算法不变（R=3 邻域取最大 + 同一亮度权重）')
+  }
+
+  /*
+   * 【ScrollFade 首次测量】（`_prof_boot28.mjs` 桌面不限速：`measure` 自耗时最高 54.2ms）
+   * 挂载时同步 measure() 读 scrollHeight 会强制整页布局（含地图 DOM），正好卡在首屏绘制前。
+   * 现在 rAF → setTimeout(0) 之后再量：先让浏览器完成这一帧的布局与绘制；
+   * 初始 showFade 本来就是 false（透明），晚一两帧只是渐隐晚出现。
+   * 滚动/resize/内容变化三种触发仍然即时测量。
+   */
+  {
+    const sfSrc = readFileSync(join(process.cwd(), 'src', 'components', 'ui', 'ScrollFade.tsx'), 'utf8')
+    // 剥注释再验：注释里引用了旧写法「measure() 后紧跟 addEventListener」
+    const sfCode = sfSrc.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\r\n]*/g, '')
+    assert(!/^\s{4}measure\(\)\r?\n\s*el\.addEventListener\('scroll', measure/m.test(sfCode),
+      'ScrollFade 挂载时不再同步 measure()（不在提交任务里强制布局）')
+    assert(/raf = requestAnimationFrame\(\(\) => \{\r?\n\s*timer = window\.setTimeout\(\(\) => \{ if \(alive\) measure\(\) \}, 0\)\r?\n\s*\}\)/.test(sfCode),
+      '首次测量排在 rAF 之后的宏任务（先让浏览器画完这一帧）')
+    assert(/el\.addEventListener\('scroll', measure, \{ passive: true \}\)/.test(sfCode)
+      && /new ResizeObserver\(measure\)/.test(sfCode)
+      && /new MutationObserver\(measure\)/.test(sfCode),
+      '滚动 / resize / 内容变化三种触发不变（即时测量）')
+    assert(/alive = false\r?\n\s*cancelAnimationFrame\(raf\)\r?\n\s*window\.clearTimeout\(timer\)/.test(sfCode),
+      '卸载时取消首帧测量（alive + cancelAnimationFrame + clearTimeout）')
+  }
+}
+
 console.log(`\n最终结果：${passed} 通过 / ${failed} 失败`)
 if (failed > 0) process.exit(1)

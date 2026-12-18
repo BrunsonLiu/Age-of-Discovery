@@ -69,7 +69,28 @@ export default function ScrollFade({
       setAtBottom(!canScroll || el.scrollTop + el.clientHeight >= el.scrollHeight - 2)
     }
 
-    measure()
+    /*
+     * 【第 29 轮：首次测量让过第一帧，不在挂载任务里强制整页布局】
+     *
+     * `measure()` 读 scrollHeight/clientHeight 会触发一次同步布局。挂载时同步调用，
+     * 这次布局就把当时**整页**（含地图 DOM）算进去：桌面冷启动剖析
+     * （`_prof_boot28.mjs`，不限速 1440×900）里 `measure` 自耗时最高 54.2ms，
+     * 而且正好卡在首屏绘制前（第一个 200ms 桶）。
+     *
+     * 改成「rAF 之后的下一个宏任务」（与 MiniMap 画轮廓同款）：先让浏览器按自己的
+     * 节奏完成这一帧的布局与绘制（那时布局无论如何都要算），测量时布局已干净，
+     * 读的是缓存后的尺寸，几乎不花时间。
+     *
+     * 为什么不等价性成立：初始状态 `scrollable=false / atBottom=true` → `showFade=false`
+     * → 渐隐层本来就透明；晚一两帧测量只是让渐隐晚一两帧出现（过渡本身还有 200ms）。
+     * 滚动/resize/内容变化三种触发仍即时调用 measure，不经过这段延迟。
+     */
+    let alive = true
+    let raf = 0
+    let timer = 0
+    raf = requestAnimationFrame(() => {
+      timer = window.setTimeout(() => { if (alive) measure() }, 0)
+    })
     el.addEventListener('scroll', measure, { passive: true })
 
     // 观察容器本身：内容少时容器高度会跟着变（< max-h），这时要重算"能不能滚"
@@ -86,6 +107,9 @@ export default function ScrollFade({
     mo.observe(el, { childList: true, subtree: true, characterData: true })
 
     return () => {
+      alive = false
+      cancelAnimationFrame(raf)
+      window.clearTimeout(timer)
       el.removeEventListener('scroll', measure)
       ro.disconnect()
       mo.disconnect()

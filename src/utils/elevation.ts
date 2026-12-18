@@ -67,6 +67,27 @@ function waitForIdle(): Promise<void> {
   })
 }
 
+/**
+ * 读回高程图的每条带高度（行数）。
+ *
+ * 【第 29 轮：8MB 一次性回读会单独顶出一个 56~64ms 的长任务】
+ * 长任务 × CPU 采样对齐（`.workbuddy/_lt29.mjs`，200µs 采样）实测：
+ *   · 桌面 1440×900 不限速：长任务 @1102ms / 56ms，其中 `loadElevationSamplerUncached`
+ *     自耗时 27.3ms（其余是 drawImage/渲染，被记在 program 里）；
+ *   · 4G 390×844：长任务 @1365ms / 64ms，其中同一函数 17.8ms。
+ * 也就是说这张 2048×1024 的图 `drawImage` + `getImageData` 全量（8MB）是一整块同步工作。
+ * 它只是装饰层（山/树撒点）的输入，玩家此刻正在看地图 —— 没有任何理由把这一整块
+ * 塞进一个任务里。按 128 行（1MB）一条带读回、条间让一个宏任务后：
+ * 单块从 ~27ms 降到 ~3ms，总耗时不变（只是多了几次事件循环往返），
+ * 像素与一次性读完**逐字节相同**（同一 canvas 同一 getImageData 行区间，按原偏移拷回）。
+ * 条间用 `setTimeout(0)` 而不是 rIC：rIC 在忙时要等空闲（最多 600ms 兜底），
+ * 9 条带会被拖到数秒后才跑完；宏任务让出足以让浏览器插入渲染/输入。
+ */
+const STRIP_ROWS = 128
+function yieldMacrotask(): Promise<void> {
+  return new Promise((resolve) => { window.setTimeout(resolve, 0) })
+}
+
 async function loadElevationSamplerUncached(url: string): Promise<ElevationSampler | null> {
   try {
     const img = new Image()
@@ -82,7 +103,20 @@ async function loadElevationSamplerUncached(url: string): Promise<ElevationSampl
     const ctx = canvas.getContext('2d', { willReadFrequently: true })
     if (!ctx) return null
     ctx.drawImage(img, 0, 0)
-    const data = ctx.getImageData(0, 0, W, H).data
+    // drawImage 自己也单独让出一次：它和第一条带的回读不挤在同一个任务里
+    await yieldMacrotask()
+    /*
+     * 逐条带回读再拼回一整块（第 29 轮，见 STRIP_ROWS 注释）。
+     * `data[y0*W*4 ...]` 与 `getImageData(0,0,W,H).data` 的对应区间逐字节相同，
+     * 下面的 `at`/采样器完全不用改。最后一条读完不再让出，省一次宏任务往返。
+     */
+    const data = new Uint8ClampedArray(W * H * 4)
+    for (let y0 = 0; y0 < H; y0 += STRIP_ROWS) {
+      const rows = Math.min(STRIP_ROWS, H - y0)
+      const strip = ctx.getImageData(0, y0, W, rows).data
+      data.set(strip, y0 * W * 4)
+      if (y0 + rows < H) await yieldMacrotask()
+    }
 
     const at = (x: number, y: number) => {
       const i = (y * W + x) * 4
