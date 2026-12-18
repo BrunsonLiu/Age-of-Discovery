@@ -391,6 +391,10 @@ export default function MainMap() {
    * 【为什么等 whenMapDrawn + 空闲】与 chunk 预取、航段预取同一条判据与同一档时机：
    * 开局停在港里时不能抢 land.geojson / 首屏的带宽；靠岸那一刻地图早已画完，
    * whenMapDrawn 立刻放行，再排一个空闲回调，不压玩家当下的操作。
+   *
+   * 【第 28 轮实验后回退】试过再往后挪（等 window load / 地图画完后 +600ms / +1200ms）：
+   * 4G 上 borders.pack 下载确实短了 ~55ms（239→186ms）、面板早 ~25~70ms 到，
+   * 但全景图就绪从 landSvg+0.7s 拖到 +1.0~1.6s —— 代价大于收益，回到原时机。
    */
   useEffect(() => {
     if (dockedPortId == null || fleet.isSailing) return
@@ -602,6 +606,13 @@ export default function MainMap() {
 
   const windBearing = weatherWindDir || prevailingWindBearing(mapCenter[0])
   const windSpeed = weatherWindSpeed
+  /*
+   * 风痕层只在"玩家真看得见海图"的相位里挂载。
+   * 开局（gamePhase='start'）整屏被 IntroScreen（z 9999、95% 不透明底）盖住 ——
+   * 风痕一条都看不见，但整屏 canvas 照样分配、rAF 照样以 30fps 跑。
+   * 结算/退休那两块整屏（胜利/失败底图）同理。
+   */
+  const windLayerOn = gamePhase !== 'start' && gamePhase !== 'gameover' && gamePhase !== 'retired'
 
   // 同代船长最终座次（按金币，声望决胜）
   const finalRanking = [
@@ -815,10 +826,14 @@ export default function MainMap() {
         </div>
       )}
 
-      {/* 风向氛围层：粒子随风带漂移，让"风"被看见（不拦截点击） */}
-      <div className="absolute inset-0 pointer-events-none" style={{ zIndex: Z.WIND }}>
-        <WindParticles windBearing={windBearing} windSpeed={windSpeed} />
-      </div>
+      {/* 风向氛围层：粒子随风带漂移，让"风"被看见（不拦截点击）
+          【第 28 轮：开局遮罩期间不挂载】见 `windLayerOn`：
+          整屏位图 + 30fps 循环只留给玩家看得见海图的相位。 */}
+      {windLayerOn && (
+        <div className="absolute inset-0 pointer-events-none" style={{ zIndex: Z.WIND }}>
+          <WindParticles windBearing={windBearing} windSpeed={windSpeed} />
+        </div>
+      )}
 
       {/*
         侧栏按钮（桌面）：图标 + 常驻可见的中文标签。

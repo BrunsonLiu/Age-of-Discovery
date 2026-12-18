@@ -21979,5 +21979,47 @@ console.log('\n== 34. 航行中常驻条 A* 挪出主线程（12-17 第 20 轮�
   }
 }
 
+console.log('== 40. 第 28 轮：开局风痕层不挂载 / 拉丁字体按源码真实用字重裁（2026-12-19） ==')
+{
+  /*
+   * 【风痕层】（CDP 剖析 4G/桌面/线上三把尺子都指向它）
+   * 开局整屏被 IntroScreen（z 9999、bg-ocean-900/95）盖着，风痕一条都看不见，
+   * 但 WindParticles 无条件挂载：挂载后第一帧的 resize() 要分配整屏位图
+   * （4G 剖析里它自耗时排第 1，≈108ms 采样），之后 30fps 的 rAF 循环照跑。
+   * 现在只在看得见海图的相位挂载；开局/结算/退休三块整屏都不挂。
+   */
+  const mmSrc28 = readFileSync(join(process.cwd(), 'src', 'pages', 'MainMap.tsx'), 'utf8')
+  assert(/const windLayerOn = gamePhase !== 'start' && gamePhase !== 'gameover' && gamePhase !== 'retired'/.test(mmSrc28),
+    '风痕层只在看得见海图的相位挂载（start / gameover / retired 三个整屏相位不挂）')
+  {
+    const iVar = mmSrc28.indexOf('const windLayerOn')
+    const iUse = mmSrc28.indexOf('{windLayerOn && (')
+    const iEl = mmSrc28.indexOf('<WindParticles windBearing={windBearing} windSpeed={windSpeed} />')
+    assert(iVar > 0 && iUse > iVar && iEl > iUse,
+      'WindParticles 包在 windLayerOn 条件里（开局遮罩期间不分配整屏位图、不起 rAF 循环）')
+    assert((mmSrc28.match(/<WindParticles\b/g) || []).length === 1, 'WindParticles 全页只有一个挂载点')
+  }
+
+  /*
+   * 【拉丁字体】5 个 latin 子集原来每个 25~26KB（220 字形，整套 Latin-1 重音），
+   * 而全仓源码出现的非 ASCII 拉丁字符只有 `á é · × ° ± ² ³ ÷ » — – … “ ” ‘ ’ • ′ ″ ↑ ↓ −`。
+   * 重裁（fontTools.subset：ASCII + 这些字）后每个 17.6~19.1KB，合计 125.7→91.2KB。
+   * 判据守"体积真的降了"，并挡住把整个字体换回大文件。
+   */
+  const fontDir = join(process.cwd(), 'src', 'assets', 'fonts')
+  {
+    let latinBytes = 0
+    for (const f of ['cinzel-400-latin', 'crimson-text-400-latin',
+      'crimson-text-400-italic-latin', 'crimson-text-600-latin', 'crimson-text-700-latin']) {
+      const b = statSync(join(fontDir, `${f}.woff2`)).size
+      latinBytes += b
+      assert(b >= 12 * 1024 && b <= 20 * 1024,
+        `拉丁子集 ${f} 按源码用字重裁后 12~20KB（实际 ${Math.round(b / 1024)}KB）`)
+    }
+    assert(latinBytes <= 96 * 1024,
+      `5 个拉丁子集合计 ≤96KB（实际 ${Math.round(latinBytes / 1024)}KB；重裁前 126KB）`)
+  }
+}
+
 console.log(`\n最终结果：${passed} 通过 / ${failed} 失败`)
 if (failed > 0) process.exit(1)
