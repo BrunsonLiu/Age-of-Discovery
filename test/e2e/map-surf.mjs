@@ -3,9 +3,14 @@
 // 【守什么】浪线是这轮唯一"贴着几何画"的装饰层，它有三件事必须真：
 //  ① **图层顺序**：浅水层 → 浪线 → 陆地。写反了不是难看的问题 ——
 //     排在浅水层之前，白沫会被 12 层青蓝洗掉（实测 A/B 只差 0.11%）；
-//     排在陆地之后，整条海岸会套一圈亮边（连陆地内侧也亮，像地图外框）；
+//     排在陆地之后，整条海岸会套一圈亮边（连陆地内侧也亮，像地图外框）。
+//     2026-12-18 起三层各住一个 pane（浅滩 coastal z=398 / 岸浪 surf z=399 /
+//     陆地 overlay z=400），不再同住一棵 SVG —— 否则岸浪随风变粗变亮时
+//     整层（陆地 + 12 层浅滩）都要重光栅化，天气换代那帧实测 174~244ms。
+//     所以这里比的是**计算后的 z-index**，不是同一棵 SVG 里的 path 下标；
 //  ② **强弱来自风速**：把风速从 12 节改到 30 节，线宽/不透明度/白沫密度
-//     必须真的变（`style` 是函数，靠 react-leaflet 的 setStyle 重算）；
+//     必须真的变。现在走 CSS 变量（`.surf-line` 规则覆盖 Leaflet 写在 path
+//     上的呈现属性），所以读**计算样式**，不再读 stroke-width 属性；
 //  ③ **不许有动画**：白沫爬行实测把帧率从 60 打到 10.2（整片 SVG 每帧重绘），
 //     所以这里直接量帧率当回归——加回动画必然掉到这条线以下。
 //
@@ -56,25 +61,31 @@ await page.evaluate(() => {
 })
 await sleep(2000)
 
-/** 读一层的所有 path（按 DOM 顺序，也就等于渲染顺序） */
+/** 读三层各自 pane 的 path 与计算后的 z-index（渲染次序 = z-index） */
 const readSurf = () => page.evaluate(() => {
-  const paths = [...document.querySelectorAll('.leaflet-overlay-pane path')]
-  const idx = (pred) => paths.findIndex(pred)
-  const surfPaths = paths.filter((p) => (p.getAttribute('stroke') || '') === '#eef8fd')
+  const coastal = document.querySelector('.leaflet-coastal-pane')
+  const surfPane = document.querySelector('.leaflet-surf-pane')
+  const overlay = document.querySelector('.leaflet-overlay-pane')
+  const z = (el) => (el ? Number(getComputedStyle(el).zIndex) : Number.NaN)
+  const cPaths = [...(coastal ? coastal.querySelectorAll('path') : [])]
+  const sPaths = [...(surfPane ? surfPane.querySelectorAll('path') : [])]
+  const oPaths = [...(overlay ? overlay.querySelectorAll('path') : [])]
+  const surfPaths = sPaths.filter((p) => (p.getAttribute('stroke') || '') === '#eef8fd')
   const first = surfPaths[0]
+  const cs = first ? getComputedStyle(first) : null
   return {
-    total: paths.length,
+    panes: [coastal, surfPane, overlay].filter(Boolean).length,
     surf: surfPaths.length,
-    shallowIdx: idx((p) => (p.getAttribute('stroke') || '') === '#7fa3bd'),
-    surfIdx: idx((p) => (p.getAttribute('stroke') || '') === '#eef8fd'),
-    landIdx: idx((p) => (p.getAttribute('stroke') || '').toLowerCase() === '#3d2810'),
-    weight: first ? Number(first.getAttribute('stroke-width')) : null,
-    opacity: first ? Number(first.getAttribute('stroke-opacity')) : null,
-    dash: first ? first.getAttribute('stroke-dasharray') : null,
+    shallow: cPaths.filter((p) => (p.getAttribute('stroke') || '') === '#7fa3bd').length,
+    land: oPaths.filter((p) => (p.getAttribute('stroke') || '').toLowerCase() === '#3d2810').length,
+    zCoastal: z(coastal), zSurf: z(surfPane), zOverlay: z(overlay),
+    weight: cs ? Number.parseFloat(cs.strokeWidth) : null,
+    opacity: cs ? Number.parseFloat(cs.strokeOpacity) : null,
+    dash: cs ? cs.strokeDasharray : null,
     interactive: surfPaths.filter((p) => (p.getAttribute('class') || '').includes('leaflet-interactive')).length,
     animated: surfPaths.filter((p) => {
-      const cs = getComputedStyle(p)
-      return cs.animationName && cs.animationName !== 'none'
+      const c = getComputedStyle(p)
+      return c.animationName && c.animationName !== 'none'
     }).length,
     wind: window.__gameStore.getState().weather.windSpeed,
   }
@@ -82,11 +93,13 @@ const readSurf = () => page.evaluate(() => {
 
 // ------------------------------------------------------------ ① 图层顺序
 const a = await readSurf()
+check(a.panes === 3, `三层各在自己的 pane（浅滩 coastal / 岸浪 surf / 陆地 overlay）`)
 check(a.surf > 1000, `浪线画出来了（${a.surf} 条 path）`)
-check(a.shallowIdx >= 0 && a.surfIdx > a.shallowIdx,
-  `浪线排在浅水层之后（浅水 #${a.shallowIdx} → 浪线 #${a.surfIdx}）`)
-check(a.landIdx > 0 && a.surfIdx < a.landIdx,
-  `浪线排在陆地之前（浪线 #${a.surfIdx} → 陆地 #${a.landIdx}）—— 内半边会被陆地填色盖住`)
+check(a.shallow > 0, `浅滩 12 层在 coastal pane（${a.shallow} 条 path）`)
+check(a.zCoastal < a.zSurf,
+  `浪线排在浅水层之后（z 浅水 ${a.zCoastal} → 浪线 ${a.zSurf}，否则白沫被 12 层青蓝洗淡）`)
+check(a.land > 0 && a.zSurf < a.zOverlay,
+  `浪线排在陆地之前（z 浪线 ${a.zSurf} → 陆地 ${a.zOverlay}）—— 内半边会被陆地填色盖住`)
 check(a.interactive === 0, `浪线不吃点击（${a.interactive} 条带 leaflet-interactive）`)
 
 // ---------------------------------------------------------- ② 绑风速
@@ -104,8 +117,9 @@ await sleep(900)
 const b = await readSurf()
 check(b.weight > a.weight + 1, `风暴时线更粗（${a.weight?.toFixed(2)} → ${b.weight?.toFixed(2)}px）`)
 check(b.opacity > a.opacity + 0.15, `风暴时更亮（${a.opacity?.toFixed(2)} → ${b.opacity?.toFixed(2)}）`)
-const dutyA = Number((a.dash || '0 12').split(' ')[0]) / 12
-const dutyB = Number((b.dash || '0 12').split(' ')[0]) / 12
+const dashLens = (d) => String(d || '').split(/[ ,]+/).map((v) => Number.parseFloat(v)).filter(Number.isFinite)
+const dutyA = (dashLens(a.dash)[0] || 0) / 12
+const dutyB = (dashLens(b.dash)[0] || 0) / 12
 check(dutyB > dutyA + 0.1, `风暴时白沫更连片（占空比 ${(dutyA * 100).toFixed(0)}% → ${(dutyB * 100).toFixed(0)}%）`)
 
 // 改回无风（3 节以下）：白沫该几乎消失，但不是"变负数"或 NaN
@@ -144,7 +158,7 @@ const fps = await page.evaluate(async () => {
 })
 check(fps > 40, `静态浪线不掉帧（实测 ${fps.toFixed(1)} fps；带动画时是 10.2）`)
 
-const anim = await page.evaluate(() => [...document.querySelectorAll('.leaflet-overlay-pane path')]
+const anim = await page.evaluate(() => [...document.querySelectorAll('.leaflet-surf-pane path')]
   .filter((p) => (p.getAttribute('stroke') || '') === '#eef8fd')
   .filter((p) => { const cs = getComputedStyle(p); return cs.animationName && cs.animationName !== 'none' }).length)
 check(anim === 0, `浪线没有任何 CSS 动画（${anim} 条在动）`)

@@ -3,6 +3,7 @@ import { Polygon, Marker } from 'react-leaflet'
 import L from 'leaflet'
 import { useGameStore } from '@/store/useGameStore'
 import { activePhenomena, phenomenonRing } from '@/data/seaPhenomena'
+import { seasonAnchorDay } from '@/utils/season'
 
 /**
  * 季节性海上现象（2D）：这一季的这片水。
@@ -34,7 +35,13 @@ import { activePhenomena, phenomenonRing } from '@/data/seaPhenomena'
  * 挪到偏南的圈内（`-0.66 × 半径`）通常是空水面。
  */
 export function SeaPhenomena() {
-  const day = useGameStore(s => s.fleet.day)
+  /*
+   * 订阅锚点日而不是 fleet.day：这四条数据里每条只属于一个航季，换季才变。
+   * 原来每天重渲染一次 → `<Polygon positions>` 每次都是新数组 → Leaflet
+   * `setLatLngs` 改写 overlay-pane 的 SVG path → 整层（陆地 + 浅滩）重光栅化，
+   * 日结单帧 113~153ms（2026-12-18 真 GPU 实测）。见 seasonAnchorDay。
+   */
+  const day = useGameStore(s => seasonAnchorDay(s.fleet.day))
   // 只有四条数据、换季才变：不必每帧重算
   const active = useMemo(() => activePhenomena(day), [day])
 

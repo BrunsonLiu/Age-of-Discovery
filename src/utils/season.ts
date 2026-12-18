@@ -114,6 +114,23 @@ export function seasonAt(day: number): SeasonInfo {
 }
 
 /**
+ * 该日所在航季的锚点日（`k × SEASON_DAYS`，k 不取模）。
+ *
+ * 【为什么需要它】只随航季变化的地图层（风带箭头 / 洋流 / 季相现象 / 遗物）
+ * 原来直接订阅 `fleet.day`：每过一天就重渲染一次，把**坐标没变**的图元
+ * 重新交给 Leaflet `setLatLngs` —— 2026-12-18 真 GPU 实测：日结那一帧
+ * overlay-pane 的 SVG 被整层重新光栅化（陆地 + 12 层浅滩描边一起重画），
+ * 单帧 113~153ms，航行中每 2~3 秒顿一下。
+ * 用 `seasonAnchorDay(s.fleet.day)` 当订阅键（返回原始值），Zustand 只在
+ * 换季那天（每 30 日一次）才通知重渲染；`seasonAt(anchor) === seasonAt(day)`，
+ * 传给数据函数的结果完全不变。
+ */
+export function seasonAnchorDay(day: number): number {
+  const d = Math.max(0, Math.floor(day || 0))
+  return Math.floor(d / SEASON_DAYS) * SEASON_DAYS
+}
+
+/**
  * 印度洋季风区。
  *
  * 【为什么是这块矩形】它覆盖阿拉伯海、孟加拉湾与赤道以南的贸易航线，

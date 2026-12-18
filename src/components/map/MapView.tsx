@@ -60,6 +60,33 @@ installVectorPerf()
  */
 const SHALLOW_OPACITY = [0.045, 0.046, 0.047, 0.048, 0.049, 0.050, 0.051, 0.052, 0.053, 0.055, 0.056, 0.058]
 
+/*
+ * 建 coastal pane（浅滩 12 层，z=398，压在 overlay-pane 的陆地之下；岸浪另有
+ * surf pane z=399 夹在两者之间；三者 z 都取整数，399.5 会被 CSS 计算取整成 400）。
+ *
+ * 【为什么必须在渲染期建，不能放进 useEffect】与 RhumbLines 同一个坑：浅滩的
+ * `<GeoJSON pane={COASTAL_PANE}>` 在**渲染阶段**就创建图层，pane 不存在的话
+ * Leaflet 拿不到 renderer，卸载/重绘时 `_removePath` 直接崩。
+ * 【为什么把浅滩也搬进来】岸浪的粗细/亮度随天气变：只要和陆地同住 overlay-pane
+ * 那棵 SVG，改一条 path 的描边就会让整层（陆地 + 12 层浅滩 + 岸浪）重光栅化，
+ * 真 GPU 1920×1080 实测天气换代那一帧 174~244ms（见 SurfLine 注释）。
+ * 岸浪自己有单独的 surf pane（z=399，见 SurfLine）；这里只放浅滩 12 层。
+ */
+const COASTAL_PANE = 'coastal'
+
+function CoastalPaneGate() {
+  const map = useMap()
+  useMemo(() => {
+    if (!map.getPane(COASTAL_PANE)) {
+      const pane = map.createPane(COASTAL_PANE)
+      pane.style.zIndex = '398'
+      // 纯装饰层不接指针事件，否则会挡住"点海面出航"
+      pane.style.pointerEvents = 'none'
+    }
+  }, [map])
+  return null
+}
+
 class MapErrorBoundary extends Component<{
   children: React.ReactNode
   onRetry?: () => void
@@ -706,6 +733,7 @@ function MapViewInner() {
             >
               {geoData.land && (
                 <>
+                  <CoastalPaneGate />
                   {/* 浅滩光晕：在陆地**下面**叠一叠由粗到细的浅蓝描边，
                       陆地的填充会盖住内侧，只留海岸外侧那一圈——模拟近岸浅水。
 
@@ -730,6 +758,7 @@ function MapViewInner() {
                     <GeoJSON
                       key={`shallows-${w}`}
                       data={majorLand}
+                      pane={COASTAL_PANE}
                       style={{
                         fillColor: 'transparent', fillOpacity: 0,
                         color: '#7fa3bd',

@@ -10,6 +10,7 @@ import {
 } from '@/data/mapLayers'
 import { isOnLand } from '@/utils/landCheck'
 import { filterSeaPoints, splitAtLand } from '@/utils/seaClip'
+import { seasonAnchorDay } from '@/utils/season'
 
 /**
  * 地图图层组：风向 / 洋流 / 海盗区域。
@@ -24,7 +25,15 @@ import { filterSeaPoints, splitAtLand } from '@/utils/seaClip'
  */
 
 
+/**
+ * 箭头的 divIcon 只跟「方位角」有关（季风区只有 90 / 270 / 纬度带两档）。
+ * 按角度缓存同一个对象：图标引用稳定，Marker 就不会被 Leaflet `setIcon`
+ * 拆掉重建 DOM（每个图标都带 `filter: drop-shadow`，重建一次就是一层滤镜）。
+ */
+const WIND_ARROW_ICONS = new Map<number, L.DivIcon>()
 function createWindArrowIcon(angleDeg: number) {
+  const hit = WIND_ARROW_ICONS.get(angleDeg)
+  if (hit) return hit
   // SVG 箭头默认朝上（北 = 0° 罗盘方位），rotate(bearing) 即指向该方位
   const html = `<div style="
     width:22px;height:22px;
@@ -35,12 +44,18 @@ function createWindArrowIcon(angleDeg: number) {
     <line x1="11" y1="18" x2="11" y2="7" stroke="#3a6b7c" stroke-width="1.6" stroke-linecap="round"/>
     <path d="M11 3 L15.5 9.5 L11 7.6 L6.5 9.5 Z" fill="#3a6b7c"/>
   </svg></div>`
-  return L.divIcon({ html, className: 'wind-arrow-icon', iconSize: [22, 22], iconAnchor: [11, 11] })
+  const icon = L.divIcon({ html, className: 'wind-arrow-icon', iconSize: [22, 22], iconAnchor: [11, 11] })
+  WIND_ARROW_ICONS.set(angleDeg, icon)
+  return icon
 }
 
 function WindLayer() {
-  // 风向随航季变（印度洋半年掉头）：day 变了箭头必须重算
-  const day = useGameStore(s => s.fleet.day)
+  /*
+   * 风向随航季变（印度洋半年掉头）：只有**换季**才需要重算箭头。
+   * 订阅锚点日而不是 fleet.day —— 每过一天重渲染一次会把 ~87 个箭头
+   * 全部重建 DOM（见 seasonAnchorDay 的注释）。
+   */
+  const day = useGameStore(s => seasonAnchorDay(s.fleet.day))
   /*
    * 【为什么要按陆地过滤】`windArrowSites` 是按 15° 网格撒点的（lat -60..60 ×
    * lng -100..120），它不知道陆地长什么样 —— 实测 135 个落点里有 **48 个在陆地
@@ -112,7 +127,13 @@ function CurrentLayer() {
    * 3D 那边虚线会跟着倒流。这里保持一致的数据口径，
    * 免得两个视图对"水流向哪儿"各说一套。
    */
-  const gameDay = useGameStore(s => s.fleet.day)
+  /*
+   * 订阅锚点日（换季才变）：点序只在季风掉头那天翻转。原来订阅 fleet.day，
+   * 每天 render 都造一份新 segments 数组 → `Polyline positions` 引用变 →
+   * Leaflet `setLatLngs` 改写 overlay-pane 里横跨全屏的 path → 整层 SVG
+   * （含陆地与 12 层浅滩）重新光栅化，日结单帧 113~153ms。见 seasonAnchorDay。
+   */
+  const gameDay = useGameStore(s => seasonAnchorDay(s.fleet.day))
   /*
    * 【为什么每条洋流可能画成好几段】折线只按经纬度摆节点，一条边可能跨 25°
    * （南赤道流原来末段 (-10,55)→(-8,30) 就横穿马达加斯加与坦桑尼亚）。

@@ -243,7 +243,7 @@ import {
   greatCircleNm, greatCirclePoint, buildRouteGeometry, positionAtNm, traveledNmAt, pathTouchesLand,
 } from '../src/utils/routePath'
 import { findSeaPath, loadSeaMask, isSeaMaskLoaded, isLandAt, greatCircleNm as seaGreatCircleNm, makeGreatCircleHeuristic } from '../src/utils/seaRoute'
-import { seasonAt, SEASON_DAYS, ALL_SEASONS, inMonsoonZone } from '../src/utils/season'
+import { seasonAt, seasonAnchorDay, SEASON_DAYS, ALL_SEASONS, inMonsoonZone } from '../src/utils/season'
 import { prevailingWindBearingAt, prevailingWindBearing, computeWindFavor } from '../src/utils/navigation'
 import { snowPhaseOf } from '../src/components/map3d/mapPeaks3d'
 import { ports as PORTS_FOR_MARKS } from '../src/data/ports'
@@ -21535,6 +21535,85 @@ console.log('\n== 34. 航行中常驻条 A* 挪出主线程（12-17 第 20 轮�
   assert(!/const weather = useGameStore\(s => s\.weather\)/.test(mainSrc)
     && /useGameStore\(s => s\.weather\.kind\)/.test(mainSrc) && /const weatherWindDir = /.test(mainSrc),
     'MainMap 只订阅 weather.kind / windDir / windSpeed 原始值，不订阅整个 weather 对象')
+}
+
+/*
+ * ---- 2D 日结/天气换代不再重绘整张图：季节层订阅锚点日 + 岸浪独立 pane ----
+ *
+ * 【守什么】2026-12-18 真 GPU 1920×1080 实测（.workbuddy/_probe_day_hitch.mjs /
+ * _probe_wx_mut2.mjs / _probe_cssvar.mjs）：
+ *  ① 只随航季变化的地图层（风箭头/洋流/海上现象/遗物）原来订阅 fleet.day，
+ *    每天重渲染，把坐标没变的图元重新交给 Leaflet 改 overlay-pane 的 SVG →
+ *    整层（陆地 + 12 层浅滩）重光栅化，日结单帧 113~153ms；
+ *  ② 岸浪的线宽/亮度随风速，weather 换代（雾 12 节→风暴 32 节）时改写同一棵
+ *    SVG → 243.8ms / 174.9ms 单帧；就算只改一个 CSS 变量，只要还在
+ *    overlay-pane 里照样 160~200ms（规则变了就得重画整层）。
+ * 修法三条，缺一条都会复发：锚点日订阅、风箭头图标按角度缓存、岸浪与浅滩
+ * 搬进独立 pane（整数 z：coastal 398 < surf 399 < overlay 400），岸浪强度
+ * 只写 CSS 变量。下面守纯函数 + 源码结构。
+ */
+{
+  // ① seasonAnchorDay：30 的倍数、夹到 ≥0、与 seasonAt 等价、只在换季日变
+  assert(seasonAnchorDay(0) === 0 && seasonAnchorDay(1) === 0 && seasonAnchorDay(29) === 0, '1~29 日都锚在 0')
+  assert(seasonAnchorDay(30) === 30 && seasonAnchorDay(59) === 30, '30~59 日锚在 30')
+  assert(seasonAnchorDay(SEASON_DAYS * 4) === 120 && seasonAnchorDay(121) === 120, '跨过四轮仍按 30 取整')
+  assert(seasonAnchorDay(-5) === 0, '负数夹回 0（不出现负锚点）')
+  assert(seasonAnchorDay(Number.NaN) === 0, 'NaN → 0（不把脏数传进 seasonAt）')
+  for (let d = 0; d <= 400; d++) {
+    const a = seasonAnchorDay(d)
+    assert(a % SEASON_DAYS === 0 && a <= d && d - a < SEASON_DAYS, `第 ${d} 天锚点 ${a} 是不晚于它的最近航季起点`)
+    assert(seasonAt(a).id === seasonAt(d).id && seasonAt(a).monsoon === seasonAt(d).monsoon,
+      `锚点日与当天是同一航季（第 ${d} 天）`)
+  }
+  for (let d = 1; d <= 400; d++) {
+    assert(seasonAnchorDay(d) >= seasonAnchorDay(d - 1), `锚点日随天数不回退（第 ${d} 天）`)
+  }
+  assert(seasonAnchorDay(30) === 30 && seasonAnchorDay(31) === 30 && seasonAnchorDay(60) === 60,
+    '锚点只在换季日变化（30、60…），不是每天都变')
+
+  // ② 四个只随航季变的地图层订阅锚点日，不再直接订阅 fleet.day
+  const mapDir = join(process.cwd(), 'src', 'components', 'map')
+  for (const f of ['MapOverlays.tsx', 'SeaPhenomena.tsx', 'SeaRelics.tsx']) {
+    const src = readFileSync(join(mapDir, f), 'utf8')
+    const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')
+    assert(/import \{[^}]*seasonAnchorDay[^}]*\} from '@\/utils\/season'/.test(src), `${f} 引入 seasonAnchorDay`)
+    assert(/useGameStore\(\(?s\w*\)?\s*=>\s*seasonAnchorDay\(s\.fleet\.day\)\)/.test(code),
+      `${f} 用 seasonAnchorDay(s.fleet.day) 当订阅键（返回原始值，换季才通知）`)
+    assert(!/useGameStore\(\(?s\w*\)?\s*=>\s*s\.fleet\.day\)/.test(code),
+      `${f} 不再直接订阅 s.fleet.day（每天重渲染 → overlay SVG 整层重光栅化）`)
+  }
+  const ovSrc = readFileSync(join(mapDir, 'MapOverlays.tsx'), 'utf8')
+  assert(/const WIND_ARROW_ICONS = new Map<number, L\.DivIcon>\(\)/.test(ovSrc)
+    && /WIND_ARROW_ICONS\.get\(angleDeg\)/.test(ovSrc) && /WIND_ARROW_ICONS\.set\(angleDeg, icon\)/.test(ovSrc),
+    '风箭头图标按角度缓存（图标引用稳定，Marker 不会 setIcon 重建带 drop-shadow 的 DOM）')
+
+  // ③ 岸浪：独立 surf pane（z=399），浅滩独立 coastal pane（z=398），陆地仍在 overlay 400
+  const sfSrc = readFileSync(join(mapDir, 'SurfLine.tsx'), 'utf8')
+  assert(/const SURF_PANE = 'surf'/.test(sfSrc) && /map\.createPane\(SURF_PANE\)/.test(sfSrc)
+    && /pane=\{SURF_PANE\}/.test(sfSrc), '岸浪画在独立 surf pane，不再与陆地同住 overlay-pane')
+  assert(/pane\.style\.zIndex = '399'/.test(sfSrc), 'surf pane z=399（低于 overlay 400 的陆地，高于 coastal 398）')
+  assert(/useMemo\(\(\) => \{[\s\S]*?map\.getPane\(SURF_PANE\)[\s\S]*?\}, \[map\]\)/.test(sfSrc),
+    'surf pane 必须在渲染期（useMemo）建好，不能等 useEffect（Leaflet 渲染期就要 renderer）')
+  assert(/const SURF_STYLE = \{[\s\S]*?className: 'surf-line'/.test(sfSrc), '岸浪 style 是模块级常量（引用不变，GeoJSON 不再 setStyle）')
+  assert(!/style=\{\s*style\s*\}/.test(sfSrc) && /style=\{SURF_STYLE as never\}/.test(sfSrc), 'GeoJSON 收到的是常量 style')
+  assert(/pane\.style\.setProperty\('--surf-weight'/.test(sfSrc) && /--surf-opacity/.test(sfSrc) && /--surf-dash/.test(sfSrc),
+    '浪强度只写 3 个 CSS 变量（不逐条改 1420 个 path 的属性）')
+  assert(/const pane = map\.getPane\(SURF_PANE\)[\s\S]{0,220}setProperty\('--surf-weight'/.test(sfSrc),
+    'CSS 变量写到 surf pane 自己（而不是 overlay-pane）')
+  const cssSrc = readFileSync(join(process.cwd(), 'src', 'index.css'), 'utf8')
+  assert(/\.surf-line \{[\s\S]{0,260}stroke-width: var\(--surf-weight/.test(cssSrc)
+    && /stroke-opacity: var\(--surf-opacity/.test(cssSrc) && /stroke-dasharray: var\(--surf-dash/.test(cssSrc),
+    'index.css 的 .surf-line 规则用 CSS 变量覆盖 Leaflet 的呈现属性')
+
+  const mvNow = readFileSync(join(mapDir, 'MapView.tsx'), 'utf8')
+  assert(/const COASTAL_PANE = 'coastal'/.test(mvNow) && /pane\.style\.zIndex = '398'/.test(mvNow),
+    '浅滩 12 层搬到独立 coastal pane（z=398）')
+  assert(/<GeoJSON\s+key=\{`shallows-\$\{w\}`\}[\s\S]{0,160}pane=\{COASTAL_PANE\}/.test(mvNow),
+    '浅滩 GeoJSON 挂到 coastal pane')
+  assert(/<CoastalPaneGate \/>/.test(mvNow) && mvNow.indexOf('<CoastalPaneGate') < mvNow.indexOf('shallows-${w}'),
+    'CoastalPaneGate 排在浅滩之前渲染（否则渲染期建图层时 pane 还不存在）')
+  assert(!/zIndex = '399\.5'/.test(sfSrc) && !/zIndex = '399\.5'/.test(mvNow),
+    'pane 的 z 必须是整数（CSS 计算值会取整，399.5 变成 400 压到陆地之上）')
 }
 
 console.log(`\n最终结果：${passed} 通过 / ${failed} 失败`)

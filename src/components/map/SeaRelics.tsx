@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import { useGameStore } from '@/store/useGameStore'
 import { RELICS, relicInReach, relicInSeason } from '@/data/relics'
 import { relicMarkerHtml } from '@/utils/relicGlyph'
+import { seasonAnchorDay } from '@/utils/season'
 
 /**
  * 海上遗物：地图上可以直接拾起的历史/神话实物。
@@ -36,10 +37,13 @@ export default function SeaRelics() {
   const collect = useGameStore(s => s.collectRelic)
   /*
    * 航季：有些遗物只在特定季节出现在海面上（见 data/relics 的 seasons）。
-   * 必须订阅 day —— 不订阅的话换季之后图上的东西不会变，
+   * 必须订阅航季 —— 不订阅的话换季之后图上的东西不会变，
    * 玩家会以为"这东西一直在这儿"。
+   * 但只订阅**锚点日**（换季才变）：订阅 fleet.day 会每天重渲染，
+   * 每个 Marker 都传新的 `position` 数组 → Leaflet 每天对每个遗物
+   * `setLatLngs`（坐标根本没变）。
    */
-  const day = useGameStore(s => s.fleet.day)
+  const day = useGameStore(s => seasonAnchorDay(s.fleet.day))
 
   // divIcon 每次渲染都重建会很贵（每个 marker 一个 DOM），按 id 缓存
   const icons = useMemo(() => {
