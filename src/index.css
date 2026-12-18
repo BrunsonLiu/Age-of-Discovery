@@ -285,7 +285,15 @@ body {
  */
 .vintage-map-overlay {
   z-index: 700;
-  filter: drop-shadow(0 0 0.5px rgba(43, 30, 14, 0.3));
+  /*
+   * 【不要在这里挂 filter（2026-12-18 实测）】
+   * 原来这里是 `filter: drop-shadow(0 0 0.5px rgba(43, 30, 14, 0.3))`——
+   * 0.5px 的投影肉眼几乎看不见，却让整屏 1920×1080 的覆盖层每帧走一遍
+   * GPU 滤镜。里面的天空层（sky-night/sky-warm）每帧改 opacity，
+   * 于是这层整屏滤镜每帧都要重做：UHD 630 + 1920×1080 下主屏待机
+   * 帧间隔中位 33.3ms、p95 50ms（= 30fps），只去掉这一条就回到
+   * 中位 16.7ms、p99 17ms（60fps）。暗角/纸纹由下面的子层自己画。
+   */
 }
 
 /* 标记层提到装饰之上：船、港口、航路终点是玩家每一眼都要读的东西 */
@@ -335,13 +343,17 @@ body {
  * 天时（2D）：夜里压暗偏冷、黎明黄昏偏暖。
  *
  * 【为什么不用 filter: brightness() 一把梭】filter 是**整体**改变，
- * 羊皮纸陆地会被压成一块灰；而这两层分别是 multiply（压暗、偏蓝）
- * 与 overlay（暖色进入高光），叠在纸纹之上读起来还是"同一张图，光线变了"。
+ * 羊皮纸陆地会被压成一块灰。
+ *
+ * 【2026-12-18 真 GPU 实测：不再用 mix-blend-mode / will-change，接近 0 时不上屏】
+ * 原来 night 是 multiply、warm 是 overlay，且都挂 will-change: opacity。
+ * UHD 630 + 1920×1080 航行中（fog 天气）实测：它们各是一整屏 2,073,600 像素的
+ * 混合层，白天 opacity 只有 0.008 也照样每帧合成——帧率 34fps、掉帧率（>25ms）29%；
+ * 只把这两层藏掉回到 53fps、5%。改成普通混合（night 与 multiply 的通道系数差 <3%，
+ * 暗部略抬）+ JS 在 opacity≈0 时 display:none。
  *
  * 【为什么透明度由 JS 写、不写死在 CSS 里】日相是连续的（8 分钟一昼夜），
- * 只能每帧从 utils/skyClock 取。写在这里的 opacity 是**初始值**，
- * 首帧就会被 rAF 覆盖——留着是为了没跑 rAF 时也不至于全亮或全黑。
- *
+ * 只能每帧从 utils/skyClock 取；这里只写两个 style，连 React 都不进。
  * 【为什么两层都 pointer-events: none】它们压在地图上，
  * 一旦接管指针，点海面设定航向就会失效（整张图变成不可点）。
  */
@@ -351,17 +363,15 @@ body {
   inset: 0;
   pointer-events: none;
   opacity: 0;
-  will-change: opacity;
+  display: none;
 }
 
 .sky-night {
   background: #0b1f3d;
-  mix-blend-mode: multiply;
 }
 
 .sky-warm {
   background: linear-gradient(190deg, #ffb066 0%, #ff9a4a 40%, transparent 100%);
-  mix-blend-mode: overlay;
 }
 
 .vintage-vignette {
@@ -744,14 +754,32 @@ body {
 }
 .scene-beam { animation: sceneBeam 6s ease-in-out infinite; }
 
-/* ========== 地图天气氛围层 ========== */
+/* ========== 地图天气氛围层 ==========
+ *
+ * 【全屏层一律不许用 background-position 动画（2026-12-18 真 GPU 实测）】
+ * 1920×1080 / UHD 630 航行中：wx-gust、wx-fog-tex、wx-mist 三层各动各的，
+ * 其中 background-position 动画每帧都要把 2,073,600 像素的渐变重画一遍，
+ * GPU 主线程 RunTask 占满 97%（帧间隔中位 28.6ms）；只藏掉 [class*="wx-"]
+ * 就回到 16.8ms（>33ms 的帧 1/177）。
+ * 改法：让 ::before 比屏幕多出一段做「超扫」，动画只改 transform，
+ * 合成器直接搬纹理，零重画。位移量与原来的 background-position 相同。 */
 @keyframes wxRain {
-  from { background-position: 0 0; }
-  to { background-position: -26px 130px; }
+  from { transform: translate3d(0, 0, 0); }
+  to   { transform: translate3d(calc(-1 * var(--wx-rain-w, 26px)), var(--wx-rain-h, 130px), 0); }
 }
-.wx-rain {
-  background-image: repeating-linear-gradient(102deg, rgba(180,200,220,0.11) 0px, rgba(180,200,220,0.11) 1.3px, transparent 1.3px, transparent 20px);
+.wx-rain, .wx-rain-slow { position: absolute; inset: 0; overflow: hidden; }
+.wx-rain::before, .wx-rain-slow::before {
+  content: '';
+  position: absolute;
+  top: calc(-1 * var(--wx-rain-h, 130px));
+  left: 0;
+  width: calc(100% + var(--wx-rain-w, 26px));
+  height: calc(100% + var(--wx-rain-h, 130px));
   animation: wxRain 0.65s linear infinite;
+  will-change: transform;
+}
+.wx-rain::before {
+  background-image: repeating-linear-gradient(102deg, rgba(180,200,220,0.11) 0px, rgba(180,200,220,0.11) 1.3px, transparent 1.3px, transparent 20px);
 }
 @keyframes wxLightning {
   0%, 100% { opacity: 0; }
@@ -769,18 +797,22 @@ body {
 
 /* 慢雨（落雨级，比暴风雨稀） */
 @keyframes wxRainSlow {
-  from { background-position: 0 0; }
-  to { background-position: -18px 160px; }
+  from { transform: translate3d(0, 0, 0); }
+  to   { transform: translate3d(calc(-1 * var(--wx-rain-w)), var(--wx-rain-h), 0); }
 }
 /* 【为什么周期要放大】原先 14px 周期 + 1px 线宽，在 1440px 宽屏上会和像素网格
    拍出低频摩尔纹——屏幕上出现一片大尺度菱形交叉线，看起来像贴图接缝。
    雨丝要疏而有向，密到每 14px 一条反而变成花纹。 */
 .wx-rain-slow {
+  --wx-rain-w: 18px;
+  --wx-rain-h: 160px;
+}
+.wx-rain-slow::before {
   background-image: repeating-linear-gradient(100deg, rgba(170,195,220,0.10) 0px, rgba(170,195,220,0.10) 1.2px, transparent 1.2px, transparent 26px);
   animation: wxRainSlow 1.15s linear infinite;
 }
 /* 快雨（暴风雨级） */
-.wx-rain-fast { animation-duration: 0.4s; }
+.wx-rain-fast::before { animation-duration: 0.4s; }
 
 /* 浓雾：横向漂移的雾带 + 整体白障 */
 @keyframes wxFogBand {
@@ -793,14 +825,46 @@ body {
 .wx-fog-band-2 { animation-duration: 34s; animation-delay: -12s; }
 .wx-fog-band-3 { animation-duration: 42s; animation-delay: -25s; }
 
-/* 阵风扫影：角度由组件按 weather.windDir 注入 */
+/* 阵风扫影：角度由组件按 weather.windDir 注入。
+   动画放在 ::before（比屏幕多 240px 的超扫层）上，只动 transform。 */
 @keyframes wxGust {
-  from { background-position: 0 0; }
-  to { background-position: -240px 0; }
+  from { transform: translate3d(0, 0, 0); }
+  to   { transform: translate3d(-240px, 0, 0); }
 }
-.wx-gust {
+.wx-gust { overflow: hidden; }
+.wx-gust::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: calc(100% + 240px);
   background-image: repeating-linear-gradient(var(--wx-gust-angle, 90deg), rgba(255,255,255,0.045) 0px, rgba(255,255,255,0.045) 3px, transparent 3px, transparent 110px);
   animation: wxGust 5.5s linear infinite;
+  will-change: transform;
+}
+
+/* 雨丝纹理（wx-rain-tex）与雾团纹理（wx-fog-tex）：原先都是 background-position
+   动画（每帧重画整屏），改走 transform 位移。 */
+@keyframes wxRainScroll { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(-80px, 640px, 0); } }
+@keyframes wxFogDrift { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(-1200px, 0, 0); } }
+.wx-rain-tex { overflow: hidden; }
+.wx-rain-tex::before {
+  content: '';
+  position: absolute;
+  top: -640px;
+  left: 0;
+  width: calc(100% + 80px);
+  height: calc(100% + 640px);
+  background-image: var(--wx-rain-tex-img);
+  background-repeat: repeat;
+  background-size: 1100px 1100px;
+  animation: wxRainScroll var(--wx-rain-tex-dur, 2.2s) linear infinite;
+  will-change: transform;
+}
+.wx-fog-tex {
+  animation: wxFogDrift 26s linear infinite;
+  will-change: transform;
 }
 
 /* 剧情对白（DialogueOverlay）：立绘滑入/浮动、对话框淡入、继续提示闪烁 */

@@ -481,7 +481,7 @@ export default function IntroScreen() {
   }
 
   return (
-    <div data-testid="intro-screen" className="fixed inset-0 flex items-start sm:items-center justify-center bg-ocean-900/95 backdrop-blur-md overflow-y-auto py-3 sm:py-6" style={{ zIndex: 9999 }}>
+    <div data-testid="intro-screen" className="fixed inset-0 flex items-start sm:items-center justify-center bg-ocean-900/95 overflow-y-auto py-3 sm:py-6" style={{ zIndex: 9999 }}>
       {/* 主标题背景（H1）：母港夜景与银河，衬在航海日志卡片之后 */}
       <img
         src={BG_ASSETS.title}

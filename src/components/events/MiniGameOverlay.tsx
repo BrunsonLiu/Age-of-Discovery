@@ -162,7 +162,7 @@ export default function MiniGameOverlay({ gameId, onFinish, onCancel, enemyShip 
     <div
       ref={rootRef}
       tabIndex={-1}
-      className={`fixed inset-0 flex items-start justify-center bg-black/80 backdrop-blur-sm overflow-y-auto outline-none ${short ? 'p-1.5' : 'p-3 md:p-4'}`}
+      className={`fixed inset-0 flex items-start justify-center bg-black/85 overflow-y-auto outline-none ${short ? 'p-1.5' : 'p-3 md:p-4'}`}
       style={{ zIndex: 200 }}
       role="dialog"
       aria-modal="true"

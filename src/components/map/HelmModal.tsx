@@ -348,7 +348,7 @@ export default function HelmModal() {
 
   return (
     <div
-      className="fixed inset-0 flex items-start justify-center bg-black/75 backdrop-blur-sm p-3 md:p-4 overflow-y-auto"
+      className="fixed inset-0 flex items-start justify-center bg-black/80 p-3 md:p-4 overflow-y-auto"
       style={{ zIndex: 85 }}
       role="dialog"
       aria-label="操舵挑战"

@@ -209,7 +209,7 @@ export default function VoyagePlanModal() {
         role="dialog"
         aria-modal="true"
         aria-label="出航计划"
-        className="fixed inset-0 flex items-start justify-center bg-black/70 backdrop-blur-sm p-3 md:p-4 overflow-y-auto outline-none"
+        className="fixed inset-0 flex items-start justify-center bg-black/80 p-3 md:p-4 overflow-y-auto outline-none"
         style={{ zIndex: 80 }}
       >
         <div
@@ -407,7 +407,7 @@ export default function VoyagePlanModal() {
       role="dialog"
       aria-modal="true"
       aria-label="出航计划"
-      className="fixed inset-0 flex items-start justify-center bg-black/70 backdrop-blur-sm p-3 md:p-4 overflow-y-auto outline-none"
+      className="fixed inset-0 flex items-start justify-center bg-black/80 p-3 md:p-4 overflow-y-auto outline-none"
       style={{ zIndex: 80 }}
     >
       <div className="my-auto w-[27rem] max-w-[92vw] overflow-hidden animate-slide-in-right

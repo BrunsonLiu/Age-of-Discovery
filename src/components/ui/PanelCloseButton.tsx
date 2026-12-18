@@ -48,7 +48,7 @@ const SKIN: Record<Variant, string> = {
     'min-h-[32px] px-3 py-2 rounded-sm plate-btn text-sm font-serif text-gold-300 hover:text-gold-100 press transition-colors',
   // 压在海面上的胶囊：自带黑底，与「上甲板」成组
   pill:
-    'px-3 py-2 rounded-full border border-gold-600/50 bg-black/60 text-xs text-parchment-100 backdrop-blur transition hover:bg-black/60',
+    'px-3 py-2 rounded-full border border-gold-600/50 bg-black/60 text-xs text-parchment-100 transition hover:bg-black/60',
   // 卡片角上的图标按钮：正方形，只有 X
   icon:
     'h-8 w-8 rounded-sm grid place-items-center text-gold-500 hover:text-gold-200 hover:bg-gold-700/25 press transition-colors',

@@ -141,7 +141,7 @@ export default function MobileTabBar({
       ref={rootRef}
       data-testid="mobile-tab-bar"
       data-rows={singleRow ? '1' : '2'}
-      className="bg-ocean-900/95 backdrop-blur-sm border-t border-gold-700/30 px-1 pt-1"
+      className="bg-ocean-900/95 border-t border-gold-700/30 px-1 pt-1"
       // 定位交给外层容器（与底栏叠在一起），这里只管自己的样式。
       style={{ paddingBottom: 'max(4px, env(safe-area-inset-bottom))' }}
     >

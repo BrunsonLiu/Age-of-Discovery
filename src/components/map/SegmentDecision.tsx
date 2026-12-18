@@ -86,7 +86,7 @@ function StanceCard({
       onClick={() => onPick(id)}
       disabled={disabled}
       className={`relative w-full text-left rounded-lg border ${tone.border} ${tone.glow}
-        bg-black/35 backdrop-blur-sm ${compact ? 'px-3 py-2' : 'px-3 py-2.5'} press
+        bg-black/55 ${compact ? 'px-3 py-2' : 'px-3 py-2.5'} press
         transition-all duration-[90ms] ease-out
         hover:bg-black/50 hover:-translate-y-0.5
         focus:outline-none focus-visible:ring-2 focus-visible:ring-gold-400/70
@@ -266,7 +266,7 @@ export default function SegmentDecision() {
 
   return (
     <div
-      className={`fixed inset-0 flex items-start justify-center bg-black/60 backdrop-blur-[2px] px-3 md:px-4 ${short ? 'py-2' : 'py-3 md:py-4'} overflow-y-auto`}
+      className={`fixed inset-0 flex items-start justify-center bg-black/70 px-3 md:px-4 ${short ? 'py-2' : 'py-3 md:py-4'} overflow-y-auto`}
       style={{ zIndex: 85 }}
     >
       <div

@@ -62,15 +62,23 @@ export default function VintageMapOverlay({
        * 暖：以 lit=0.34 为中心的三角窗（黎明/黄昏），峰值得在两侧都归零。
        * 用三角窗而不是 sin：sin 会让"暖"整夜都在，日落之后陆地一直偏橙。
        */
-      const warm = Math.max(0, 1 - Math.abs(lit - 0.34) / 0.34) * 0.34
+      // 普通混合下不再有 overlay 的高光增益，峰值从 0.34 降到 0.26 保持相近的暖度
+      const warm = Math.max(0, 1 - Math.abs(lit - 0.34) / 0.34) * 0.26
       // 只在变化超过 0.4% 时写 DOM，避免每帧两次样式写入
       if (Math.abs(night - lastNight) > 0.004) {
         lastNight = night
-        if (nightRef.current) nightRef.current.style.opacity = night.toFixed(3)
+        if (nightRef.current) {
+          nightRef.current.style.opacity = night.toFixed(3)
+          // 白天的 0.008 也是一整屏混合层：接近 0 就直接不上屏（见 index.css 的注释）
+          nightRef.current.style.display = night > 0.004 ? 'block' : 'none'
+        }
       }
       if (Math.abs(warm - lastWarm) > 0.004) {
         lastWarm = warm
-        if (warmRef.current) warmRef.current.style.opacity = warm.toFixed(3)
+        if (warmRef.current) {
+          warmRef.current.style.opacity = warm.toFixed(3)
+          warmRef.current.style.display = warm > 0.004 ? 'block' : 'none'
+        }
       }
     }
     raf = requestAnimationFrame(tick)

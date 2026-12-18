@@ -410,7 +410,16 @@ export default function MainMap() {
   // 视野中心所处的行星风带（罗盘风向标 + 风向粒子的风向来源）
   const mapCenter = useMapStore((s) => s.center)
   // 风向以真实天气状态为准（天气按海域生成、持续 1-3 天；初始回退到纬度风带）
-  const weather = useGameStore(s => s.weather)
+  /*
+   * 【只订阅三个原始值，不订阅整个 `weather` 对象（2026-12-18）】
+   * `advanceWeather` 每天都换出一个新对象；订阅对象会让 MainMap 在**天没变**
+   * 的每一天也整树重渲染（连带 Compass/粒子/底栏……）。拆成三个 Object.is
+   * 可比的原始值后，只有真正变了的那一项才触发，与 `pickDialogue` 依赖的
+   * `weather.kind` 同一口径。
+   */
+  const weatherKind = useGameStore(s => s.weather.kind)
+  const weatherWindDir = useGameStore(s => s.weather.windDir)
+  const weatherWindSpeed = useGameStore(s => s.weather.windSpeed)
   /*
    * 航海志是否打开。**必须和 activePanel 一起判**：项目里有两套「整屏浮层」开关
    * （四块操作面板用 activePanel，册子用 mapStore.recordsOpen）。彩蛋对白层是
@@ -464,7 +473,7 @@ export default function MainMap() {
       currentPortId: fleet.currentPortId,
       portHasShipyard,
       discoveredCount: discoveredPorts.length,
-      weatherKind: weather.kind,
+      weatherKind,
       isSailing: fleet.isSailing,
       crewCount: crewRoster.length,
       crewMax: flagshipMaxCrew,
@@ -483,7 +492,7 @@ export default function MainMap() {
   }, [
     gamePhase, tutorialActive, dialogueSeen,
     fleet.day, fleet.gold, fleet.fame, fleet.morale, fleet.water, fleet.currentPortId,
-    flagshipDurability, portHasShipyard, discoveredPorts.length, weather.kind,
+    flagshipDurability, portHasShipyard, discoveredPorts.length, weatherKind,
     fleet.isSailing, crewRoster.length, completedTasks.length, fleet.food,
     flagshipMaxCrew,
     // 面板/帮助/册子一关，effect 重跑，把刚才让掉的彩蛋补上
@@ -577,8 +586,8 @@ export default function MainMap() {
     setViewMode('harbor')
   }
 
-  const windBearing = weather.windDir || prevailingWindBearing(mapCenter[0])
-  const windSpeed = weather.windSpeed
+  const windBearing = weatherWindDir || prevailingWindBearing(mapCenter[0])
+  const windSpeed = weatherWindSpeed
 
   // 同代船长最终座次（按金币，声望决胜）
   const finalRanking = [
@@ -1119,7 +1128,7 @@ export default function MainMap() {
            * 实测 900 高下内容 873+64padding=937，骷髅图标被切掉 18px 且滚不回来。
            * `margin:auto` 在空间够时居中、不够时归零，两种情形都对。
            */
-          className="fixed inset-0 flex items-start justify-center bg-black/80 backdrop-blur-md overflow-y-auto py-8"
+          className="fixed inset-0 flex items-start justify-center bg-black/85 overflow-y-auto py-8"
           style={{ zIndex: Z.GAMEOVER }}
         >
           {/*
@@ -1292,7 +1301,7 @@ export default function MainMap() {
               * 现在把按钮行 sticky 到滚动区底部（带一层深色渐隐，避免正文从底下透出来），
               * 滚到哪儿都能点；滚动到底时它自然落回内容末尾，不遮最后一段。
               */}
-            <div className="sticky bottom-0 z-10 -mx-3 px-3 pt-6 pb-2 backdrop-blur-[3px] bg-gradient-to-t from-[#0b0906] from-45% via-[#0b0906]/85 to-transparent">
+            <div className="sticky bottom-0 z-10 -mx-3 px-3 pt-6 pb-2 bg-gradient-to-t from-[#0b0906] from-45% via-[#0b0906]/85 to-transparent">
             <div className="flex flex-wrap items-center justify-center gap-2">
               <button
                 onClick={continueAsVisitor}

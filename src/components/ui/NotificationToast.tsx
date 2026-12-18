@@ -171,7 +171,7 @@ export default function NotificationToast() {
             className={`
               ${colorMap[n.type]}
               ${n.removing ? 'animate-slide-out-right' : 'animate-slide-in-right'}
-              border rounded-lg ${compactOverPanel ? 'px-2.5 py-1' : 'p-3'} backdrop-blur-sm shadow-xl
+              border rounded-lg ${compactOverPanel ? 'px-2.5 py-1' : 'p-3'} shadow-xl
               flex items-center gap-2.5
             `}
           >

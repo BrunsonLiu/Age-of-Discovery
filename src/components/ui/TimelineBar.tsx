@@ -181,7 +181,7 @@ export default function TimelineBar() {
                   {/* 浮层是界面的一部分，不归"海"：用与面板同一族的暖褐底
                       （蓝在这个项目里只表示海上/航行中，见 index.css 的配色语义） */}
                   <div
-                    className="backdrop-blur-sm border border-gold-700/35 rounded-lg px-3 py-2 shadow-xl"
+                    className="border border-gold-700/35 rounded-lg px-3 py-2 shadow-xl"
                     style={{ backgroundColor: 'rgba(20,16,11,0.97)' }}
                   >
                     <div className="text-gold-300 font-serif text-[13px] tabular-nums">{event.year}年</div>

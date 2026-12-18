@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, useRef, Component, useMemo, lazy, Suspense } from 'react'
+import { useEffect, useState, useCallback, useRef, Component, useMemo, lazy, Suspense, memo } from 'react'
 import { MapContainer, GeoJSON, useMap } from 'react-leaflet'
 import { useMapStore } from '@/store/useMapStore'
 import { useGameStore } from '@/store/useGameStore'
@@ -420,7 +420,16 @@ function SeaBackdrop() {
   )
 }
 
-export default function MapView() {
+/*
+ * 【MapView 必须 memo（2026-12-18 真 GPU 实测）】
+ * 父级 MainMap 订阅了 gamePhase / currentEvent / weather / fleet 等一堆字段，
+ * 任何一条变（弹事件卡、换天气、日结）都会让 MainMap 整棵树重渲染。
+ * 以前 MapView 没有 memo，于是上面每一次都会把整棵 react-leaflet 树
+ * （MapContainer + GeoJSON 陆地 + 几十个 Marker/Polyline/装饰层）全量重协调，
+ * 主线程单帧 40~100ms——这就是「事件一弹就顿一下」「换天气顿一下」的大头。
+ * MapView 不接任何 props、自己订阅 mapStore，父级重渲染与它无关 → memo 掉。
+ */
+function MapViewInner() {
   const mapCenter = useMapStore(s => s.center)
   const mapZoom = useMapStore(s => s.zoom)
   // 2D（Leaflet 矢量图）/ 3D（three.js 立体海图）两种视图，默认 2D
@@ -802,3 +811,6 @@ export default function MapView() {
     </div>
   )
 }
+
+/* 无 props：父级（MainMap）重渲染不触发地图树重协调；mapStore 自身订阅照常生效 */
+export default memo(MapViewInner)

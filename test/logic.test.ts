@@ -13019,17 +13019,19 @@ console.log('\n== 天数口径守卫 ==')
      * 2D 海图几乎恒定是深蓝，`bg-black/35` 压得住；3D 实景里同一块牌子会扫过
      * 正午的云和反光的水面。实测（`contrast-audit.mjs --deck`）：
      *   · 「DECK VIEW」2.79:1、底部快捷键 2.85:1、距离行 3.32:1（12px 要 4.5）。
-     * 现在三块都是 /60 黑底、不带第二层透明度，底部那行还自带胶囊边。
+     * 现在三块都是 ≥/60 黑底、不带第二层透明度，底部那行还自带胶囊边。
+     * （2026-12-18：去掉整屏 backdrop-blur 后这里加深到 /70，只更暗不变浅；
+     *  判据认"不浅于 /60"而不是钉死一个数。）
      * 判据只认这三个数值，不认"看着够不够深"。
      */
     {
-      const black60 = (view.match(/bg-black\/60/g) || []).length
-      assert(black60 >= 3, `3D 上三块 HUD 都是 bg-black/60（实测 ${black60} 处）`)
+      const darkHud = [...view.matchAll(/bg-black\/(\d+)/g)].filter((m) => Number(m[1]) >= 60).length
+      assert(darkHud >= 3, `3D 上三块 HUD 底衬不浅于 bg-black/60（实测 ≥60 的 ${darkHud} 处）`)
       // 否定式判据必须先剥注释，且要钉到**那一段**的完整类名组合上：
       // 同名的 70% 透明字在「边走边看」的深色面板里是合规的（那里有底板）
       assert(!/text-xs tracking-wider text-parchment-200\/70/.test(stripComments(view)),
         '底部快捷键不再用 70% 透明的裸字压在浪上（实测 2.85:1）')
-      assert(/rounded-full[^"]*bg-black\/60|bg-black\/60[^"]*rounded-full/.test(view),
+      assert(/rounded-full[^"]*bg-black\/(?:[6-9]\d)|bg-black\/(?:[6-9]\d)[^"]*rounded-full/.test(view),
         '底部快捷键自带胶囊底（裸文字压在反光水面上读不出来）')
     }
     /*
@@ -21460,6 +21462,79 @@ console.log('\n== 34. 航行中常驻条 A* 挪出主线程（12-17 第 20 轮�
     '不再调用 map.flyTo（每帧 move 事件 = 全图矢量层重算）')
   assert(/isFinite\(position\[0\]\)/.test(shipAnimCode) && /if \(!isFinite\(zoom\)\) return/.test(shipAnimCode) && /catch \{/.test(shipAnimCode),
     '早期 map.getZoom() 为 NaN 的校验与 try/catch 保留（否则 Invalid LatLng 白屏）')
+}
+
+/*
+ * 第 35 节：真 GPU（UHD 630 / 1920×1080）卡顿收口（2026-12-18 第 21 轮）
+ *
+ * 旧无头（SwiftShader 软件渲染）把真 GPU 上的整屏合成成本全掩盖了。
+ * 换成真 GPU 后用 `_probe_*` 逐项量出四类元凶，这里各钉一条源码守卫，
+ * 防止以后有人"顺手"加回来看不见的性能税：
+ *   ① 整屏 `.vintage-map-overlay` 挂 `filter: drop-shadow` → 待机 33.3→16.7ms；
+ *   ② 15 个浮层整屏 `backdrop-blur*` → 事件卡/出航计划/方针/掌舵 30→16.7ms；
+ *   ③ 天气层全屏 `background-position` 动画 → 每帧重画 1920×1080 像素；
+ *      `.sky-night/.sky-warm` 半透明混合层白天也在合成 → display:none 挡掉；
+ *   ④ Leaflet 流动虚线 / NPC 尾迹 `stroke-dashoffset`/`setLatLngs` 每帧改 SVG
+ *      会触发整个 overlay-pane（3400+ path）重光栅 → 挪进独立 pane；
+ *   ⑤ MainMap 整树重渲染不能波及 MapView（react-leaflet 全量协调 40~100ms）。
+ */
+{
+  const css = readFileSync(join(process.cwd(), 'src', 'index.css'), 'utf8').replace(/\r\n/g, '\n')
+  const blockOf = (startAnchor: string) => {
+    const s = css.indexOf(startAnchor)
+    if (s < 0) return ''
+    return css.slice(s, css.indexOf('}', s) + 1)
+  }
+  const overlayCss = blockOf('.vintage-map-overlay {').replace(/\/\*[\s\S]*?\*\//g, '')
+  assert(overlayCss.length > 0 && !/filter\s*:/.test(overlayCss),
+    '整屏 .vintage-map-overlay 不许挂 filter（UHD 630 每帧整屏滤镜 → 30fps）')
+  const skyCss = blockOf('.sky-night,\n.sky-warm {')
+  assert(skyCss.length > 0 && /display\s*:\s*none/.test(skyCss) && !/mix-blend-mode/.test(skyCss) && !/will-change/.test(skyCss),
+    '.sky-night/.sky-warm 默认 display:none 且不用 mix-blend-mode/will-change（白天 0.008 也合成 → 34fps）')
+  const wxStart = css.indexOf('@keyframes wxRain {')
+  const wxEnd = css.indexOf('/* ========== 岸上：雨幕')
+  const wxCss = wxStart >= 0 && wxEnd > wxStart ? css.slice(wxStart, wxEnd) : ''
+  assert(wxCss.length > 0 && !/background-position\s*:/.test(wxCss),
+    '天气层（wx-*）不许用 background-position 动画：超扫层 + transform 位移')
+  for (const kf of ['wxRain', 'wxRainSlow', 'wxGust', 'wxRainScroll', 'wxFogDrift']) {
+    const i = wxCss.indexOf(`@keyframes ${kf} `)
+    const body = i >= 0 ? wxCss.slice(i, wxCss.indexOf('}', i) + 1) : ''
+    assert(body.includes('translate3d'), `@keyframes ${kf} 用 translate3d（合成器搬纹理，不重画）`)
+  }
+  const weatherFxSrc = readFileSync(join(process.cwd(), 'src', 'components', 'map', 'WeatherFx.tsx'), 'utf8')
+  assert(weatherFxSrc.includes("'--wx-rain-tex-img'") && weatherFxSrc.includes("'--wx-rain-tex-dur'") && weatherFxSrc.includes('calc(100% + 1200px)'),
+    'WeatherFx 把雨纹/雾纹交给 CSS 变量与超扫宽度（动画规则只在 index.css）')
+
+  // 整屏 backdrop-blur* 一律不许回到 tsx 的 className（注释里说明原因不算）
+  const walkTsx = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory() ? walkTsx(join(dir, e.name)) : e.name.endsWith('.tsx') ? [join(dir, e.name)] : [])
+  const blurHits: string[] = []
+  for (const f of walkTsx(join(process.cwd(), 'src'))) {
+    const code = readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')
+    if (/backdrop-blur/.test(code)) blurHits.push(f.replace(process.cwd(), ''))
+  }
+  assert(blurHits.length === 0, `src 下 tsx 不许再出现 backdrop-blur*（真 GPU 实测 30fps 元凶）：${blurHits.join(', ')}`)
+
+  const routeSrc = readFileSync(join(process.cwd(), 'src', 'components', 'map', 'RouteLine.tsx'), 'utf8')
+  assert(/const ANIM_PANE = 'routeAnim'/.test(routeSrc) && /map\.createPane\(ANIM_PANE\)/.test(routeSrc)
+    && /pane: ANIM_PANE/.test(routeSrc) && /pane=\{ANIM_PANE\}/.test(routeSrc),
+    '流动虚线与航行航线必须画在独立 pane（routeAnim），不能每帧重栅整个 overlay-pane')
+  const npcSrc = readFileSync(join(process.cwd(), 'src', 'components', 'map', 'NpcShips2D.tsx'), 'utf8')
+  assert(/const NPC_WAKE_PANE = 'npcWake'/.test(npcSrc) && /map\.createPane\(NPC_WAKE_PANE\)/.test(npcSrc)
+    && /pane=\{NPC_WAKE_PANE\}/.test(npcSrc),
+    'NPC 尾迹（setLatLngs 每帧改 path）必须在独立 pane（npcWake）')
+  const vintageSrc = readFileSync(join(process.cwd(), 'src', 'components', 'map', 'VintageMapOverlay.tsx'), 'utf8')
+  assert(/style\.display = night > 0\.004 \? 'block' : 'none'/.test(vintageSrc)
+    && /style\.display = warm > 0\.004 \? 'block' : 'none'/.test(vintageSrc),
+    'VintageMapOverlay 在 opacity≈0 时把天空层 display:none（白天不上屏）')
+
+  const mapViewSrc = readFileSync(join(process.cwd(), 'src', 'components', 'map', 'MapView.tsx'), 'utf8')
+  assert(/export default memo\(MapViewInner\)/.test(mapViewSrc) && /function MapViewInner\(\)/.test(mapViewSrc),
+    'MapView 必须 memo：MainMap 因事件/天气/日结重渲染时不得重协调整棵 react-leaflet 树')
+  const mainSrc = readFileSync(join(process.cwd(), 'src', 'pages', 'MainMap.tsx'), 'utf8')
+  assert(!/const weather = useGameStore\(s => s\.weather\)/.test(mainSrc)
+    && /useGameStore\(s => s\.weather\.kind\)/.test(mainSrc) && /const weatherWindDir = /.test(mainSrc),
+    'MainMap 只订阅 weather.kind / windDir / windSpeed 原始值，不订阅整个 weather 对象')
 }
 
 console.log(`\n最终结果：${passed} 通过 / ${failed} 失败`)

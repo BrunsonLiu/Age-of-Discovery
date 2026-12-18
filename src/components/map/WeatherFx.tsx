@@ -121,20 +121,20 @@ export default function WeatherFx() {
         <div
           className="absolute inset-0 wx-rain-tex"
           style={{
-            backgroundImage: `url(${FX_ASSETS.rain})`,
-            backgroundRepeat: 'repeat',
-            backgroundSize: '1100px 1100px',
-            animationDuration: isStorm ? '0.7s' : '2.2s',
+            '--wx-rain-tex-img': `url(${FX_ASSETS.rain})`,
+            '--wx-rain-tex-dur': isStorm ? '0.7s' : '2.2s',
             opacity: isStorm ? 0.5 : 0.4,
-          }}
+          } as React.CSSProperties}
         />
       )}
 
-      {/* 真雾团纹理（G2）：浓雾时横向漂移的雾块，叠在 CSS 雾带之下增加厚度 */}
+      {/* 真雾团纹理（G2）：浓雾时横向漂移的雾块，叠在 CSS 雾带之下增加厚度。
+          比屏幕宽 1200px 做超扫，动画只改 transform（见 index.css 的 wxFogDrift）。 */}
       {isFog && (
         <div
           className="absolute inset-0 wx-fog-tex"
           style={{
+            width: 'calc(100% + 1200px)',
             backgroundImage: `url(${FX_ASSETS.fog})`,
             backgroundRepeat: 'repeat',
             backgroundSize: '1200px 1200px',
@@ -188,16 +188,12 @@ export default function WeatherFx() {
         + 密集雨丝 + 闪电三样表达，不缺这一层。
       */}
 
-      {/* 纹理层的关键帧：雨向下滚、雾横向漂、云团缓滚 */}
+      {/* 云团缓滚的关键帧（雨/雾的位移规则在 index.css：合成器 transform，不重画） */}
       <style>{`
-        @keyframes wxRainScroll { from { background-position: 0 0; } to { background-position: -80px 640px; } }
-        @keyframes wxFogDrift { from { background-position: 0 0; } to { background-position: 1200px 0; } }
         @keyframes wxCloudRoll {
           from { transform: translate3d(-3.5%, 0, 0) scale(1); }
           to   { transform: translate3d(3.5%, 1.5%, 0) scale(1.06); }
         }
-        .wx-rain-tex { animation: wxRainScroll linear infinite; }
-        .wx-fog-tex { animation: wxFogDrift 26s linear infinite; }
         .wx-cloud-roll { animation: wxCloudRoll 46s ease-in-out infinite alternate; will-change: transform; }
       `}</style>
 

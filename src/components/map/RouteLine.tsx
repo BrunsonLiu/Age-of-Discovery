@@ -1,5 +1,5 @@
 import { Fragment, useMemo, useRef } from 'react'
-import { Polyline, Marker } from 'react-leaflet'
+import { Polyline, Marker, useMap } from 'react-leaflet'
 import L from 'leaflet'
 import { useGameStore } from '@/store/useGameStore'
 import { ports } from '@/data/ports'
@@ -66,7 +66,33 @@ const ROUTE_LINE_STYLE = `
   }
 `
 
+/**
+ * 流动虚线单独一层 pane。
+ *
+ * 【为什么不能留在默认 overlay-pane（2026-12-18 真 GPU 实测）】
+ * `.route-selected-animated` / `.waypoint-route-animated` 每帧都在跑
+ * `stroke-dashoffset` 动画——这是 SVG 的 paint 失效，Chrome 会把**整个 SVG 图层**
+ * 重新光栅化。overlay-pane 一个 SVG 里装着 3400 多条 path（陆地 1420 + 海岸浪花
+ * 1420 + 国界……见 utils/leafletVectorPerf.ts），于是航行时每帧都要把上千条
+ * 多边形重画一遍：UHD 630 + 1920×1080 GPU 主线程 99% 占满、RendererRasterWorker
+ * 5 秒 3.1s，帧间隔 p90 33ms、每几秒一次 ~200ms 的冻结。
+ * 挪进独立 pane 后，这层 SVG 里只有 1~2 条虚线（+ 兜底调色），重光栅化只画两笔；
+ * trace 实测帧间隔 p90 16.9ms、>33ms 帧 76→12（5 秒）。
+ */
+const ANIM_PANE = 'routeAnim'
+const ANIM_PANE_Z = '410'
+
 export function RouteLine() {
+  const map = useMap()
+  const paneReady = useMemo(() => {
+    if (!map.getPane(ANIM_PANE)) {
+      const pane = map.createPane(ANIM_PANE)
+      pane.style.zIndex = ANIM_PANE_Z
+      // 点击选线由 overlay-pane 里那几条静态候选线负责（它们仍可点）
+      pane.style.pointerEvents = 'none'
+    }
+    return !!map.getPane(ANIM_PANE)
+  }, [map])
   const currentPortId = useGameStore((s) => s.fleet.currentPortId)
   const currentRoute = useGameStore((s) => s.currentRoute)
   const selectRoute = useGameStore((s) => s.selectRoute)
@@ -165,7 +191,14 @@ export function RouteLine() {
               />
             )}
             <Polyline
+              key={isSelected ? 'route-sel' : 'route-cand'}
               positions={points}
+                /*
+                 * 选中的那条带流动虚线（CSS stroke-dashoffset）→ 单独放 routeAnim pane，
+                 * 别让每帧重光栅化把 overlay-pane 的 3400 条陆地/海岸 path 一起拖下水。
+                 * 未选中的候选线留在 overlay-pane（要接点击、且没有动画）。
+                 */
+                {...(isSelected && paneReady ? { pane: ANIM_PANE } : {})}
                 pathOptions={{
                   /*
                    * 【候选航线必须比"已选的"安静一档】
@@ -208,7 +241,7 @@ export function RouteLine() {
           </Fragment>
         )
       })}
-      {waypoint && isSailing && (() => {
+      {waypoint && isSailing && paneReady && (() => {
         if (!isFinite(waypoint.latitude) || !isFinite(waypoint.longitude)) return null
 
         // 航线起点 = 出航时的位置（不是当前船位）。
@@ -239,6 +272,7 @@ export function RouteLine() {
           <Fragment key="waypoint-route">
             <Polyline
               positions={points}
+              pane={ANIM_PANE}
               pathOptions={{
                 color: '#3d2810',
                 weight: 3.5,

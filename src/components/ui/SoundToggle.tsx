@@ -31,7 +31,7 @@ export default function SoundToggle({ popoverPlacement = 'left' }: { popoverPlac
   return (
     <div className="relative flex items-center gap-1">
       {open && (
-        <div className={`absolute flex items-center gap-1.5 px-2 py-1 rounded bg-ink-900/95 border border-gold-700/40 backdrop-blur-sm ${
+        <div className={`absolute flex items-center gap-1.5 px-2 py-1 rounded bg-ink-900/95 border border-gold-700/40 ${
           popoverPlacement === 'top'
             ? 'bottom-full right-0 mb-1.5'
             : 'right-full top-1/2 -translate-y-1/2 mr-1.5'

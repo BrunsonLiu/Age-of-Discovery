@@ -132,7 +132,7 @@ function DeckSpotPanel({
   return (
     <div
       data-testid={`deck-spot-${spot}`}
-      className="absolute bottom-24 left-1/2 w-[min(92vw,25rem)] -translate-x-1/2 rounded-lg border border-gold-600/40 bg-[#0a1420]/95 p-3 text-parchment-100 shadow-xl backdrop-blur-md"
+      className="absolute bottom-24 left-1/2 w-[min(92vw,25rem)] -translate-x-1/2 rounded-lg border border-gold-600/40 bg-[#0a1420]/95 p-3 text-parchment-100 shadow-xl"
     >
       <div className="flex items-baseline justify-between">
         <div className="text-xs tracking-[0.3em] text-gold-400">
@@ -2592,7 +2592,7 @@ export default function DeckView() {
           data-testid="deck-booting"
           className="pointer-events-none absolute inset-0 flex items-center justify-center"
         >
-          <div className="rounded border border-gold-600/40 bg-black/60 px-6 py-4 text-center backdrop-blur-sm">
+          <div className="rounded border border-gold-600/40 bg-black/70 px-6 py-4 text-center">
             <div className="text-sm tracking-[0.3em] text-gold-400">上甲板</div>
             <div className="mt-1 text-xs tracking-widest text-parchment-100/85">
               正在挂帆、理索……
@@ -2615,7 +2615,7 @@ export default function DeckView() {
       {/* 【320 宽会撞上右上那两枚胶囊】实测：牌子占 16~148，按钮容器从 132 起，
           压了 16px。窄屏收内边距与字距、并把第二行让出来（那一行与「船上」按钮
           说的是同一件事），牌宽 132→105，右缘 121 < 132。 */}
-      <div className="pointer-events-none absolute left-4 top-4 rounded border border-gold-600/30 bg-black/60 px-2.5 py-1.5 min-[380px]:px-3 min-[380px]:py-2 text-parchment-100 backdrop-blur-sm">
+      <div className="pointer-events-none absolute left-4 top-4 rounded border border-gold-600/30 bg-black/70 px-2.5 py-1.5 min-[380px]:px-3 min-[380px]:py-2 text-parchment-100">
         <div className="text-xs tracking-[0.2em] min-[380px]:tracking-[0.3em] text-gold-300">DECK VIEW</div>
         <div className="hidden min-[380px]:block mt-0.5 text-sm tracking-widest">船上 · 贴着海面</div>
       </div>
@@ -2623,7 +2623,7 @@ export default function DeckView() {
         <button
           type="button"
           onClick={() => setWalk(!walking)}
-          className="flex items-center gap-1.5 rounded-full border border-gold-600/50 bg-black/60 px-3 py-2 text-xs text-parchment-100 backdrop-blur transition hover:bg-black/60"
+          className="flex items-center gap-1.5 rounded-full border border-gold-600/50 bg-black/70 px-3 py-2 text-xs text-parchment-100 transition hover:bg-black/70"
           data-testid="deck-walk-toggle"
         >
           <Footprints size={14} />
@@ -2639,7 +2639,7 @@ export default function DeckView() {
       <div
         ref={hudRef}
         data-testid="deck-coast-hud"
-        className="pointer-events-none absolute left-4 top-[5.5rem] rounded border border-gold-600/25 bg-black/60 px-3 py-1.5 text-xs tracking-wider text-parchment-200 backdrop-blur-sm"
+        className="pointer-events-none absolute left-4 top-[5.5rem] rounded border border-gold-600/25 bg-black/70 px-3 py-1.5 text-xs tracking-wider text-parchment-200"
       >
         远洋 · 视野内无陆地
       </div>
@@ -2669,7 +2669,7 @@ export default function DeckView() {
         <>
           {/* 与另一支同一处理：压在海面上的字必须自带底（裸字实测 2.85:1） */}
           <div
-            className="pointer-events-none absolute bottom-4 left-1/2 w-max max-w-[calc(100vw-1rem)] -translate-x-1/2 whitespace-nowrap rounded-full border border-gold-600/25 bg-black/60 px-3 py-1 text-xs tracking-wider text-parchment-200 backdrop-blur-sm"
+            className="pointer-events-none absolute bottom-4 left-1/2 w-max max-w-[calc(100vw-1rem)] -translate-x-1/2 whitespace-nowrap rounded-full border border-gold-600/25 bg-black/70 px-3 py-1 text-xs tracking-wider text-parchment-200"
             data-testid="deck-walk-hint"
           >
             {/*
@@ -2712,7 +2712,7 @@ export default function DeckView() {
                     key={`${ri}-${ci}`}
                     type="button"
                     aria-label={dir}
-                    className="h-12 w-12 rounded-lg border border-gold-600/40 bg-black/45 text-lg text-parchment-100 backdrop-blur active:bg-black/70"
+                    className="h-12 w-12 rounded-lg border border-gold-600/40 bg-black/60 text-lg text-parchment-100 active:bg-black/75"
                     onPointerDown={(e) => {
                       keysRef.current[dir] = true
                       e.currentTarget.setPointerCapture(e.pointerId)
@@ -2735,7 +2735,7 @@ export default function DeckView() {
          * 实测 **2.85:1** —— 正午的太阳一照就没了。项目里"出画布的浮层自带深底"
          * 这条规矩在 2D 那边一直在守，3D 这边漏了这一处。
          */
-        <div className="pointer-events-none absolute bottom-4 left-1/2 w-max max-w-[calc(100vw-1rem)] -translate-x-1/2 whitespace-nowrap rounded-full border border-gold-600/25 bg-black/60 px-3 py-1 text-xs tracking-wider text-parchment-200 backdrop-blur-sm">
+        <div className="pointer-events-none absolute bottom-4 left-1/2 w-max max-w-[calc(100vw-1rem)] -translate-x-1/2 whitespace-nowrap rounded-full border border-gold-600/25 bg-black/70 px-3 py-1 text-xs tracking-wider text-parchment-200">
           {/*
             【w-max + nowrap 是必需的】绝对定位且只有 left:50% 的元素，
             可用宽度 = 容器宽 − 160 = 160px，12 个字就被折成两行

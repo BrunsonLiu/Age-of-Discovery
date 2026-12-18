@@ -26,8 +26,26 @@ import { pxPerNmAt } from '@/utils/mapScale'
 /** 商船比玩家的船小：座舰必须一眼认出来 */
 const NPC_SIZE = 46
 
+/**
+ * 尾迹单独一层 pane。
+ * 【为什么】`w.setLatLngs(...)` 会改 path 的 d → 整个 SVG 图层重光栅化。
+ * 放在默认 overlay-pane 里，每次重画尾迹（近岸 5 次/秒）都把同层 3400 条
+ * 陆地/海岸多边形一起重画（见 utils/leafletVectorPerf.ts）；
+ * 独立 pane 后这一层只有 3 条尾迹线（2026-12-18 真 GPU 实测）。
+ */
+const NPC_WAKE_PANE = 'npcWake'
+const NPC_WAKE_Z = '408'
+
 export default function NpcShips2D() {
   const map = useMap()
+  useMemo(() => {
+    if (!map.getPane(NPC_WAKE_PANE)) {
+      const pane = map.createPane(NPC_WAKE_PANE)
+      pane.style.zIndex = NPC_WAKE_Z
+      pane.style.pointerEvents = 'none'
+    }
+    return true
+  }, [map])
   const markerRefs = useRef<(L.Marker | null)[]>([])
   const wakeRefs = useRef<(L.Polyline | null)[]>([])
   /**
@@ -141,6 +159,7 @@ export default function NpcShips2D() {
         <Polyline
           key={`npc-wake-${i}`}
           positions={initialWakes[i]}
+          pane={NPC_WAKE_PANE}
           pathOptions={{ color: '#eaf5fb', weight: 2.4, opacity: 0.32, lineCap: 'round', lineJoin: 'round' }}
           interactive={false}
           ref={(l) => { wakeRefs.current[i] = l }}
