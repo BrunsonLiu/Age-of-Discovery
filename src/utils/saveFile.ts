@@ -22,7 +22,7 @@ import type { PersistStorage, StorageValue } from 'zustand/middleware'
 
 export const SAVE_KEY = 'age-of-discovery-save'
 /** 与 useGameStore.ts 的 persist version 保持一致；升版本时两处一起改 */
-export const SAVE_VERSION = 23
+export const SAVE_VERSION = 24
 
 /**
  * 持久化用的 key-value 后端（浏览器里就是 localStorage）。
@@ -208,6 +208,8 @@ export function createCoalescedSaveStorage<S>(
  */
 export const SAVE_FIELDS = [
   'fleet', 'currentRoute', 'routeProgress', 'routeOrigin', 'waypoint',
+  // V24：航段状态、上次来港、当日加餐标记 —— 刷新后不丢段、不丢方针、不软锁
+  'segmentCount', 'segmentIndex', 'stance', 'pendingSegment', 'lastPortId', 'messDay',
   'shipPosition', 'simSpeed', 'completedTasks', 'activeTasks', 'eventLog',
   'discoveredPorts', 'gamePhase', 'tutorialStep', 'seenHistoricalEvents',
   'lastEventDay', 'marketStock', 'seenMarketTips', 'victoryDay', 'eventFlags',

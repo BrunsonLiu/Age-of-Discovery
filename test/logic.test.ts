@@ -19766,7 +19766,7 @@ console.log('== 帧率撑不住时，画质预设是最后一道闸 ==')
   assert(/if \(version < 23 && Array\.isArray\(pState\.eventLog\)\)/.test(storeSrc),
     'v23 迁移会把老日志压成瘦快照')
   const saveSrc = readFileSync(join(process.cwd(), 'src', 'utils', 'saveFile.ts'), 'utf8')
-  assert(/SAVE_VERSION = 23/.test(saveSrc), '存档版本已升到 23')
+  assert(/SAVE_VERSION = 24/.test(saveSrc), '存档版本已升到 24')
   useGameStore.setState(base)
 }
 
@@ -22119,6 +22119,37 @@ console.log('== 42. 第 30 轮：粗层掩码分片让出 / 港口名随 stage2�
     assert(mvSrc30.includes('<PortMarker namesReady={stage2} />'),
       'MapView 把 stage2 传给 PortMarker.namesReady（名字随 stage2）')
   }
+}
+
+console.log('== 43. 第 31 轮：航段状态入档，刷新不再软锁（2026-12-19） ==')
+{
+  /*
+   * 【实测复现（_probe_seg_reload）】出航后停在「航段抉择」，刷新 →
+   *   刷新前 {"gamePhase":"segment","pending":true,"segmentCount":3,"segmentIndex":0,"stance":"rush","buttons":3}
+   *   存档里 pendingSegment/segmentCount/segmentIndex/stance 全都不在（不在 partialize / SAVE_FIELDS）
+   *   刷新后 {"gamePhase":"segment","pending":false,"segmentCount":0,"segmentIndex":0,"stance":"steady","buttons":0}
+   * 面板判据 `gamePhase !== 'segment' || !pending` 不渲染、船循环判据 `gamePhase === 'playing'` 不跑、
+   * merge 只兜底了 event/helm —— 整局软锁，且没有重算段数的入口。
+   */
+  const saveSrc43 = readFileSync(join(process.cwd(), 'src', 'utils', 'saveFile.ts'), 'utf8')
+  const storeSrc43 = readFileSync(join(process.cwd(), 'src', 'store', 'useGameStore.ts'), 'utf8')
+  const storeCode43 = storeSrc43.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\r\n]*/g, '')
+  assert(/SAVE_VERSION = 24/.test(saveSrc43), '存档版本升到 24')
+  for (const k of ['segmentCount', 'segmentIndex', 'stance', 'pendingSegment', 'lastPortId', 'messDay']) {
+    assert(saveSrc43.includes(`'${k}'`), `SAVE_FIELDS 含 ${k}`)
+    assert(storeCode43.includes(`${k}: state.${k}`), `partialize 存 ${k}（否则读档丢失 / 白名单单测红）`)
+  }
+  assert(/if \(version < 24\) \{/.test(storeCode43), 'v24 迁移为老档补中性缺省')
+  assert(/merged\.fleet\?\.isSailing && merged\.currentRoute && !\(merged\.segmentCount > 0\)/.test(storeCode43),
+    '船在海上但段数丢失 → 进入重算分支')
+  assert(/merged\.segmentCount = segmentCountFor\(\s*calculateSailingDays\(merged\.currentRoute, merged\.fleet, merged\.officers\),?\s*\)/.test(storeCode43),
+    '段数重算与出航同一公式（segmentCountFor(calculateSailingDays(...))）')
+  assert(/merged\.stance !== 'rush' && merged\.stance !== 'steady' && merged\.stance !== 'careful'/.test(storeCode43),
+    'stance 非法值回按部就班')
+  assert(/merged\.gamePhase === 'segment' && !merged\.pendingSegment\) \{\r?\n\s*merged\.gamePhase = 'playing'/.test(storeCode43),
+    '读档停在 segment 但无待选内容 → 落回 playing（不留在停机的抉择界面）')
+  assert(/pState\.gamePhase === 'segment' && !pState\.pendingSegment\) \{\r?\n\s*pState\.gamePhase = 'playing'/.test(storeCode43),
+    'migrate 同样兜底 segment 软锁（老档路径）')
 }
 
 console.log(`\n最终结果：${passed} 通过 / ${failed} 失败`)

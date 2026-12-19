@@ -3393,6 +3393,13 @@ export const useGameStore = create<GameStore>()(
           waypoint: null, simSpeed: 3,
           shipPosition: startPort ? [startPort.latitude, startPort.longitude] : null,
           lastEventDay: 0,
+          /*
+           * 这几个字段挂在 GameStore 上（不在 initialGameState 里），
+           * 展开 initialGameState 不会重置它们：
+           *   · messDay 若留着上一局的值，新局跑到同一天会误判「今天已开过小灶」；
+           *   · debrisSpots / seaOmen / lastPhenomenonId 会带着上一局的海面残留。
+           */
+          seaOmen: null, lastPhenomenonId: null, lastOmenDay: -99, debrisSpots: [], messDay: -1,
         })
       },
     }),
@@ -3634,6 +3641,26 @@ export const useGameStore = create<GameStore>()(
             }
           })
         }
+        /*
+         * v23→v24：航段状态、上次来港、当日加餐标记开始入档。
+         * 之前这几项不在 partialize 里：在「航段抉择」时刷新，读回来停在 segment
+         * 却没有待选内容 → 面板不弹、船也不开（整局软锁）；stance / segmentCount
+         * 一并丢失，航段节拍也失效。老档没有这些记录 → 补中性缺省；
+         * 还在海上的老档由 merge 按同一公式重算 segmentCount。
+         */
+        if (version < 24) {
+          if (pState.segmentCount === undefined) pState.segmentCount = 0
+          if (pState.segmentIndex === undefined) pState.segmentIndex = 0
+          if (pState.stance === undefined) pState.stance = 'steady'
+          if (pState.pendingSegment === undefined) pState.pendingSegment = null
+          if (pState.lastPortId === undefined) pState.lastPortId = null
+          if ((pState as Partial<GameState> & { messDay?: number }).messDay === undefined) {
+            (pState as Partial<GameState> & { messDay?: number }).messDay = -1
+          }
+          if (pState.gamePhase === 'segment' && !pState.pendingSegment) {
+            pState.gamePhase = 'playing'
+          }
+        }
         return persistedState
       },
       partialize: (state) => ({
@@ -3642,6 +3669,13 @@ export const useGameStore = create<GameStore>()(
         routeProgress: state.routeProgress,
         routeOrigin: state.routeOrigin,
         waypoint: state.waypoint,
+        // V24：航段状态、上次来港、当日加餐标记 —— 刷新后不丢段、不丢方针、不软锁
+        segmentCount: state.segmentCount,
+        segmentIndex: state.segmentIndex,
+        stance: state.stance,
+        pendingSegment: state.pendingSegment,
+        lastPortId: state.lastPortId,
+        messDay: state.messDay,
         shipPosition: state.shipPosition,
         simSpeed: state.simSpeed,
         completedTasks: state.completedTasks,
@@ -3695,6 +3729,34 @@ export const useGameStore = create<GameStore>()(
         // 停在操舵阶段但没有待操舵内容 → 落回正常航行（软锁修复）
         if (merged.gamePhase === 'helm' && !merged.pendingHelm) {
           merged.gamePhase = 'playing'
+        }
+        // 待选内容被改坏（缺 index/total）→ 当作没有，下面的软锁兜底会落回 playing
+        if (
+          merged.pendingSegment
+          && (typeof merged.pendingSegment.index !== 'number' || typeof merged.pendingSegment.total !== 'number')
+        ) {
+          merged.pendingSegment = null
+        }
+        // 停在航段抉择但没有待选内容 → 落回正常航行（软锁修复）
+        if (merged.gamePhase === 'segment' && !merged.pendingSegment) {
+          merged.gamePhase = 'playing'
+        }
+        /*
+         * 船在海上但航段计数丢了（V24 之前不落盘，或老档没有）：
+         * 按出航时的同一公式（基准天数 → 段数）重算，航段节拍不至于整趟失效。
+         * 进度已越过若干段界也没关系：syncSegmentBoundary 每次只推进一段。
+         */
+        if (merged.fleet?.isSailing && merged.currentRoute && !(merged.segmentCount > 0)) {
+          merged.segmentCount = segmentCountFor(
+            calculateSailingDays(merged.currentRoute, merged.fleet, merged.officers),
+          )
+        }
+        // 方针只认三种合法值：存档被改坏或出现旧值 → 回按部就班（不抛错、不白得倍率）
+        if (merged.stance !== 'rush' && merged.stance !== 'steady' && merged.stance !== 'careful') {
+          merged.stance = 'steady'
+        }
+        if ((merged as unknown as { messDay?: number }).messDay === undefined) {
+          (merged as unknown as { messDay?: number }).messDay = -1
         }
         /*
          * 老存档没有国别（这一层是 2026-11-12 才有的）：
