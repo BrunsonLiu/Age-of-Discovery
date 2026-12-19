@@ -229,7 +229,11 @@ export default function BottomBar({ compact = false }: { compact?: boolean }) {
     </button>
   )
 
-  const utilityButtons = (
+  /*
+   * 四个图层开关：桌面开关板与移动端「航行工具」抽屉共用同一份 JSX。
+   * 原来两处各写了一遍（同样的图标、title、选中态）—— 改一次图标要改两处。
+   */
+  const layerToggles = (
     <>
       <button
         onClick={toggleWindOverlay}
@@ -262,6 +266,12 @@ export default function BottomBar({ compact = false }: { compact?: boolean }) {
         aria-label="海盗区域"
         aria-pressed={showPirateZones}
       >
+        {/*
+          【海盗区域不能用"圆圈感叹号"】
+          原来那个图标是 circle + "!", 在 15px 下和"信息 / 警告"完全同形，
+          玩家看到底栏一排开关，认不出哪一个是海盗区。
+          换成骷髅：形状辨识度高（两个眼窝 + 下颌），语义直接。
+        */}
         <Skull size={15} aria-hidden="true" />
       </button>
       <button
@@ -269,17 +279,33 @@ export default function BottomBar({ compact = false }: { compact?: boolean }) {
         className={`p-2 min-w-[32px] min-h-[32px] flex items-center justify-center rounded press transition-all ${
           showVoyageRings ? 'bg-gold-700/40 text-gold-200' : 'text-gold-400 hover:text-gold-200'
         }`}
+        /*
+          【悬停文案会过期，和断言一样】
+          这句原来写的是「约 5 / 10 天能到多远」——那是**第一版**的固定两圈。
+          后来改成 `pickRingDays` 按缩放从 [1,2,3,5,7,10,15,20,30] 里挑
+          "能看全的那几圈"（固定 5/10 天时 10 天圈整个跑出画面、连标签都看不见）。
+          于是悬停提示在描述一个已经不存在的实现：玩家放大到能做近海决策时，
+          画出来的可能是 1/2 天圈，而提示说 5/10。
+          现在只说它会随缩放变，不写死天数。
+        */
         title="航程圈（几天能到多远；天数随缩放变）"
         aria-label="航程圈"
         aria-pressed={showVoyageRings}
         data-testid="toggle-voyage-rings"
       >
+        {/* 同心圆：与外圈开关的"风/洋流/骷髅"形状区分得开 */}
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
           <circle cx="12" cy="12" r="3" />
           <circle cx="12" cy="12" r="7.5" strokeDasharray="3 3" />
           <circle cx="12" cy="12" r="10.5" strokeDasharray="2 4" opacity="0.6" />
         </svg>
       </button>
+    </>
+  )
+
+  const utilityButtons = (
+    <>
+      {layerToggles}
       <div className="hidden md:block w-px h-4 bg-gold-600/45" />
       <SoundToggle popoverPlacement="top" />
       <div className="hidden md:block w-px h-4 bg-gold-600/45" />
@@ -755,71 +781,7 @@ export default function BottomBar({ compact = false }: { compact?: boolean }) {
           boxShadow: 'inset 0 1px 3px rgba(0,0,0,0.65), inset 0 -1px 0 rgba(255,238,186,0.055)',
         }}
       >
-          <button
-            onClick={toggleWindOverlay}
-            className={`p-2 min-w-[32px] min-h-[32px] flex items-center justify-center rounded press transition-all ${
-              showWindOverlay ? 'bg-gold-700/40 text-gold-200' : 'text-gold-400 hover:text-gold-200'
-            }`}
-            title="风向"
-            aria-label="风向"
-            aria-pressed={showWindOverlay}
-          >
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M9.59 4.59A2 2 0 1 1 11 8H2m10.59 11.41A2 2 0 1 0 14 16H2m15.73-8.27A2.5 2.5 0 1 1 19.5 12H2"/></svg>
-          </button>
-          <button
-            onClick={toggleCurrentOverlay}
-            className={`p-2 min-w-[32px] min-h-[32px] flex items-center justify-center rounded press transition-all ${
-              showCurrentOverlay ? 'bg-gold-700/40 text-gold-200' : 'text-gold-400 hover:text-gold-200'
-            }`}
-            title="洋流"
-            aria-label="洋流"
-            aria-pressed={showCurrentOverlay}
-          >
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M2 12c1.5-2 3.5-2 5 0s3.5 2 5 0 3.5-2 5 0 3.5 2 5 0M2 18c1.5-2 3.5-2 5 0s3.5 2 5 0 3.5-2 5 0 3.5 2 5 0M2 6c1.5-2 3.5-2 5 0s3.5 2 5 0 3.5-2 5 0 3.5 2 5 0"/></svg>
-          </button>
-          <button
-            onClick={togglePirateZones}
-            className={`p-2 min-w-[32px] min-h-[32px] flex items-center justify-center rounded press transition-all ${
-              showPirateZones ? 'bg-danger-700/40 text-danger-200' : 'text-gold-400 hover:text-gold-200'
-            }`}
-            title="海盗区域"
-            aria-label="海盗区域"
-            aria-pressed={showPirateZones}
-          >
-            {/*
-              【海盗区域不能用"圆圈感叹号"】
-              原来那个图标是 circle + "!", 在 15px 下和"信息 / 警告"完全同形，
-              玩家看到底栏一排开关，认不出哪一个是海盗区。
-              换成骷髅：形状辨识度高（两个眼窝 + 下颌），语义直接。
-            */}
-            <Skull size={15} aria-hidden="true" />
-          </button>
-          <button
-            onClick={toggleVoyageRings}
-            className={`p-2 min-w-[32px] min-h-[32px] flex items-center justify-center rounded press transition-all ${
-              showVoyageRings ? 'bg-gold-700/40 text-gold-200' : 'text-gold-400 hover:text-gold-200'
-            }`}
-            /*
-              【悬停文案会过期，和断言一样】
-              这句原来写的是「约 5 / 10 天能到多远」——那是**第一版**的固定两圈。
-              后来改成 `pickRingDays` 按缩放从 [1,2,3,5,7,10,15,20,30] 里挑
-              "能看全的那几圈"（固定 5/10 天时 10 天圈整个跑出画面、连标签都看不见）。
-              于是悬停提示在描述一个已经不存在的实现：玩家放大到能做近海决策时，
-              画出来的可能是 1/2 天圈，而提示说 5/10。
-              现在只说它会随缩放变，不写死天数。
-            */
-            title="航程圈（几天能到多远；天数随缩放变）"
-            aria-label="航程圈"
-            aria-pressed={showVoyageRings}
-            data-testid="toggle-voyage-rings"
-          >
-            {/* 同心圆：与外圈开关的"风/洋流/骷髅"形状区分得开 */}
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-              <circle cx="12" cy="12" r="3" />
-              <circle cx="12" cy="12" r="7.5" strokeDasharray="3 3" />
-              <circle cx="12" cy="12" r="10.5" strokeDasharray="2 4" opacity="0.6" />
-            </svg>
-          </button>
+          {layerToggles}
           <div className="hidden md:block w-px h-4 bg-gold-600/45" />
           <SoundToggle />
           <div className="hidden md:block w-px h-4 bg-gold-600/45" />
