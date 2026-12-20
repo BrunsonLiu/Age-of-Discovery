@@ -7195,6 +7195,17 @@ console.log('== 57. 3D 点击判定：手指抖动不该让航向设不上 ==')
   const at6 = big.filter((s) => s.rank <= rankMaxForZoom(6)).length
   assert(at6 > at4 * 1.8,
     `放大到 zoom 6 必须明显更密（zoom4 ${at4} 个 → zoom6 ${at6} 个，要求 ≥1.8×）`)
+
+  /*
+   * 【第 38 轮：默认 zoom 5 一屏不能比 zoom 4 一屏空太多】
+   * 符号是屏幕固定像素，放大一级一屏盖住的地面只有 1/4 —— 所以"一屏多满"
+   * 正比于 rank/4^(z-4)。旧表 z5=0.19 只有 z4 屏的 0.37 倍，默认视角整块
+   * 羊皮纸是空的（截图 u38_before/02_iberia_z5）。这条守"z5 屏 ≥ z4 屏的 0.6 倍"，
+   * 即 at5/4 ≥ 0.6·at4 → at5 ≥ 2.4·at4。
+   */
+  const at5 = big.filter((s) => s.rank <= rankMaxForZoom(5)).length
+  assert(at5 >= at4 * 2.4,
+    `默认 zoom 5 一屏不能比 zoom 4 空太多（zoom4 ${at4} 个，zoom5 ${at5} 个，要求 zoom5 ≥ 2.4×zoom4）`)
 }
 
 
