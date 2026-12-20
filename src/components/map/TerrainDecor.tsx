@@ -37,28 +37,42 @@ import { whenMapDrawn } from '@/utils/mapReady'
 
 const TERRAIN_PANE = 'terrainPane'
 
-/** 山：三角形 + 右半暗面 + 雪顶，模仿古地图的笔触（26×19，锚点在底边中心） */
+/**
+ * 山：双坡明暗 + 山脊线 + 雪顶，模仿古地图的笔触（26×19，锚点在底边中心）。
+ *
+ * 【为什么拆成左亮坡 / 右暗坡两整面】原来是「整座山一个平涂色 + 右侧一条窄暗带」，
+ * 2 倍放大下读起来仍是一枚剪下来的三角纸片：没有受光面，也没有山脊。
+ * 把两坡从峰顶各铺到山脚（各占一半），再补一笔山脊线，符号才有体积。
+ */
 const PEAK = {
   body: 'M2 18 L13 1 L24 18 Z',
-  shade: 'M13 1 L24 18 L15 18 Z',
+  lit: 'M13 1 L2 18 L13 18 Z',
+  shade: 'M13 1 L24 18 L13 18 Z',
   snow: 'M9.2 7.6 L13 1 L16.8 7.6 Z',
+  ridge: 'M13 1.2 L13 11.5',
 }
 
-/** 树：小圆锥 + 树干（14×19，锚点在底边中心） */
+/** 树：两层针叶 + 受光面 + 树干（14×19，锚点在底边中心） */
 const TREE = {
-  body: 'M7 1 L13 15 L1 15 Z',
-  shade: 'M7 1 L13 15 L8.2 15 Z',
-  trunk: { x: 5.9, y: 14.4, w: 2.2, h: 3.4 },
+  lower: 'M7 4 L13 15.5 L1 15.5 Z',
+  lowerLit: 'M7 4 L1 15.5 L7 15.5 Z',
+  upper: 'M7 0.5 L11.4 9.4 L2.6 9.4 Z',
+  upperLit: 'M7 0.5 L2.6 9.4 L7 9.4 Z',
+  trunk: { x: 5.9, y: 15, w: 2.2, h: 3.2 },
 }
 
 /** Path2D 只建一次。SVG path 字符串可以直接喂给 Path2D 构造函数。 */
 function makePaths() {
   return {
     peakBody: new Path2D(PEAK.body),
+    peakLit: new Path2D(PEAK.lit),
     peakShade: new Path2D(PEAK.shade),
     peakSnow: new Path2D(PEAK.snow),
-    treeBody: new Path2D(TREE.body),
-    treeShade: new Path2D(TREE.shade),
+    peakRidge: new Path2D(PEAK.ridge),
+    treeLower: new Path2D(TREE.lower),
+    treeLowerLit: new Path2D(TREE.lowerLit),
+    treeUpper: new Path2D(TREE.upper),
+    treeUpperLit: new Path2D(TREE.upperLit),
   }
 }
 
@@ -86,6 +100,12 @@ function drawPeakAt(
   ctx.translate(x - 13 * scale, y - 18 * scale)
   ctx.scale(scale, scale)
 
+  // 山脚落影：让符号"踩"在羊皮纸上，而不是浮在纸面上
+  ctx.fillStyle = faded ? 'rgba(86,60,28,0.09)' : 'rgba(86,60,28,0.15)'
+  ctx.beginPath()
+  ctx.ellipse(13, 18, 12.2, 2.2, 0, 0, Math.PI * 2)
+  ctx.fill()
+
   // 肩峰整体后退一档：更淡、描边更细，读作"后面那座矮一点的山"
   ctx.fillStyle = faded ? 'rgba(146,116,72,0.66)' : 'rgba(138,106,62,0.72)'
   ctx.strokeStyle = faded ? 'rgba(63,44,20,0.60)' : 'rgba(63,44,20,0.75)'
@@ -94,13 +114,59 @@ function drawPeakAt(
   ctx.fill(paths.peakBody)
   ctx.stroke(paths.peakBody)
 
-  ctx.fillStyle = faded ? 'rgba(63,44,20,0.24)' : 'rgba(63,44,20,0.34)'
+  // 左坡受光、右坡背光：两面各从峰顶铺到山脚，平涂三角这才有了体积
+  ctx.fillStyle = faded ? 'rgba(255,242,208,0.09)' : 'rgba(255,242,208,0.15)'
+  ctx.fill(paths.peakLit)
+  ctx.fillStyle = faded ? 'rgba(63,44,20,0.20)' : 'rgba(63,44,20,0.30)'
   ctx.fill(paths.peakShade)
+
+  // 山脊线：从峰顶落向山脚的一笔，把两坡分开
+  ctx.strokeStyle = faded ? 'rgba(63,44,20,0.20)' : 'rgba(63,44,20,0.28)'
+  ctx.lineWidth = 0.7
+  ctx.lineCap = 'round'
+  ctx.stroke(paths.peakRidge)
 
   if (snow) {
     ctx.fillStyle = 'rgba(247,240,216,0.75)'
     ctx.fill(paths.peakSnow)
   }
+
+  ctx.restore()
+}
+
+/** 画一棵树。两层针叶 + 受光面 + 山脚落影（原来是单三角 + 树干） */
+function drawTreeAt(
+  ctx: CanvasRenderingContext2D,
+  paths: ReturnType<typeof makePaths>,
+  x: number,
+  y: number,
+  scale: number,
+) {
+  ctx.save()
+  ctx.translate(x - 7 * scale, y - 18 * scale)
+  ctx.scale(scale, scale)
+
+  ctx.fillStyle = 'rgba(86,60,28,0.12)'
+  ctx.beginPath()
+  ctx.ellipse(7, 17.4, 5.4, 1.5, 0, 0, Math.PI * 2)
+  ctx.fill()
+
+  ctx.fillStyle = 'rgba(91,107,54,0.62)'
+  ctx.strokeStyle = 'rgba(51,64,28,0.70)'
+  ctx.lineWidth = 0.9
+  ctx.lineJoin = 'round'
+  ctx.fill(paths.treeLower)
+  ctx.stroke(paths.treeLower)
+  ctx.fillStyle = 'rgba(190,206,128,0.18)'
+  ctx.fill(paths.treeLowerLit)
+
+  ctx.fill(paths.treeUpper)
+  ctx.stroke(paths.treeUpper)
+  ctx.fillStyle = 'rgba(190,206,128,0.20)'
+  ctx.fill(paths.treeUpperLit)
+
+  ctx.fillStyle = 'rgba(63,44,20,0.65)'
+  ctx.fillRect(TREE.trunk.x, TREE.trunk.y, TREE.trunk.w, TREE.trunk.h)
 
   ctx.restore()
 }
@@ -160,24 +226,7 @@ function drawSymbol(
     return
   }
 
-  ctx.save()
-  ctx.translate(x - 7 * scale, y - 18 * scale)
-  ctx.scale(scale, scale)
-
-  ctx.fillStyle = 'rgba(91,107,54,0.62)'
-  ctx.strokeStyle = 'rgba(51,64,28,0.70)'
-  ctx.lineWidth = 0.9
-  ctx.lineJoin = 'round'
-  ctx.fill(paths.treeBody)
-  ctx.stroke(paths.treeBody)
-
-  ctx.fillStyle = 'rgba(51,64,28,0.30)'
-  ctx.fill(paths.treeShade)
-
-  ctx.fillStyle = 'rgba(63,44,20,0.65)'
-  ctx.fillRect(TREE.trunk.x, TREE.trunk.y, TREE.trunk.w, TREE.trunk.h)
-
-  ctx.restore()
+  drawTreeAt(ctx, paths, x, y, scale)
 }
 
 export default function TerrainDecor({ geojson }: { geojson: GeoJSON.GeoJsonObject }) {

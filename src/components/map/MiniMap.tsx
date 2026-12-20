@@ -1,5 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { useMap } from 'react-leaflet'
+import { ports } from '@/data/ports'
+import { useGameStore } from '@/store/useGameStore'
 
 /**
  * 右上角小地图：全世界轮廓 + 当前视野框，点击可跳转。
@@ -137,6 +139,23 @@ function drawLand(ctx: CanvasRenderingContext2D, geojson: GeoJSON.GeoJsonObject)
   ctx.lineWidth = 0.9
   ctx.lineJoin = 'round'
   ctx.stroke()
+
+  /*
+   * 港口点：小地图原来只有「海 + 陆」两块色，读起来是一张地形缩略图，
+   * 不像在用的航海仪表 —— 上面没有任何"你在哪、能靠哪"的锚点。
+   * 21 座港各钉一颗 1.3px 的暖金点（带深色细边，在亮陆与暗海上都立得住）：
+   * 只画一次（跟陆地图层同一张 canvas，数据到达时画），不增加每帧成本。
+   */
+  for (const p of ports) {
+    const { x, y } = project(p.longitude, p.latitude)
+    ctx.beginPath()
+    ctx.arc(x, y, 1.3, 0, Math.PI * 2)
+    ctx.fillStyle = '#f7e8b8'
+    ctx.fill()
+    ctx.strokeStyle = 'rgba(61, 40, 16, 0.9)'
+    ctx.lineWidth = 0.55
+    ctx.stroke()
+  }
 }
 
 export default function MiniMap({ land }: { land: GeoJSON.GeoJsonObject | null }) {
@@ -222,6 +241,29 @@ export default function MiniMap({ land }: { land: GeoJSON.GeoJsonObject | null }
       ctx.strokeStyle = '#f7e8b8'
       ctx.lineWidth = 2
       ctx.strokeRect(p1.x + 1, p1.y + 1, w - 2, h - 2)
+
+      /*
+       * 船位：小地图第二大缺口 —— 之前只有「视口框」，没有「你在哪儿」。
+       * 一颗 2.2px 的亮金点 + 一圈深色底，压在视口框里也读得出；
+       * 位置直接读 store（跟 VintageMapOverlay 同一套：不订阅 shipPosition 的
+       * React 值，而是 subscribe 后 rAF 合并重绘 —— 航行中 shipPosition 每帧
+       * 都在变，不能让整张小图跟着每帧重画两次）。
+       */
+      const pos = useGameStore.getState().shipPosition
+      if (pos) {
+        const s = project(pos[1], pos[0])
+        ctx.beginPath()
+        ctx.arc(s.x, s.y, 3.4, 0, Math.PI * 2)
+        ctx.fillStyle = 'rgba(12, 8, 4, 0.62)'
+        ctx.fill()
+        ctx.beginPath()
+        ctx.arc(s.x, s.y, 2.1, 0, Math.PI * 2)
+        ctx.fillStyle = '#ffe9a8'
+        ctx.fill()
+        ctx.strokeStyle = '#3d2810'
+        ctx.lineWidth = 0.8
+        ctx.stroke()
+      }
     }
 
     // 首帧的 getBounds() 可能还是"整个世界"（地图尚未完成初始化），
@@ -230,8 +272,20 @@ export default function MiniMap({ land }: { land: GeoJSON.GeoJsonObject | null }
     requestAnimationFrame(paint)
     map.whenReady(paint)
     map.on('move zoom resize', paint)
+    /*
+     * 船位变化：state 任何字段变了都会回调，这里只在下一帧合并重画一次
+     * （paint 本身只是 clearRect + 两个 strokeRect + 一个点，代价极小）。
+     */
+    let sched = 0
+    const onStore = () => {
+      if (sched) return
+      sched = requestAnimationFrame(() => { sched = 0; paint() })
+    }
+    const unsub = useGameStore.subscribe(onStore)
     return () => {
       map.off('move zoom resize', paint)
+      cancelAnimationFrame(sched)
+      unsub()
     }
   }, [map])
 

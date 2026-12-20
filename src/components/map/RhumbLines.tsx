@@ -36,23 +36,65 @@ const BAND_OPACITY = [0.125, 0.11, 0.092]
  * 偏半个图标，那些"量出来的方位"在视觉上就不成立了。
  */
 function roseIcon() {
-  const S = 124
+  /*
+   * 【为什么从「一个 32 角星 + 两个圈」换成真正的波托兰罗经花】
+   * 原来那版只有一个轮廓多边形：32 个等色尖角 + 两道圆环，低倍看像一个齿轮。
+   * 古海图上的罗经花是**明暗分半的 16 方位星**：主方位（N/E/S/W）最长、
+   * 半方位次之、间方位最短，每个尖角由中心到尖顶分成一亮一暗两半，
+   * 外面套一圈刻度环 —— 形状里自带"量方位"的语义。
+   *
+   * 全部用半透明海蓝（#a8c6dc）+ 一点点暖金（北向）画：它是**底纹**，
+   * 压在航线网之上、陆地之下，不能比港口名或航路更抢眼。
+   */
+  const S = 140
   const c = S / 2
-  // 16 方位星：长短交替，长的到 r=44、短的到 r=30
-  let star = ''
+  const pt = (a: number, r: number) => `${(c + Math.cos(a) * r).toFixed(2)},${(c + Math.sin(a) * r).toFixed(2)}`
+
+  // 16 方位：主方位(i%4==0)最长，半方位(i%2==0)次之，间方位最短
+  let paths = ''
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2 - Math.PI / 2
+    const prime = i % 4 === 0
+    const half = i % 2 === 0
+    const r = prime ? 60 : half ? 44 : 30
+    const shoulder = half ? 6.2 : 4.6
+    const spread = half ? 0.155 : 0.115
+    const tip = pt(a, r)
+    const sl = pt(a - spread, shoulder)
+    const sr = pt(a + spread, shoulder)
+    const lit = prime ? 0.28 : half ? 0.17 : 0.10
+    const dark = prime ? 0.08 : half ? 0.05 : 0.03
+    // 左半（受光）与右半（背光）各一个三角
+    paths += `<path d="M${c},${c} L${sl} L${tip} Z" fill="#a8c6dc" fill-opacity="${lit}" />`
+    paths += `<path d="M${c},${c} L${tip} L${sr} Z" fill="#06121c" fill-opacity="${dark}" />`
+    paths += `<path d="M${c},${c} L${sl} L${tip} L${sr} Z" fill="none" stroke="#a8c6dc" stroke-width="${prime ? 0.75 : 0.5}" opacity="${prime ? 0.58 : 0.42}" stroke-linejoin="round" />`
+  }
+
+  // 北向：尖顶外一颗小菱形（暖金，整张图里唯一的暖色点）
+  const northTip = pt(-Math.PI / 2, 66)
+  const northL = pt(-Math.PI / 2 - 0.085, 62)
+  const northR = pt(-Math.PI / 2 + 0.085, 62)
+  const northCore = pt(-Math.PI / 2, 62)
+
+  // 刻度环：外圈 32 道短刻度（每 11.25° 一道），主方位那道略长
+  let ticks = ''
   for (let i = 0; i < 32; i++) {
     const a = (i / 32) * Math.PI * 2 - Math.PI / 2
-    const r = i % 2 === 0 ? 58 : 40
-    star += `${i === 0 ? 'M' : 'L'}${(c + Math.cos(a) * r).toFixed(2)},${(c + Math.sin(a) * r).toFixed(2)} `
+    const inner = i % 4 === 0 ? 62.5 : 64
+    const cos = Math.cos(a)
+    const sin = Math.sin(a)
+    ticks += `<line x1="${(c + cos * inner).toFixed(2)}" y1="${(c + sin * inner).toFixed(2)}" x2="${(c + cos * 66).toFixed(2)}" y2="${(c + sin * 66).toFixed(2)}" stroke="#a8c6dc" stroke-width="${i % 4 === 0 ? 0.9 : 0.55}" opacity="${i % 4 === 0 ? 0.5 : 0.3}" />`
   }
-  star += 'Z'
 
   const html = `<div style="transform:translate(-50%,-50%)">
     <svg width="${S}" height="${S}" viewBox="0 0 ${S} ${S}" xmlns="http://www.w3.org/2000/svg">
-      <circle cx="${c}" cy="${c}" r="60" fill="none" stroke="#a8c6dc" stroke-width="1" opacity="0.55" />
-      <circle cx="${c}" cy="${c}" r="55" fill="none" stroke="#a8c6dc" stroke-width="0.6" opacity="0.32" />
-      <path d="${star}" fill="#a8c6dc" fill-opacity="0.10" stroke="#a8c6dc" stroke-width="0.7" opacity="0.55" />
-      <circle cx="${c}" cy="${c}" r="3.2" fill="none" stroke="#a8c6dc" stroke-width="0.9" opacity="0.7" />
+      <circle cx="${c}" cy="${c}" r="64" fill="none" stroke="#a8c6dc" stroke-width="0.9" opacity="0.5" />
+      <circle cx="${c}" cy="${c}" r="58" fill="none" stroke="#a8c6dc" stroke-width="0.5" opacity="0.28" />
+      ${ticks}
+      ${paths}
+      <path d="M${northTip} L${northR} L${northCore} L${northL} Z" fill="#e2c98d" fill-opacity="0.55" stroke="#e2c98d" stroke-width="0.5" opacity="0.75" />
+      <circle cx="${c}" cy="${c}" r="3.4" fill="#0d1a26" fill-opacity="0.35" stroke="#a8c6dc" stroke-width="0.9" opacity="0.75" />
+      <circle cx="${c}" cy="${c}" r="1.2" fill="#e2c98d" fill-opacity="0.55" />
     </svg>
   </div>`
 
