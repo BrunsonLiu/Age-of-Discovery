@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useRef } from 'react'
+import { Fragment, useEffect, useMemo, useReducer, useRef } from 'react'
 import { Polyline, Marker, useMap } from 'react-leaflet'
 import L from 'leaflet'
 import { useGameStore } from '@/store/useGameStore'
@@ -6,6 +6,7 @@ import { ports } from '@/data/ports'
 import { routes } from '@/data/routes'
 import { calculateBearing } from '@/utils/navigation'
 import { getRouteGeometry, toLatLngList } from '@/utils/routePath'
+import { runInIdleChunks } from '@/utils/idleChunks'
 
 function getDangerColor(level: number): string {
   if (level <= 2) return '#6b4a2a'
@@ -137,25 +138,51 @@ export function RouteLine() {
    * 与船实际行走用的是**同一个** buildRouteGeometry，
    * 所以玩家在图上看到的虚线，就是船要走的那条路。
    *
-   * 【为什么「只按 availableRoutes/portMap 变化重算」就够了】
+   * 【为什么「只补还没算过的」就够了】
    * 航线几何要靠海陆掩码做 A* 避陆，掩码没到位时算出来的是横穿陆地的直线。
    * 这里能放心缓存，是因为 MapView 保证**地图内容在几何有结论之后才挂载**
    * （见 MapView 的 mapReady 注释）：组件一挂载，算到的就已经是避陆后的真值。
+   *
+   * 【第 39 轮：为什么从 useMemo 改成「空闲分片 + ref」】
+   * 冷启动剖析（`_prof_boot28.mjs`，桌面 1440×900 不限速）里本组件的 useMemo 回调
+   * 在挂载那一帧同步跑掉了 8.9ms 的 A*（`an <- (anon):133:649 <- useMemo`），
+   * 同一帧里还叠着 NpcShips2D 的腿、Leaflet 首轮投影——单帧被顶成一条长任务。
+   * 现在：几何本体存在 ref（跨港口切换保留，同一个 route.id 的几何不随「在哪个港」变），
+   * 缺的那些交给 `runInIdleChunks` 在浏览器空闲时**一条一个**算，算完一条重渲染一次。
+   * 语义不变：同一个 `getRouteGeometry`、同一份输入、同一张 geomCache；
+   * 只是把 A* 从「挂载那一帧」挪到「首屏画完之后的空闲」。
+   * 选中的那条排最前（点选时通常候选线早已算完 → 缓存命中，立刻在下一片给出）。
    */
-  const routeGeometries = useMemo(() => {
-    const map = new Map<number, [number, number][]>()
-    for (const route of availableRoutes) {
-      const fromPort = portMap.get(route.fromPortId)
-      const toPort = portMap.get(route.toPortId)
-      if (!fromPort || !toPort) continue
-      const geom = getRouteGeometry(
-        [fromPort.latitude, fromPort.longitude],
-        [toPort.latitude, toPort.longitude],
-      )
-      map.set(route.id, toLatLngList(geom))
+  const geomStoreRef = useRef(new Map<number, [number, number][]>())
+  const [, bumpGeoms] = useReducer((n: number) => n + 1, 0)
+  useEffect(() => {
+    const store = geomStoreRef.current
+    const missing = availableRoutes.filter((r) => {
+      if (store.has(r.id)) return false
+      return !!(portMap.get(r.fromPortId) && portMap.get(r.toPortId))
+    })
+    if (missing.length === 0) return
+    const selectedId = currentRoute?.id
+    missing.sort((a, b) => Number(b.id === selectedId) - Number(a.id === selectedId))
+    function* work(): Generator<void, void, void> {
+      // 第一口先让出：runInIdleChunks 会在调用时同步跑第一个 next()，不能在这里开算
+      yield
+      for (const route of missing) {
+        const fromPort = portMap.get(route.fromPortId)
+        const toPort = portMap.get(route.toPortId)
+        if (!fromPort || !toPort) continue
+        const geom = getRouteGeometry(
+          [fromPort.latitude, fromPort.longitude],
+          [toPort.latitude, toPort.longitude],
+        )
+        store.set(route.id, toLatLngList(geom))
+        bumpGeoms()
+        yield
+      }
     }
-    return map
-  }, [availableRoutes, portMap])
+    return runInIdleChunks(work(), () => {})
+  }, [availableRoutes, portMap, currentRoute?.id])
+  const routeGeometries = geomStoreRef.current
 
   return (
     <>

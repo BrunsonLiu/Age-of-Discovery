@@ -58,9 +58,29 @@
  *   - 判"外面"要求超出视口 **16px 等效**的余量（`_pxBounds` 按 `_clickTolerance`
  *     最多膨胀 10px + weight/2，余量必须盖住它）。
  *
- * 【A/B 开关（只在 dev / 剖析版认）】`?vecperf=off|nocull|nomemo|nopre|noclip`
+ * 【补丁八：同视角状态不重算（第 39 轮）】
+ * 平移/缩放后 Leaflet 会把每个 path 重跑一遍 `_clipPoints` → `_simplifyPoints` →
+ * `pointsToPath` → `setAttribute('d')`。剖析版实测（1440×900，z5 连续平移 100 帧）：
+ *   `_clipPoints` 系列 857+117+52ms、`SimplifyDP` 420ms、`setAttribute` 157ms、
+ *   `_updatePoly` 79ms —— 帧间隔 p50 150ms（6.6fps），z3 更差到 534ms（1.9fps）。
+ * 两条「输入完全一样 → 输出逐字一样」的捷径：
+ *   八 a（图层）：`_update` 的输入只有 (zoom, pixelOrigin, 渲染器裁剪框, 几何, 线宽)，
+ *     后两者变了 `_convertLatLngs` / `setStyle` 已经清了记忆；前三者与上次 `origUpdate`
+ *     逐位相同就直接返回（`d` 逐字相同）。Leaflet 一次 `_resetView` 会连跑两轮
+ *     `_updatePaths`（moveend 一轮、viewreset 再逐层 `_reset` 一轮），第二轮因此全部命中。
+ *   八 b（渲染器）：纯平移只挪 mapPane（pixelOrigin 不变，`d` 的坐标系不动，SVG 靠
+ *     viewBox 平移）。只要**新视口仍落在上一次裁剪用的框里**（框 = 视口 ± padding），
+ *     旧 `d` 在可见区域里就是完整的 → `SVG._updatePaths` 整轮跳过。
+ *     留 1px 余量；超出裁剪框照旧重裁，`_bounds` 保持新值。
+ *   八 c（渲染器）：连同 `SVG._update` 一起跳过（不写 viewBox/setPosition —— 实测只跳 b
+ *     仍 150ms/帧，因为整层 SVG 会重新光栅化；跳 c 后 z5 p50 33ms）。
+ *   八 d：SVG 渲染器 padding 0.1 → 0.2（边距 144×90 → 288×180px，松手/连续平移不易出框）。
+ *   八 e（登记）：`onAdd` 里 `_update()` 先于 `update` 监听器绑定，首次登记的缝由
+ *     `_update` 包装补记；`Path.onAdd` 换新 `<path>` 节点时清空记忆，避免新节点没 `d`。
+ *
+ * 【A/B 开关（只在 dev / 剖析版认）】`?vecperf=off|nocull|nomemo|nopre|noclip|noupdate`
  * 三个补丁可以单独关，出视觉差异时一眼看出是哪一半的责任；
- * `noclip` 是反向档（默认裁剪，加它才拿掉裁剪，见补丁五）。
+ * `noclip` 是反向档（默认裁剪，加它才拿掉裁剪，见补丁五）；`noupdate` 关补丁八。
  * 另有补丁六（内联投影）、补丁七（预筛放开 + DEFERRED 清 d）、补丁四（同视角平移不重写）默认开。
  */
 import L from 'leaflet'
@@ -81,6 +101,11 @@ type VecPath = {
   _upZ?: number
   _upX?: number
   _upY?: number
+  /** 上一次真正跑完 `origUpdate` 时渲染器裁剪框的四个边（补丁八 a：全等即 d 逐字相同） */
+  _ubx0?: number
+  _uby0?: number
+  _ubx1?: number
+  _uby1?: number
   options?: { weight?: number; stroke?: boolean; noClip?: boolean }
   _update: () => void
   _project: () => void
@@ -120,6 +145,21 @@ type Vp = {
 
 type VecRenderer = { _bounds?: L.Bounds; _vp?: Vp }
 
+/** SVG 渲染器上记录「上一次真正裁剪时用的框」与当时的视角（补丁八 b） */
+type SvgPerfProto = {
+  _map?: L.Map
+  _bounds?: L.Bounds
+  _vpZ?: number
+  _vpX?: number
+  _vpY?: number
+  _vpCx0?: number
+  _vpCy0?: number
+  _vpCx1?: number
+  _vpCy1?: number
+  _update: () => void
+  _updatePaths: () => void
+}
+
 /** 被预筛跳过的图层把 `_pkZ` 记成这个值（真实 zoom 不可能为负） */
 const DEFERRED = -1
 
@@ -151,12 +191,14 @@ const PROBE = import.meta.env.DEV || import.meta.env.VITE_PROBE === '1'
  * 出视觉差异时能一眼看出是哪一半的责任（写这个模块时就是这么定的责）。
  */
 const FLAG = PROBE && typeof location !== 'undefined'
-  ? (/[?&]vecperf=(off|nocull|nomemo|nopre|noclip)\b/.exec(location.search)?.[1] ?? '')
+  ? (/[?&]vecperf=(off|nocull|nomemo|nopre|noclip|noupdate)\b/.exec(location.search)?.[1] ?? '')
   : ''
 const OFF = FLAG === 'off'
 const NO_CULL = OFF || FLAG === 'nocull'
 const NO_MEMO = OFF || FLAG === 'nomemo'
 const NO_PRE = OFF || FLAG === 'nopre'
+/** 补丁八（同视角状态不重算）的总开关；`?vecperf=noupdate` 关掉做 A/B */
+const NO_UPD = OFF || FLAG === 'noupdate'
 /**
  * 全局 `noClip`（补丁五）**默认关闭**，只在 `?vecperf=noclip` 下打开做 A/B。
  * 实测（剖析版 5174）：它让拖图变便宜（`updated` 554→256），但缩放反而崩 ——
@@ -189,7 +231,11 @@ export function installVectorPerf(): void {
   const origSimplifyPoints = proto._simplifyPoints
 
   const detail: Record<string, number> = {}
-  const counters = { culled: 0, memoHit: 0, projected: 0, deferred: 0, updated: 0, fullHit: 0, detail }
+  const counters = {
+    culled: 0, memoHit: 0, projected: 0, deferred: 0, updated: 0, fullHit: 0,
+    /** 补丁八：同状态跳过的图层 `_update` 次数 / 整轮跳过的渲染器 `_updatePaths` 次数 / `SVG._update` 跳过的次数 */
+    sameState: 0, pathsSkip: 0, viewSkip: 0, detail,
+  }
   if (PROBE && typeof window !== 'undefined') {
     ;(window as unknown as { __vecPerf?: typeof counters }).__vecPerf = counters
   }
@@ -198,7 +244,35 @@ export function installVectorPerf(): void {
     this._pkZ = undefined // 几何换了 → 投影记忆作废（见文件头"补丁二"）
     this._upFull = undefined
     this._upZ = undefined
+    this._ubx0 = undefined
     return origConvert.call(this, latlngs)
+  }
+  /*
+   * 重新挂载 = 换一个新的 `<path>` 节点（`Path.onAdd` → `_initPath` 里 `create('path')`），
+   * 但补丁的记忆挂在**图层对象**上。
+   * 第 39 轮实测（map-legibility 抓到的）：同一图层 remove → add 后 `_project` 命中
+   * 投影记忆、`_update` 命中补丁八的 sameState 记忆 → 双双 return，新节点没写 `d`，
+   * 陆地 9 条合并 path 全是空属性（开发档 StrictMode 双跑 effect 就会触发；
+   * 卸载再挂载的图层同理）。进 `onAdd` 一律清空记忆，让新节点按当前视野从头画。
+   */
+  {
+    const pathProto = L.Path.prototype as unknown as {
+      onAdd: (map: L.Map) => void
+      _pkZ?: number
+      _upZ?: number
+      _upFull?: boolean
+      _ubx0?: number
+    }
+    const origPathOnAdd = pathProto.onAdd
+    pathProto.onAdd = function (this: {
+      _pkZ?: number; _upZ?: number; _upFull?: boolean; _ubx0?: number
+    }, map: L.Map) {
+      this._pkZ = undefined
+      this._upZ = undefined
+      this._upFull = undefined
+      this._ubx0 = undefined
+      return origPathOnAdd.call(this, map)
+    }
   }
   // 线宽变了 → 裁剪框外扩量（weight）与 _pxBounds 的 clickTolerance 都跟着变，两条记忆都作废
   {
@@ -209,12 +283,13 @@ export function installVectorPerf(): void {
       _pkZ?: number
     }
     const origSetStyle = pathProto.setStyle
-    pathProto.setStyle = function (this: { options?: { weight?: number }; _upFull?: boolean; _upZ?: number; _pkZ?: number }, style: unknown) {
+    pathProto.setStyle = function (this: { options?: { weight?: number }; _upFull?: boolean; _upZ?: number; _ubx0?: number; _pkZ?: number }, style: unknown) {
       const before = this.options?.weight
       const r = origSetStyle.call(this, style)
       if (this.options?.weight !== before) {
         this._upFull = undefined
         this._upZ = undefined
+        this._ubx0 = undefined
         this._pkZ = undefined
       }
       return r
@@ -380,6 +455,7 @@ export function installVectorPerf(): void {
           if (PROBE) counters.culled++
           this._upFull = false
           this._upZ = undefined
+          this._ubx0 = undefined
           // 上一帧的 d 是按旧缩放画的：留在新缩放的坐标里会错位，清成退化路径（只清一次）
           if ((this._parts?.length ?? 0) > 0) {
             this._parts = []
@@ -391,6 +467,22 @@ export function installVectorPerf(): void {
       }
       const bounds = this._renderer?._bounds
       const px = this._pxBounds
+      /*
+       * 补丁八 a：输入全同（zoom + pixelOrigin + 渲染器裁剪框 + 线宽几何未变） →
+       * 这次 `_update` 做出来的 `d` 与上一次逐字相同，直接跳过。
+       * 典型命中：一次视角变化里 Leaflet 连跑的两轮 `_updatePaths`（moveend + viewreset）。
+       */
+      if (!NO_UPD && bounds && this._upZ !== undefined
+        && this._ubx0 === bounds.min.x && this._uby0 === bounds.min.y
+        && this._ubx1 === bounds.max.x && this._uby1 === bounds.max.y) {
+        const map = this._map
+        const originNow = map.getPixelOrigin()
+        if (originNow && this._upZ === map.getZoom()
+          && this._upX === originNow.x && this._upY === originNow.y) {
+          if (PROBE) counters.sameState++
+          return
+        }
+      }
       // 上一轮就没画出任何东西 + 这一轮仍在视口外 → 写下去也还是一条退化路径
       // 外扩余量只给 Polygon（`Polygon._clipPoints` 把裁剪框按 weight 外扩），
       // Polyline 用的是紧框（差一个 weight 的余量会让贴边线每轮都白跑一次 `_update`）
@@ -471,10 +563,125 @@ export function installVectorPerf(): void {
         this._upZ = zoom2
         this._upX = origin2.x
         this._upY = origin2.y
+        if (b2) {
+          this._ubx0 = b2.min.x
+          this._uby0 = b2.min.y
+          this._ubx1 = b2.max.x
+          this._uby1 = b2.max.y
+        } else {
+          this._ubx0 = undefined
+        }
       } else {
         this._upZ = undefined
+        this._ubx0 = undefined
       }
       return
+    }
+  }
+
+  /*
+   * 补丁八 b：渲染器级整轮跳过（见文件头"补丁八"）。
+   *
+   * 只挂在 `L.SVG.prototype`（Canvas 渲染器有自己的 `_updatePaths`，不受影响）。
+   * `SVG._update` 每次都会先更新 `_bounds` 与 viewBox 再 fire('update')，
+   * 所以跳过 `_updatePaths` 后画面平移依旧正确，只是不再重写 `d`。
+   */
+  if (!NO_UPD) {
+    const svgProto = (L as unknown as { SVG?: { prototype: SvgPerfProto & { options?: { padding?: number } } } }).SVG?.prototype
+    /*
+     * 补丁八 d：SVG 渲染器的裁剪框外扩量 padding 0.1 → 0.2（只影响 SVG 自己的 options）。
+     * 补丁八 b/c 的「免费平移」只在可见区域还落在裁剪框里时成立，框 = 视口 ± padding。
+     * 0.1 时 1440×900 的边距只有 144×90px —— 拖一下、连续平移四十几帧就出框，
+     * 出框那一帧要把所有可见 path 重裁 + 整层重新光栅化（剖析版实测 z3 一帧 433ms）。
+     * 0.2 → 288×180px：一般拖拽（半个屏内）松手不触发重裁，连续平移 90 帧 3px/帧
+     * （270px）也不再中途出框；而出框时的重裁成本几乎不变（框 1.56×面积对应
+     * 只多保留边界附近一圈顶点，实测见 .workbuddy/_motion39.mjs after3 / 缩放行）。
+     */
+    if (svgProto && svgProto.options) {
+      if (!Object.prototype.hasOwnProperty.call(svgProto, 'options')) svgProto.options = { ...svgProto.options }
+      svgProto.options.padding = 0.2
+    }
+    if (svgProto && typeof svgProto._updatePaths === 'function') {
+      /** 新视口（可见区域，layer 坐标）是否整块落在「上一次真正裁剪时用的框」里 */
+      const visibleStillInside = (r: SvgPerfProto): boolean => {
+        const map = r._map
+        if (!map || !r._bounds) return false
+        if (r._vpCx0 === undefined || r._vpCy0 === undefined
+          || r._vpCx1 === undefined || r._vpCy1 === undefined) return false
+        const origin = map.getPixelOrigin()
+        if (!origin || r._vpZ !== map.getZoom() || r._vpX !== origin.x || r._vpY !== origin.y) return false
+        const size = map.getSize()
+        const tl = map.containerPointToLayerPoint(L.point(0, 0))
+        // 留 1px 取整余量（裁剪边界含端点，见文件头）
+        return tl.x >= r._vpCx0 + 1 && tl.y >= r._vpCy0 + 1
+          && tl.x + size.x <= r._vpCx1 - 1 && tl.y + size.y <= r._vpCy1 - 1
+      }
+      const record = (r: SvgPerfProto): void => {
+        const map = r._map
+        const o2 = map?.getPixelOrigin()
+        const b2 = r._bounds
+        if (map && o2 && b2) {
+          r._vpZ = map.getZoom()
+          r._vpX = o2.x
+          r._vpY = o2.y
+          r._vpCx0 = b2.min.x
+          r._vpCy0 = b2.min.y
+          r._vpCx1 = b2.max.x
+          r._vpCy1 = b2.max.y
+        } else {
+          r._vpZ = undefined
+        }
+      }
+      /*
+       * 补丁八 c：`SVG._update` 整步跳过。
+       * 只跳过 `_updatePaths` 还不够——实测（剖析版 1440×900，z5）JS 已经从
+       * 857ms 掉到近 0，但帧间隔仍是 150ms：`SVG._update` 每帧还在写
+       * `container.setAttribute('viewBox', ...)` 和 `setPosition(container, b.min)`，
+       * 浏览器于是把整层 SVG 重新光栅化（z3 全-world 海岸线要 450ms/帧）。
+       * 可见区域还在旧裁剪框里时，`d`、容器位置、viewBox **全都不用动**：
+       * mapPane 自己带着 CSS transform 平移（拖拽中本来就是这条路径，60fps），
+       * 裁剪框也覆盖得住新视口 → 直接 return，一个 DOM 属性都不写。
+       * 代价：`renderer._bounds` 保留旧值（= 旧裁剪框，仍包住可见区）——
+       * 与 DOM 上真正用的裁剪框一致；超出边距时照常走原版 `_update` 更新。
+       */
+      if (typeof svgProto._update === 'function') {
+        const origSvgUpdate = svgProto._update
+        svgProto._update = function (this: SvgPerfProto) {
+          if (visibleStillInside(this)) {
+            if (PROBE) counters.viewSkip++
+            return
+          }
+          origSvgUpdate.call(this)
+          /*
+           * 首次登记（第 39 轮 e2e 抓到的缝）：`Renderer.onAdd` 的顺序是
+           * `this._update(); this.on('update', this._updatePaths, this);`
+           * —— 挂载时第一次 `_update` 触发 'update' 时监听器还没绑上，
+           * 所以 `_updatePaths` 包装根本没跑过、`record` 一直没执行；
+           * 图层各自 `onAdd` 时直接画 d，也不经过渲染器的 'update'。
+           * 结果：**第一次** moveend 时 `_vp*` 还是空的 → 照旧全量重裁一次
+           * （玩家第一次拖地图/松手就是那 100~400ms 的卡顿），之后才进快路。
+           * 在 `_update` 包装里补一次登记：原版返回时若正处于缩放动画且已有
+           * `_bounds`，`SVG._update` 会直接 return（上面那两行没有真正按当前
+           * zoom 重算），这种状态不能当"已按此状态裁剪过"记进去。
+           */
+          const mp = this._map as unknown as { _animatingZoom?: boolean } | undefined
+          if (!(mp && mp._animatingZoom && this._bounds)) record(this)
+        }
+      }
+      const origUpdatePaths = svgProto._updatePaths
+      svgProto._updatePaths = function (this: SvgPerfProto) {
+        const map = this._map
+        if (!map || !this._bounds) {
+          this._vpZ = undefined
+          return origUpdatePaths.call(this)
+        }
+        if (visibleStillInside(this)) {
+          if (PROBE) counters.pathsSkip++
+          return
+        }
+        origUpdatePaths.call(this)
+        record(this)
+      }
     }
   }
 }

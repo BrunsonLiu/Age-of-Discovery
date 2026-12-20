@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Marker, Polyline, useMap } from 'react-leaflet'
 import L from 'leaflet'
 import { ports } from '@/data/ports'
 import { routes } from '@/data/routes'
 import { shipSprite } from '@/data/shipSprites'
 import { getRouteGeometry } from '@/utils/routePath'
+import { runInIdleChunks } from '@/utils/idleChunks'
 import { NPC_LEGS, NPC_SPEED_NM, npcLegAt, npcPose, type NpcShipKind } from '@/utils/npcShips'
 import { wakeNmForScreen, wakePolyline } from '@/utils/shipWake'
 import { pxPerNmAt } from '@/utils/mapScale'
@@ -69,20 +70,35 @@ export default function NpcShips2D() {
    * **地图内容在几何有结论之后才挂载**（见 MapView 的 mapReady 注释）。
    * 掩码到位前的那条直线几何根本不会进入这个组件——
    * 它一挂载就已经是避陆后的真值（实测 439 → 781 海里，第一条差 78%）。
+   *
+   * 【第 39 轮：挂载那一帧不再同步跑这几条 A*】
+   * stage3 挂载时整棵地图子树刚提交完（首轮投影/挂载都在那一帧），这里再用 useMemo
+   * 同步算 NPC_LEGS 的 A*，等于把长任务又叠厚一层。改成 state 初始为空、
+   * `runInIdleChunks` 空闲时**一条一片**地算，全部算完一次性 `setLegs`
+   * （不逐条上屏：e2e `geometry-ready` 要看到的是完整的四条腿）。
+   * 几何来源不变（同一个 `getRouteGeometry`），只是时机从「挂载帧」挪到「空闲片」。
    */
-  const legs = useMemo(() => {
-    const out: { geom: ReturnType<typeof getRouteGeometry>; phase0: number; kind: NpcShipKind }[] = []
-    for (let i = 0; i < NPC_LEGS.length; i++) {
-      const r = routes.find(x => x.id === NPC_LEGS[i].routeId)
-      if (!r) continue
-      const a = ports.find(p => p.id === r.fromPortId)
-      const b = ports.find(p => p.id === r.toPortId)
-      if (!a || !b) continue
-      const geom = getRouteGeometry([a.latitude, a.longitude], [b.latitude, b.longitude])
-      if (!(geom.totalNm > 0)) continue
-      out.push({ geom, phase0: NPC_LEGS[i].phase0, kind: NPC_LEGS[i].kind })
+  type Leg = { geom: ReturnType<typeof getRouteGeometry>; phase0: number; kind: NpcShipKind }
+  const [legs, setLegs] = useState<Leg[]>([])
+  useEffect(() => {
+    const out: Leg[] = []
+    function* work(): Generator<void, Leg[], void> {
+      // 第一口先让出（runInIdleChunks 会同步跑第一个 next()）
+      yield
+      for (let i = 0; i < NPC_LEGS.length; i++) {
+        const r = routes.find(x => x.id === NPC_LEGS[i].routeId)
+        if (!r) continue
+        const a = ports.find(p => p.id === r.fromPortId)
+        const b = ports.find(p => p.id === r.toPortId)
+        if (!a || !b) continue
+        const geom = getRouteGeometry([a.latitude, a.longitude], [b.latitude, b.longitude])
+        if (!(geom.totalNm > 0)) continue
+        out.push({ geom, phase0: NPC_LEGS[i].phase0, kind: NPC_LEGS[i].kind })
+        yield
+      }
+      return out
     }
-    return out
+    return runInIdleChunks(work(), (final) => { setLegs(final) }, { sliceMs: 6, minSliceMs: 3 })
   }, [])
 
   /** 图标只建一次（每个商船一份，因为要各自旋转） */

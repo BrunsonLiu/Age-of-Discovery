@@ -87,34 +87,81 @@ console.log('=== ① 补丁装上了没有 ===')
 const hasCounter = await page.evaluate(() => !!window.__vecPerf)
 check(hasCounter, 'window.__vecPerf 存在（installVectorPerf 真的被调用过）')
 
-console.log('=== ② 一次 moveend：裁掉多少、真更新多少 ===')
+console.log('=== ② moveend：padding 边距内整轮跳过／超出边距照旧重裁 ===')
+// 等空闲分片挂出来的图层（候选航线 / 商船腿等）全部到齐并静置 1.5s：
+// 新 path 一挂上就自己 project + update，混进小步平移的账里会虚增 30~40 条（实测 37）。
+// 用 setTimeout 轮询 path 总数而不是 rAF —— headless 下 rAF 会谎报"已静默"。
+await page.waitForFunction(() => {
+  const n = window.__map2d.getPanes().mapPane.querySelectorAll('path').length
+  const w = window
+  if (w.__vecStableN !== n) { w.__vecStableN = n; w.__vecStableAt = performance.now(); return false }
+  return performance.now() - w.__vecStableAt > 1500
+}, { timeout: 20000, polling: 250 }).catch(() => {})
 // 【为什么要 `hasCounter ?` 而不是直接 evaluate】
 // 演练"删掉 install 调用会不会红"时，`window.__vecPerf` 不存在 → `p.culled` 直接
 // 抛 TypeError 崩栈，报表一条不出、只剩一段 Node 栈。判据红了但不是"检查失败"。
 // 缺前置条件就该记一次失败然后继续，这样红的时候还看得见后面几条的量。
+//
+// 【第 39 轮补丁八改了什么】以前任何 moveend 都会把所有 path 重裁一遍；现在
+// 纯平移只要新视口还落在「上一次裁剪用的框」（视口 ± 20% padding = 1440×900 下
+// 288×180px）里，就整轮跳过（`SVG._update` 直接 return：`viewSkip`++，一个 `d`、
+// 一次 viewBox 都不重写）。所以这里分两档量：
+//   ① 小步（60,40，在 padding 边距内）→ pathsSkip 跳、几乎不更新图层；
+//   ② 大步（360,240，两个方向都明显超出 288×180 边距）→ 必须重裁，culled 与 updated 都要跳
+//      （守旧语义仍在；原来的 260,180 正好卡在 y 方向 -1px 的取整余量上，判据不稳）。
 const move = !hasCounter ? null : await page.evaluate(async () => {
   const m = window.__map2d
   const frame = () => new Promise(r => requestAnimationFrame(r))
+  const delta = (a, b) => {
+    const out = {}
+    for (const k of Object.keys(a)) {
+      if (typeof a[k] === 'number' && typeof b[k] === 'number') out[k] = b[k] - a[k]
+    }
+    return out
+  }
+  const panEnd = async (x, y) => {
+    m._rawPanBy({ x, y })
+    m.fire('move')
+    for (let i = 0; i < 2; i++) await frame()
+    m.fire('moveend')
+    for (let i = 0; i < 3; i++) await frame()
+  }
   for (let i = 0; i < 4; i++) await frame()
   const p = window.__vecPerf
-  const before = { ...p }
-  m._rawPanBy({ x: 60, y: 40 })
-  m.fire('move')
-  for (let i = 0; i < 3; i++) await frame()
-  m.fire('moveend')
-  for (let i = 0; i < 3; i++) await frame()
-  return {
-    culled: p.culled - before.culled,
-    updated: p.updated - before.updated,
+  // 等空闲分片的几何（候选航线 / 商船腿）都挂完：新图层 onAdd 会自己 project/update，
+  // 不等到 `updated` 连续 8 帧不动就把它们算进小步平移的账里（实测虚增 36 条）。
+  let lastU = -1
+  for (let i = 0, stable = 0; i < 120 && stable < 8; i++) {
+    await frame()
+    if (p.updated === lastU) stable++
+    else { stable = 0; lastU = p.updated }
   }
+  const b0 = { ...p }
+  await panEnd(60, 40)
+  const small = delta(b0, p)
+  const b1 = { ...p }
+  await panEnd(360, 240)
+  const big = delta(b1, p)
+  // 回到原视角（不回到原处的话，后面的哈希对照会在另一个视野上取景，语义不变但不干净）
+  await panEnd(-420, -280)
+  return { small, big }
 })
-console.log(`  culled ${move?.culled ?? '—'} ／ updated ${move?.updated ?? '—'}`)
+console.log(`  小步平移：viewSkip +${move?.small.viewSkip ?? '—'} ／ pathsSkip +${move?.small.pathsSkip ?? '—'} ／ updated +${move?.small.updated ?? '—'} ／ culled +${move?.small.culled ?? '—'}`)
+console.log(`  大步平移：culled +${move?.big.culled ?? '—'} ／ updated +${move?.big.updated ?? '—'} ／ sameState +${move?.big.sameState ?? '—'}`)
+// 【为什么 updated 不是 0】moveend 时经纬网等组件会用新 key 重建自己的 Polyline
+// （实测每次小步平移新挂约 37 条：projected/updated +37、culled +3），那是新图层
+// 自带的 onAdd 开销，不是旧图层被重裁 —— 旧图层的重裁由 culled 暴露：
+// 小步 culled +3、大步 culled +145。所以判据看 viewSkip（7 个 SVG 渲染器全部整步跳过）
+// + culled 远小于大步 + updated 明显小于大步，而不是死卡 updated<=2。
+check(!!move && move.small.viewSkip >= 1 && move.small.culled <= 5
+  && move.big.updated > 0 && move.small.updated < move.big.updated / 2,
+  `padding 边距内的小步平移整轮跳过 path 重算（viewSkip ${move ? move.small.viewSkip : '无计数器'}，updated ${move ? move.small.updated : '—'}，culled ${move ? move.small.culled : '—'}）`)
 // 第 27 轮合并后：参与裁剪的图层从 3418 条降到约 205 条（陆地/岸浪/国界各自合并），
 // 跨屏合并层的 bbox 更粗 → 裁掉条数与更新条数不再是 89:11 的旧比例（实测 154 vs 128）。
 // 判据跟着改成「裁剪确实在裁、更新确实在更」，旧阈值保留在注释里可回溯。
-check(!!move && move.culled > 100, `一次 moveend 裁掉上百个视口外图层（实测 ${move ? move.culled : '无计数器'}）`)
-check(!!move && move.culled > 0 && move.updated > 0,
-  `裁剪与更新两个计数器都在跳（${move ? `${move.culled} vs ${move.updated}` : '无计数器'}）`)
+check(!!move && move.big.culled > 100, `超出 padding 边距的平移仍会裁掉上百个视口外图层（实测 ${move ? move.big.culled : '无计数器'}）`)
+check(!!move && move.big.culled > 0 && move.big.updated > 20,
+  `裁剪与更新两个计数器都在跳（${move ? `${move.big.culled} vs ${move.big.updated}` : '无计数器'}）`)
 
 console.log('=== ③ 缩放一级：投影记忆命中 + 远处图层先不投影 ===')
 const zoom = !hasCounter ? null : await page.evaluate(async () => {
@@ -178,8 +225,9 @@ check(stray.bad === 0, `没有整条几何被画到视口外 200px（越界 ${st
  *
  * 【金标准怎么取】先 zoom 一级（视口外的图层此刻全部被打票 DEFERRED），
  * 再平移出去（把其中一批**带进视口**）—— 这一路只走 `moveend`，没有一次 `viewreset`，
- * 正是"回头路"唯一能被用上的场景。**就在这一刻**取增量画面，然后 `fire('viewreset')`
- * 强制全部重投影，再取一次：后者一定把该画的都画了，是"正确答案"。
+ * 正是"回头路"唯一能被用上的场景。**就在这一刻**取增量画面，然后抹掉补丁的记忆
+ * （渲染器 `_vp*` + path `_pkZ/_upZ/_ubx0`）再 `fire('viewreset')` 强制全部重投影，
+ * 再取一次：后者一定把该画的都画了，是"正确答案"。
  * 判据：**增量画出来的 hash 必须与强制重投影后的 hash 逐字相同**，不需要第二份产物做 A/B。
  *
  * 【为什么必须在这一刻取】平移回原处之后再取，那批图层又到了视口外、本来就该是空的，
@@ -214,9 +262,30 @@ const back = await page.evaluate(async () => {
   // ② 平移出去：把一批打过票的图层带进视口（只有 moveend，没有 viewreset）
   for (let k = 0; k < 3; k++) await step(420, 320)
   const incremental = snap()
-  // ③ 金标准：强制全部重投影（viewreset → 每层 _reset = _project + _update）
-  m.fire('viewreset')
-  for (let i = 0; i < 6; i++) await frame()
+  // ③ 金标准：强制全部重投影。
+  // 【第 39 轮】补丁八之后，同视角状态的 `viewreset` 会被整步跳过（`viewSkip`），
+  // 直接 `m.fire('viewreset')` 不再能逼出重算。这里先把补丁的记忆全部抹掉
+  // （渲染器的 `_vp*` + 每个 path 的投影/更新记忆 `_pkZ/_upZ/_ubx0`）再 `viewreset`：
+  // 每层都会按**当前**视野（含 panePos → 同一裁剪框）从零 `_project` + 裁剪 + 写 `d`。
+  // 不能用「zoom 出去再回来」当金标准：`setZoom` 会把 panePos 归零、裁剪框跟着变，
+  // 两个状态切出来的 `d` 本来就不该逐字相同（实测 6 条 vs 19 条，全是这个差）。
+  const forceFresh = async () => {
+    for (const r of [m._renderer, ...Object.values(m._paneRenderers || {})]) {
+      if (!r) continue
+      r._vpZ = undefined
+      r._vpCx0 = undefined
+    }
+    m.eachLayer(l => {
+      if (l && l._path) {
+        l._pkZ = undefined
+        l._upZ = undefined
+        l._ubx0 = undefined
+      }
+    })
+    m.fire('viewreset')
+    for (let i = 0; i < 5; i++) await frame()
+  }
+  await forceFresh()
   const forced = snap()
   for (let k = 0; k < 3; k++) await step(-420, -320)
   m.setZoom(z0, { animate: false })
