@@ -14876,6 +14876,21 @@ console.log('\n== 天数口径守卫 ==')
   assert(/pointerEvents = 'none'/.test(g), 'pane 不吃指针事件（否则点海面出航会被网格挡住）')
   assert(/font-size:12px/.test(g), '度数用 12px（项目下限；再小在高分屏上读不出）')
   assert(/as unknown as/.test(g) === false, '没有残留的类型强转')
+
+  // ⑦ 第 43 轮：平移不重建 DivIcon / Polyline（组件 key 只认度数，不含屏幕坐标）
+  assert(/const ICON_CACHE = new Map<string, L\.DivIcon>\(\)/.test(g),
+    'labelIcon 按「度数+样式档」缓存 L.DivIcon 对象（引用稳定 → updateMarker 不 setIcon）')
+  assert(/const STYLE_MAJOR = \{/.test(g) && /const STYLE_WHOLE = \{/.test(g) && /const STYLE_FINE = \{/.test(g),
+    '三档 line 样式是静态对象（引用稳定 → usePathOptions 不 setStyle）')
+  assert(/key=\{`grat-\$\{g\.key\}`\}/.test(g) && /key=\{`grat-lbl-\$\{g\.key\}`\}/.test(g),
+    'Polyline/Marker 的 key 用稳定 g.key')
+  assert(/key: `lat\|\$\{lat\.toFixed\(4\)\}`/.test(g) && /key: `lng\|\$\{lng\.toFixed\(4\)\}`/.test(g),
+    'g.key 只认线种与度数（固定四位小数，平移不抖）')
+  assert(/g\.at\.lat\.toFixed/.test(g) === false && /g\.points\[0\]/.test(g) === false,
+    'React key 里不再带屏幕坐标（at.lat/at.lng、points[0]）')
+  assert(/pathOptions=\{g\.major \? STYLE_MAJOR : g\.whole \? STYLE_WHOLE : STYLE_FINE\}/.test(g),
+    'pathOptions 从三条静态样式里选（不再每次 tick 新建对象）')
+  assert(/cachedLine\(/.test(g), '网线端点数组按端点坐标缓存（引用稳定时连 setLatLngs 都省）')
 }
 
 

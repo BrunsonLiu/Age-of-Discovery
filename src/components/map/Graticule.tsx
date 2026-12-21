@@ -63,6 +63,13 @@ const LABEL_EDGE_BOTTOM = 62
 interface GridLine {
   /** 纬度线还是经度线：决定标签往哪个方向对齐 */
   kind: 'lat' | 'lng'
+  /**
+   * 稳定的 React key（第 43 轮）：只认「线种 + 那条线本身的度数」，**不含屏幕坐标**。
+   * 平移时同一度数的线还是同一条线，key 不变 → react-leaflet 只 `setLatLng`/`setLatLngs`，
+   * 不卸载重建 Marker（重新 `createIcon`）与 Polyline（重新建 <path>）。
+   * 度数本身写死四位小数，避免浮点尾数抖动。
+   */
+  key: string
   /** 标签文字 */
   label: string
   /** 折线端点（[lat, lng]） */
@@ -81,7 +88,23 @@ interface GridLine {
   whole: boolean
 }
 
+/**
+ * 标签图标缓存（第 43 轮）：同一个「度数 + 样式档」永远返回同一个 L.DivIcon 对象。
+ *
+ * 【为什么】第 42 轮 `_motion39.mjs` 的 CDP top self 里，z5 连续平移 100 帧时
+ * `createIcon 22~31ms` + `_setIconStyles 7ms` 仍在榜上 —— 每次 moveend 时组件
+ * 都用「度数」当 key 重挂 Marker（平移后同一纬度的 y 变了，旧 key
+ * `grat-lbl-${label}-${at.lat}-${at.lng}` 跟着变），react-leaflet 于是卸载旧
+ * Marker、new 一个、`L.divIcon()` 重新拼 HTML 串并解析成 DOM。度数本身没变，
+ * 变的只是它在屏幕上的位置 —— 图标对象缓存住、组件 key 只认度数，平移就只
+ * `setLatLng`（一行 style 变换），不重建任何 DOM。
+ */
+const ICON_CACHE = new Map<string, L.DivIcon>()
+
 function labelIcon(kind: 'lat' | 'lng', text: string, major: boolean, whole: boolean) {
+  const key = `${kind}|${text}|${major ? 1 : 0}|${whole ? 1 : 0}`
+  const hit = ICON_CACHE.get(key)
+  if (hit) return hit
   /*
    * 用 divIcon + transform 对齐：lat 的标签要在**竖直方向居中**于线上
    * （translateY(-50%)），lng 的要**水平居中**（translateX(-50%)）。
@@ -95,8 +118,39 @@ function labelIcon(kind: 'lat' | 'lng', text: string, major: boolean, whole: boo
     color:${major ? '#e8d4a8' : '#c9b183'};opacity:${major ? 0.95 : whole ? 0.8 : 0.62};
     text-shadow:0 0 3px rgba(6,18,26,0.9),0 1px 2px rgba(6,18,26,0.8);
     padding:2px 3px;">${text}</span>`
-  return L.divIcon({ html, className: 'grat-label', iconSize: [0, 0], iconAnchor: [0, 0] })
+  const icon = L.divIcon({ html, className: 'grat-label', iconSize: [0, 0], iconAnchor: [0, 0] })
+  ICON_CACHE.set(key, icon)
+  return icon
 }
+
+/** 网线折线数组缓存：端点经纬度完全相同时复用同一个数组引用 */
+const LINE_CACHE = new Map<string, [number, number][]>()
+function cachedLine(key: string, a: [number, number], b: [number, number]): [number, number][] {
+  const hit = LINE_CACHE.get(key)
+  if (hit) return hit
+  const line: [number, number][] = [a, b]
+  if (LINE_CACHE.size > 512) LINE_CACHE.clear()
+  LINE_CACHE.set(key, line)
+  return line
+}
+
+/*
+ * 三条样式的静态对象（major / whole / 分刻度）—— 引用不变，react-leaflet 的
+ * `usePathOptions` 比的是引用：以前每次 tick 都新建 `pathOptions={{...}}`，
+ * 于是每次 moveend 每条 Polyline 都 `setStyle` 一遍（重写 stroke 属性）。
+ *
+ * 【颜色/透明度是量出来的，不是调出来的】
+ *   · 第一版用虚线 0.17：沿 40°N 在开阔海面取 14 个点，比上下各 3px 的
+ *     背景亮/暗多少 —— 三通道合计平均只差 9.5 级（≈3/通道），而海面
+ *     纹理自己的起伏就有 ±10 级。线一直在画，却完全读不出来，只剩左边一排
+ *     "指向虚空的数字"（截图确认）。改成实线才读得出来；画面上已经有四种
+ *     虚线（风带、洋流、海盗区、候选航线），再来一种只是"又一条虚线"。
+ *   · 三档：赤道/本初子午线 0.46、整度 0.28、分刻度 0.15。分刻度如果也 0.28，
+ *     一屏十几条线会把海面纹理压平（实测 0.1° 步长下同屏 12 条纬线 + 20 条经线）。
+ */
+const STYLE_MAJOR = { color: '#c9b183', weight: 1.5, opacity: 0.46, interactive: false }
+const STYLE_WHOLE = { color: '#a98f5e', weight: 1, opacity: 0.28, interactive: false }
+const STYLE_FINE = { color: '#a98f5e', weight: 1, opacity: 0.15, interactive: false }
 
 /** 算一次网格：步长、每条线的端点、每个标签的锚点 */
 function buildGrid(map: L.Map): GridLine[] {
@@ -143,8 +197,9 @@ function buildGrid(map: L.Map): GridLine[] {
     const major = lat === 0
     out.push({
       kind: 'lat',
+      key: `lat|${lat.toFixed(4)}`,
       label: major ? '赤道' : degreeLabel('lat', lat),
-      points: [[lat, west], [lat, east]],
+      points: cachedLine(`lat|${lat.toFixed(4)}|${west.toFixed(4)}|${east.toFixed(4)}`, [lat, west], [lat, east]),
       at: map.containerPointToLatLng(L.point(LAT_LABEL_X, y)),
       major,
       whole: isWholeDegree(lat),
@@ -163,8 +218,9 @@ function buildGrid(map: L.Map): GridLine[] {
     const major = lng === 0
     out.push({
       kind: 'lng',
+      key: `lng|${lng.toFixed(4)}`,
       label: degreeLabel('lng', lng),
-      points: [[south, lng], [north, lng]],
+      points: cachedLine(`lng|${lng.toFixed(4)}|${south.toFixed(4)}|${north.toFixed(4)}`, [south, lng], [north, lng]),
       at: map.containerPointToLatLng(L.point(x, lngLabelY)),
       major,
       whole: isWholeDegree(lng),
@@ -219,37 +275,15 @@ export function Graticule() {
     <>
       {grid.map((g) => (
         <Polyline
-          key={`grat-${g.label}-${g.points[0][0]}-${g.points[0][1]}`}
+          key={`grat-${g.key}`}
           positions={g.points}
           pane={GRID_PANE}
-          pathOptions={{
-            /*
-             * 颜色/透明度是**量出来的**，不是调出来的：
-             *
-             * 第一版用虚线 0.17：沿 40°N 在开阔海面取 14 个点，比上下各 3px 的
-             * 背景亮/暗多少 —— 三通道合计平均只差 **9.5 级**（≈3/通道），而海面
-             * 纹理自己的起伏就有 ±10 级。也就是说线一直在画，却完全读不出来，
-             * 只剩左边一排"指向虚空的数字"（截图确认）。
-             *
-             * 改成实线 0.28：虚线在这里还有个坏处 —— 画面上已经有四种虚线
-             * （风带、洋流、海盗区、候选航线），再来一种就只是"又一条虚线"；
-             * 实线才是"网格"这个语义。
-             */
-            color: g.major ? '#c9b183' : '#a98f5e',
-            weight: g.major ? 1.5 : 1,
-            /*
-             * 三档：赤道/本初子午线 0.46、整度 0.28、分刻度 0.15。
-             * 分刻度如果也 0.28，一屏十几条线会把海面纹理压平（实测
-             * 0.1° 步长下同屏 12 条纬线 + 20 条经线）。
-             */
-            opacity: g.major ? 0.46 : g.whole ? 0.28 : 0.15,
-            interactive: false,
-          }}
+          pathOptions={g.major ? STYLE_MAJOR : g.whole ? STYLE_WHOLE : STYLE_FINE}
         />
       ))}
       {grid.map((g) => (
         <Marker
-          key={`grat-lbl-${g.label}-${g.at.lat.toFixed(3)}-${g.at.lng.toFixed(3)}`}
+          key={`grat-lbl-${g.key}`}
           position={g.at}
           icon={labelIcon(g.kind, g.label, g.major, g.whole)}
           pane={LABEL_PANE}
