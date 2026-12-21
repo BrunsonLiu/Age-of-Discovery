@@ -38,6 +38,13 @@ import { whenMapDrawn } from '@/utils/mapReady'
 const TERRAIN_PANE = 'terrainPane'
 
 /**
+ * 画布在视口外多画一圈的边距（占视口比例，每边）。
+ * 0.25 → 1440×900 时 360×225px：连续平移 3px/帧可以一直拖 120 帧才需要重画，
+ * 一般拖拽（半屏内）松手不触发重画；225% 像素面积对位图内存也可接受。
+ */
+const PAD_RATIO = 0.25
+
+/**
  * 山：双坡明暗 + 山脊线 + 雪顶，模仿古地图的笔触（26×19，锚点在底边中心）。
  *
  * 【为什么拆成左亮坡 / 右暗坡两整面】原来是「整座山一个平涂色 + 右侧一条窄暗带」，
@@ -302,50 +309,87 @@ export default function TerrainDecor({ geojson }: { geojson: GeoJSON.GeoJsonObje
     canvas.setAttribute('aria-hidden', 'true')
     pane.appendChild(canvas)
 
+    /*
+     * 【第 40 轮：画布按 layer 坐标定位、随 mapPane 平移，纯平移不再重画符号】
+     *
+     * 原来 canvas 被"钉在屏幕上"（left = -mapPanePos），视口多大画布就多大，
+     * 所以地图每挪 1px 每个符号的屏幕坐标都变 → 每个 `move` 帧整屏 clearRect +
+     * 重画所有山/树（剖析版 z5 平移 100 帧：createIcon 28 + fill 27 + draw 22 + stroke 9ms，
+     * 占帧间隔的大头，z5 只有 38fps、z3 25fps）。
+     *
+     * 改成：画布属于 terrainPane（在 mapPane 里，拖动时 Leaflet 用 CSS transform
+     * 平移整棵子树）→ 按 **layer 坐标** 把符号画进画布，画布自身放在 layer 坐标
+     * (left, top)，视口四周多画 PAD_RATIO 一圈。纯平移时浏览器只挪位图，一个符号
+     * 都不用重画；等可见区快出画布边（或 zoom / pixelOrigin / 尺寸变了）才整体重画。
+     * 与 SVG overlay 同一条思路（补丁八）：视觉逐像素一致，因为
+     * container = layer + mapPanePos 这一等式对画布与符号同时成立。
+     */
+    type DrawnBox = {
+      z: number; ox: number; oy: number; dpr: number; w: number; h: number
+      left: number; top: number; right: number; bottom: number
+    }
+    let drawn: DrawnBox | null = null
+
     const draw = () => {
       rafRef.current = null
       const size = map.getSize()
       if (size.x === 0 || size.y === 0) return
+      const origin = map.getPixelOrigin()
+      if (!origin) return
       const dpr = window.devicePixelRatio || 1
+      const zoom = map.getZoom()
+      // 可见视口在 layer 坐标里的矩形（= 容器左上角换算回 layer 坐标）
+      const tl = map.containerPointToLayerPoint(L.point(0, 0))
+      const vx0 = tl.x, vy0 = tl.y, vx1 = tl.x + size.x, vy1 = tl.y + size.y
+      if (drawn && drawn.z === zoom && drawn.ox === origin.x && drawn.oy === origin.y
+        && drawn.dpr === dpr && drawn.w === size.x && drawn.h === size.y
+        && vx0 >= drawn.left && vy0 >= drawn.top && vx1 <= drawn.right && vy1 <= drawn.bottom) {
+        return
+      }
 
-      // 位图尺寸按 DPR 放大、CSS 尺寸按视口：否则 2 倍屏上符号发糊
-      const bw = Math.round(size.x * dpr)
-      const bh = Math.round(size.y * dpr)
+      const padX = Math.round(size.x * PAD_RATIO)
+      const padY = Math.round(size.y * PAD_RATIO)
+      const left = Math.floor(vx0) - padX
+      const top = Math.floor(vy0) - padY
+      const cw = size.x + padX * 2
+      const ch = size.y + padY * 2
+      // 位图尺寸按 DPR 放大、CSS 尺寸按逻辑像素：否则 2 倍屏上符号发糊
+      const bw = Math.round(cw * dpr)
+      const bh = Math.round(ch * dpr)
       if (canvas.width !== bw || canvas.height !== bh) {
         canvas.width = bw
         canvas.height = bh
-        canvas.style.width = `${size.x}px`
-        canvas.style.height = `${size.y}px`
+        canvas.style.width = `${cw}px`
+        canvas.style.height = `${ch}px`
       }
-
-      // 抵消 mapPane 的平移，把 canvas 钉在屏幕上（同 Leaflet 的 SVG overlay）
-      const pos = L.DomUtil.getPosition(map.getPanes().mapPane as HTMLElement)
-      canvas.style.left = `${-(pos?.x ?? 0)}px`
-      canvas.style.top = `${-(pos?.y ?? 0)}px`
+      canvas.style.left = `${left}px`
+      canvas.style.top = `${top}px`
+      drawn = { z: zoom, ox: origin.x, oy: origin.y, dpr, w: size.x, h: size.y, left, top, right: left + cw, bottom: top + ch }
 
       const ctx = canvas.getContext('2d')
       if (!ctx) return
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-      ctx.clearRect(0, 0, size.x, size.y)
+      ctx.clearRect(0, 0, cw, ch)
 
       // zoom 分级：拉远只画 rank 小的那一部分，拉近逐层放出来。
       // 阈值表挪到 utils（`rankMaxForZoom`）—— 它是纯逻辑，可以单测
       // "必须随缩放单调不减"和"放大后确实更密"，比埋在这里的魔法数字可靠。
-      const rankMax = rankMaxForZoom(map.getZoom())
+      const rankMax = rankMaxForZoom(zoom)
 
-      // 视口裁剪：数据里上万颗符号，一屏通常只有几百颗，
-      // 剩下的连投影都不必算。
-      const b = map.getBounds().pad(0.05)
-      const south = b.getSouth()
-      const north = b.getNorth()
-      const west = b.getWest()
-      const east = b.getEast()
+      // 裁剪包围盒 = 画布矩形对应的经纬度（已含视口外那一圈 padding）；
+      // 数据里上万颗符号，画布内通常只有几百颗，剩下的连投影都不必算。
+      const sw = map.layerPointToLatLng(L.point(left, top + ch))
+      const ne = map.layerPointToLatLng(L.point(left + cw, top))
+      const south = sw.lat
+      const north = ne.lat
+      const west = sw.lng
+      const east = ne.lng
       for (const s of symbols) {
         if (s.rank > rankMax) continue
         if (s.lat < south || s.lat > north) continue
         if (s.lng < west || s.lng > east) continue
-        const p = map.latLngToContainerPoint([s.lat, s.lng])
-        drawSymbol(ctx, paths, s, p.x, p.y)
+        const p = map.latLngToLayerPoint([s.lat, s.lng])
+        drawSymbol(ctx, paths, s, p.x - left, p.y - top)
       }
     }
 
