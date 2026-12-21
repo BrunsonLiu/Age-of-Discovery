@@ -116,30 +116,44 @@ await sleep(1200)
 console.log('① 图层与数据')
 const layers = await page.evaluate(() => {
   const paths = [...document.querySelectorAll('.leaflet-overlay-pane path')]
-  const fills = new Set(paths.map(p => (p.getAttribute('fill') || '').toLowerCase()).filter(Boolean))
   const container = document.querySelector('.leaflet-container')
   const cs = container ? getComputedStyle(container) : null
   // 复古装饰层必须在矢量图层之上（否则罗盘/海怪/暗角永远看不见）
   const overlay = document.querySelector('.vintage-map-overlay')
   const markerPane = document.querySelector('.leaflet-marker-pane')
+  // 第 42 轮：陆地纸纹填充 + 两档描边 + 国界从 9+3 条 SVG path 改成分块 canvas
+  // （LandLayer.tsx，插在 overlay pane 的 SVG 之下）—— 从画布像素取证，不再数 path
+  const cvs = [...document.querySelectorAll('.leaflet-overlay-pane canvas.land-canvas')]
+  const shown = cvs.find(c => c.style.display !== 'none' && c.style.visibility !== 'hidden' && c.dataset.ready === '1')
+  let landPx = 0, inkPx = 0, w = 0, h = 0
+  if (shown) {
+    w = shown.width; h = shown.height
+    try {
+      const d = shown.getContext('2d').getImageData(0, 0, w, h).data
+      for (let i = 0; i < d.length; i += 4) {
+        if (d[i + 3] === 0) continue
+        landPx++
+        // 海岸墨线 #3d2810（小岛档 0.55 透明度叠在纸色上 → 按偏暗的暖色调判）
+        if (d[i] < 130 && d[i + 1] < 105 && d[i + 2] < 80) inkPx++
+      }
+    } catch { /* ignore */ }
+  }
   return {
-    landFill: fills.has('url(#landpaper)') || fills.has('#e7d5ab'),
-    landCount: paths.filter(p => (p.getAttribute('fill') || '').toLowerCase().includes('landpaper')).length,
-    coastCount: paths.filter(p => (p.getAttribute('stroke') || '').toLowerCase() === '#3d2810').length,
-    // 第 27 轮：陆地按样式合并成多环 path（1,420 → 9 条）—— 条数之外还要看几何总量
-    landChars: paths.filter(p => (p.getAttribute('fill') || '').toLowerCase().includes('landpaper'))
-      .reduce((s, p) => s + (p.getAttribute('d') || '').length, 0),
-    coastChars: paths.filter(p => (p.getAttribute('stroke') || '').toLowerCase() === '#3d2810')
-      .reduce((s, p) => s + (p.getAttribute('d') || '').length, 0),
+    landCanvas: shown ? 1 : 0,
+    landCanvasAll: cvs.length,
+    landPx, inkPx, cw: w, ch: h,
+    landRes: shown ? shown.width / Number.parseFloat(shown.style.width || '0') : 0,
+    landIn: shown ? shown.dataset.landIn || '' : '',
+    landPaths: paths.filter(p => (p.getAttribute('fill') || '').toLowerCase().includes('landpaper')).length,
     containerBg: cs?.backgroundColor,
     vintageZ: overlay ? getComputedStyle(overlay).zIndex : null,
     markerZ: markerPane ? getComputedStyle(markerPane).zIndex : null,
   }
 })
-check(layers.landCount >= 1 && layers.landChars > 1000,
-  `陆地多边形已渲染（${layers.landCount} 条合并 path，可见几何 d 共 ${layers.landChars} 字符）`)
-check(layers.coastCount >= 1 && layers.coastChars > 1000,
-  `海岸线已渲染（${layers.coastCount} 条合并 path，可见几何 d 共 ${layers.coastChars} 字符）`)
+check(layers.landCanvas === 1 && layers.landCanvasAll === 2 && layers.landPx > 50000,
+  `陆地已渲染在 overlay pane 的分块 canvas 上（可见 canvas ${layers.landCanvas}/${layers.landCanvasAll}，非透明像素 ${layers.landPx}，画布内顶点 ${layers.landIn}，残留陆地 path ${layers.landPaths}）`)
+check(layers.inkPx > 2000,
+  `海岸线已渲染（画布上 #3d2810 墨线暗像素 ${layers.inkPx}）`)
 check(layers.vintageZ !== null && Number(layers.vintageZ) > 600,
   `复古装饰层在矢量图层之上（z-index ${layers.vintageZ}）`)
 check(layers.markerZ !== null && Number(layers.markerZ) >= Number(layers.vintageZ),
@@ -154,26 +168,41 @@ const px = (x, y) => {
   return [img.data[i], img.data[i + 1], img.data[i + 2]]
 }
 
-// 用 SVG 图层的实际几何取样点，避免"猜坐标"式的脆弱断言：
-// 取一个离岸较远的海上点与一个内陆点。
+// 内陆采样点从陆地 canvas 自身的像素里找（第 42 轮起陆地在 canvas 上，没有 path bbox 可读）：
+// 在画布上扫「中心与 4 邻域都是不透明纸色」的点（离海岸墨线/国界/海面都远），
+// 映回视口坐标后交给 Node 取截图中位亮度（单个点可能正好压在港名/山树装饰上）。
 const samples = await page.evaluate(() => {
-  const paths = [...document.querySelectorAll('.leaflet-overlay-pane path')]
-    .filter(p => (p.getAttribute('fill') || '').toLowerCase().includes('landpaper'))
-  // 找一个面积够大的陆地多边形（内陆），用其 path 的屏幕包围盒中心
-  let best = null, bestArea = 0
-  for (const p of paths) {
-    const len = (p.getAttribute('d') || '').length
-    if (len > bestArea) { bestArea = len; best = p }
+  const cvs = [...document.querySelectorAll('.leaflet-overlay-pane canvas.land-canvas')]
+  const cv = cvs.find(c => c.style.display !== 'none' && c.style.visibility !== 'hidden' && c.dataset.ready === '1')
+  const out = { landPoints: [] }
+  if (!cv) return out
+  const r = cv.getBoundingClientRect()
+  const w = cv.width, h = cv.height
+  let d
+  try { d = cv.getContext('2d').getImageData(0, 0, w, h).data } catch { return out }
+  const paper = (x, y) => {
+    const i = (y * w + x) * 4
+    const R = d[i], G = d[i + 1], B = d[i + 2]
+    return d[i + 3] === 255 && R > 175 && G > 150 && B > 110 && R - B > 25
   }
-  const r = best?.getBoundingClientRect()
-  const vb = best?.getBoundingClientRect()
-  return {
-    land: vb ? { x: Math.round(vb.left + vb.width / 2), y: Math.round(vb.top + vb.height / 2) } : null,
-    container: (() => { const c = document.querySelector('.leaflet-container'); const b = c.getBoundingClientRect(); return { w: b.width, h: b.height } })(),
-    pathCount: paths.length,
+  const pts = []
+  for (let y = 14; y < h - 14; y += 16) {
+    for (let x = 14; x < w - 14; x += 16) {
+      if (!paper(x, y)) continue
+      if (!paper(x - 10, y) || !paper(x + 10, y) || !paper(x, y - 10) || !paper(x, y + 10)) continue
+      const sx = Math.round(r.left + (x / w) * r.width)
+      const sy = Math.round(r.top + (y / h) * r.height)
+      if (sx < 8 || sx > 1432 || sy < 8 || sy > 892) continue
+      pts.push([sx, sy])
+    }
   }
+  // 均匀抽稀到 ≤ 120 个候选
+  const step = Math.max(1, Math.floor(pts.length / 120))
+  for (let i = 0; i < pts.length && out.landPoints.length < 120; i += step) out.landPoints.push(pts[i])
+  out.container = (() => { const c = document.querySelector('.leaflet-container'); const b = c.getBoundingClientRect(); return { w: b.width, h: b.height } })()
+  return out
 })
-check(!!samples.land, '取到内陆采样点')
+check(samples.landPoints.length >= 10, `取到内陆采样点（${samples.landPoints.length} 个纸色内陆候选）`)
 
 // 海上点：屏幕左侧 1/4 处、垂直中线附近（初始视野是大西洋，左侧无陆地）
 const seaPts = []
@@ -181,9 +210,9 @@ for (let y = 200; y < 700; y += 40) {
   for (let x = 120; x < 520; x += 40) seaPts.push([x, y])
 }
 let seaLum = null, landLum = null
-if (samples.land) {
-  const [lx, ly] = [samples.land.x, samples.land.y]
-  landLum = lum(...px(lx, ly))
+if (samples.landPoints.length) {
+  const lums = samples.landPoints.map(([x, y]) => lum(...px(x, y))).sort((a, b) => a - b)
+  landLum = lums[Math.floor(lums.length / 2)]
 }
 /*
  * 海上取**密集网格的中位数**。

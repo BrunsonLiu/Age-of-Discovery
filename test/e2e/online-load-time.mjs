@@ -62,8 +62,9 @@ const clicked = await page.evaluate(() => {
   return true
 })
 const mapMs = await until(
-  // 第 27 轮：陆地合并成多环 path（1,420→9），判据改认 path.land-layer；旧的 >100 保留给旧产物
-  () => !!document.querySelector('.leaflet-overlay-pane path.land-layer') || document.querySelectorAll('.leaflet-overlay-pane path').length > 100,
+  // 第 42 轮：陆地/国界改成分块 canvas（overlay pane 里插在 SVG 之下），判据认翻好面的
+  // canvas.land-canvas[data-ready="1"]；旧的 path.land-layer / >100 保留给旧产物
+  () => !!document.querySelector('.leaflet-overlay-pane canvas.land-canvas[data-ready="1"]') || !!document.querySelector('.leaflet-overlay-pane path.land-layer') || document.querySelectorAll('.leaflet-overlay-pane path').length > 100,
   60000, 200, '地图可看',
 )
 await sleep(1500)
@@ -91,7 +92,7 @@ console.log(`  DOMContentLoaded ${s(perf.dcl)}`)
 console.log(`  开场卡出现      ${s(introMs)}${clicked ? '（已点掉）' : '（没找到主按钮！）'}`)
 console.log(`  地图可看        ${s(mapMs)}`)
 console.log(`  传输合计        ${perf.transferKB}KB`)
-console.log(`  陆地多边形 ${perf.landPaths} 条 / 港口标记 ${perf.ports} 个 / 启动屏已移除 ${perf.splashGone}`)
+console.log(`  陆地 canvas 翻面 ${perf.landReady}（overlay path ${perf.landPaths} 条）/ 港口标记 ${perf.ports} 个 / 启动屏已移除 ${perf.splashGone}`)
 
 console.log('\n=== 最大的 8 个资源（按 Content-Length）===')
 for (const r of [...reqs].sort((a, b) => b.bytes - a.bytes).slice(0, 8)) {
@@ -99,7 +100,7 @@ for (const r of [...reqs].sort((a, b) => b.bytes - a.bytes).slice(0, 8)) {
 }
 
 /* 结论只报一件事：地图到底挂上没有。这条挂了，上面所有数字都没有意义 */
-const ok = perf.landPaths > 100 && perf.splashGone
+const ok = perf.landReady && perf.splashGone
 console.log(ok ? '\n结论：地图正常挂载' : '\n结论：**地图没挂上** —— 上面的数字不可用')
 await page.screenshot({ path: '.workbuddy/shots/online-load-final.png' })
 await browser.close()

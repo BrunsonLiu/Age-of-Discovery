@@ -9,10 +9,14 @@
 //     整层（陆地 + 12 层浅滩）都要重光栅化，天气换代那帧实测 174~244ms。
 //     所以这里比的是**计算后的 z-index**，不是同一棵 SVG 里的 path 下标；
 //  ② **强弱来自风速**：把风速从 12 节改到 30 节，线宽/不透明度/白沫密度
-//     必须真的变。现在走 CSS 变量（`.surf-line` 规则覆盖 Leaflet 写在 path
-//     上的呈现属性），所以读**计算样式**，不再读 stroke-width 属性；
+//     必须真的变。第 42 轮起岸浪不再是 SVG path（改画进 surf pane 的分块 canvas），
+//     没有 computed style 可读 —— 这里改用 `evaluateOnNewDocument` 包
+//     `CanvasRenderingContext2D.prototype.stroke`，把真正送进光栅的那一次描边的
+//     lineWidth / globalAlpha / setLineDash 记在 canvas 上（比读样式更接近事实）；
 //  ③ **不许有动画**：白沫爬行实测把帧率从 60 打到 10.2（整片 SVG 每帧重绘），
 //     所以这里直接量帧率当回归——加回动画必然掉到这条线以下。
+//  ④ 第 42 轮：陆地/国界也搬进 overlay pane 的分块 canvas（`LandLayer`），
+//     overlay 里不再有 stroke=#3d2810 的陆地 path。
 //
 // 跑法：先起 dev server，再 `node test/e2e/map-surf.mjs`
 let puppeteer
@@ -38,6 +42,24 @@ page.on('console', (m) => {
 })
 await page.setViewport({ width: 1440, height: 900 })
 
+// 记录岸浪 canvas 最后一次真正描边的参数（线宽 / 透明度 / 虚线 / 颜色）
+await page.evaluateOnNewDocument(() => {
+  const P = CanvasRenderingContext2D.prototype
+  const origStroke = P.stroke
+  P.stroke = function (...a) {
+    const cv = this.canvas
+    if (cv && cv.closest && cv.closest('.leaflet-surf-pane')) {
+      cv.__surfStroke = {
+        lineWidth: this.lineWidth,
+        alpha: this.globalAlpha,
+        dash: (this.getLineDash() || []).join(' '),
+        strokeStyle: this.strokeStyle,
+      }
+    }
+    return origStroke.apply(this, a)
+  }
+})
+
 let pass = 0
 let fail = 0
 const check = (ok, msg) => {
@@ -61,57 +83,69 @@ await page.evaluate(() => {
 })
 await sleep(2000)
 
-/** 读三层各自 pane 的 path/canvas 与计算后的 z-index（渲染次序 = z-index） */
+/** 读三层各自 pane 的 canvas 与计算后的 z-index（渲染次序 = z-index） */
 const readSurf = () => page.evaluate(() => {
   const coastal = document.querySelector('.leaflet-coastal-pane')
   const surfPane = document.querySelector('.leaflet-surf-pane')
   const overlay = document.querySelector('.leaflet-overlay-pane')
   const z = (el) => (el ? Number(getComputedStyle(el).zIndex) : Number.NaN)
-  const sPaths = [...(surfPane ? surfPane.querySelectorAll('path') : [])]
-  const oPaths = [...(overlay ? overlay.querySelectorAll('path') : [])]
-  const surfPaths = sPaths.filter((p) => (p.getAttribute('stroke') || '') === '#eef8fd')
-  const first = surfPaths[0]
-  const cs = first ? getComputedStyle(first) : null
-  // 第 41 轮：浅滩 12 层从 12 个 SVG 图层改成 coastal pane 里的一块 canvas（双缓冲，一块可见）
-  const cCanv = coastal ? [...coastal.querySelectorAll('canvas')] : []
-  const shown = cCanv.find((c) => c.style.display !== 'none' && c.style.visibility !== 'hidden')
-  let shallowPx = 0
-  let shallowRes = 0
-  if (shown) {
-    try {
-      const d = shown.getContext('2d').getImageData(0, 0, shown.width, shown.height).data
-      for (let i = 3; i < d.length; i += 4 * 53) if (d[i] > 0) shallowPx++
-      const cssW = Number.parseFloat(shown.style.width || '0')
-      shallowRes = cssW > 0 ? shown.width / cssW : 0
-    } catch { /* ignore */ }
+  const shownOf = (pane, needReady) => {
+    const cs = pane ? [...pane.querySelectorAll('canvas')] : []
+    const shown = cs.find((c) => c.style.display !== 'none' && c.style.visibility !== 'hidden' && (!needReady || c.dataset.ready === '1'))
+    return { all: cs, shown }
   }
+  const c = shownOf(coastal, false) // ShallowBands 自己那套只有 display/visibility 翻面，没有 data-ready
+  const s = shownOf(surfPane, true)
+  const l = shownOf(overlay, true)
+  const samplePx = (cv, stride) => {
+    if (!cv) return 0
+    try {
+      const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data
+      let n = 0
+      for (let i = 3; i < d.length; i += 4 * stride) if (d[i] > 0) n++
+      return n
+    } catch { return 0 }
+  }
+  const resOf = (cv) => {
+    if (!cv) return 0
+    const cssW = Number.parseFloat(cv.style.width || '0')
+    return cssW > 0 ? cv.width / cssW : 0
+  }
+  const st = s.shown && s.shown.__surfStroke ? s.shown.__surfStroke : null
+  const oPaths = [...(overlay ? overlay.querySelectorAll('path') : [])]
+  const animatedInSurf = surfPane
+    ? [...surfPane.querySelectorAll('*')].filter((el) => {
+      const cs = getComputedStyle(el)
+      return cs.animationName && cs.animationName !== 'none'
+    }).length + (s.shown ? s.shown.getAnimations().length : 0)
+    : 0
   return {
     panes: [coastal, surfPane, overlay].filter(Boolean).length,
-    surf: surfPaths.length,
-    // 第 27 轮：岸浪按样式合并成多环 path（1,420 → 9 条），条数不再是判据；
-    // 用「非空 path 数与可见子路径的 d 总长」代表"浪线真的画出来了"
-    surfChars: surfPaths.reduce((s, p) => s + ((p.getAttribute('d') || '').length > 8 ? (p.getAttribute('d') || '').length : 0), 0),
-    surfFilled: surfPaths.filter((p) => {
-      const f = getComputedStyle(p).fill
-      return f && f !== 'none' && !/rgba\(0, 0, 0, 0\)/.test(f)
-    }).length,
-    shallowCanv: shown ? 1 : 0,
-    shallowCanvAll: cCanv.length,
-    shallowPx,
-    shallowRes,
-    shallowIn: shown ? shown.dataset.shallowIn : '',
-    shallowZ: z(coastal),
-    cPaths: coastal ? coastal.querySelectorAll('path').length : 0,
-    land: oPaths.filter((p) => (p.getAttribute('stroke') || '').toLowerCase() === '#3d2810').length,
+    surfCanv: s.shown ? 1 : 0,
+    surfCanvAll: s.all.length,
+    surfPx: samplePx(s.shown, 1),
+    surfRes: resOf(s.shown),
+    surfIn: s.shown ? s.shown.dataset.surfIn || '' : '',
+    surfPts: s.shown ? s.shown.dataset.surfPts || '' : '',
+    surfPerFrame: s.shown ? s.shown.dataset.surfPerFrame || '' : '',
+    surfSvg: surfPane ? surfPane.querySelectorAll('svg').length : 0,
+    sPaths: surfPane ? surfPane.querySelectorAll('path').length : 0,
+    surfPe: s.shown ? getComputedStyle(s.shown).pointerEvents : '',
+    surfPanePe: surfPane ? surfPane.style.pointerEvents : '',
+    shallowCanv: c.shown ? 1 : 0,
+    shallowCanvAll: c.all.length,
+    shallowPx: samplePx(c.shown, 53),
+    shallowRes: resOf(c.shown),
+    shallowIn: c.shown ? c.shown.dataset.shallowIn : '',
+    landCanv: l.shown ? 1 : 0,
+    landPx: samplePx(l.shown, 53),
+    landPaths: oPaths.filter((p) => (p.getAttribute('stroke') || '').toLowerCase() === '#3d2810').length,
     zCoastal: z(coastal), zSurf: z(surfPane), zOverlay: z(overlay),
-    weight: cs ? Number.parseFloat(cs.strokeWidth) : null,
-    opacity: cs ? Number.parseFloat(cs.strokeOpacity) : null,
-    dash: cs ? cs.strokeDasharray : null,
-    interactive: surfPaths.filter((p) => (p.getAttribute('class') || '').includes('leaflet-interactive')).length,
-    animated: surfPaths.filter((p) => {
-      const c = getComputedStyle(p)
-      return c.animationName && c.animationName !== 'none'
-    }).length,
+    weight: st ? st.lineWidth : null,
+    opacity: st ? st.alpha : null,
+    dash: st ? st.dash : null,
+    strokeStyle: st ? st.strokeStyle : '',
+    animated: animatedInSurf,
     wind: window.__gameStore.getState().weather.windSpeed,
   }
 })
@@ -119,18 +153,24 @@ const readSurf = () => page.evaluate(() => {
 // ------------------------------------------------------------ ① 图层顺序
 const a = await readSurf()
 check(a.panes === 3, `三层各在自己的 pane（浅滩 coastal / 岸浪 surf / 陆地 overlay）`)
-check(a.surf > 0 && a.surfChars > 1000,
-  `浪线画出来了（${a.surf} 条合并 path，可见子路径 d 共 ${a.surfChars} 字符）`)
-check(a.surfFilled === 0, `岸浪不带填充（${a.surfFilled} 条被填色；默认 20% 白填充整块被陆地盖住、白送光栅）`)
-check(a.shallowCanv === 1 && a.cPaths === 0,
-  `浅滩 12 层在 coastal pane 的一块 canvas 上（可见 canvas ${a.shallowCanv} / canvas 共 ${a.shallowCanvAll}，残留 path ${a.cPaths}）`)
+check(a.surfCanv === 1 && a.surfCanvAll === 2 && a.sPaths === 0 && a.surfSvg === 0,
+  `第 42 轮：岸浪画在 surf pane 的分块 canvas 上（可见 canvas ${a.surfCanv} / canvas 共 ${a.surfCanvAll}，残留 path ${a.sPaths} / svg ${a.surfSvg}）`)
+check(a.surfPx > 50, `岸浪 canvas 真的画了东西（非透明像素 ${a.surfPx}，画布内顶点 insidePts=${a.surfIn}，bbox 内 ${a.surfPts}，每帧 ${a.surfPerFrame} 块）`)
+check(a.surfRes > 0.99 && a.surfRes < 1.01,
+  `岸浪 canvas 是 1:1 分辨率（像素宽/显示宽 = ${a.surfRes.toFixed(2)}；虚线段 2.4~4.8px 半分辨率会糊）`)
+check(a.shallowCanv === 1 && a.shallowCanvAll === 2,
+  `浅滩 12 层在 coastal pane 的一块 canvas 上（可见 canvas ${a.shallowCanv} / canvas 共 ${a.shallowCanvAll}）`)
 check(a.shallowPx > 50, `浅滩 canvas 真的画了东西（采样命中 ${a.shallowPx} 个非透明像素，画布内顶点 insidePts=${a.shallowIn}）`)
 check(a.shallowRes > 0.45 && a.shallowRes < 0.55, `浅滩 canvas 是半分辨率（像素宽/显示宽 = ${a.shallowRes.toFixed(2)}）`)
 check(a.zCoastal < a.zSurf,
   `浪线排在浅水层之后（z 浅水 ${a.zCoastal} → 浪线 ${a.zSurf}，否则白沫被 12 层青蓝洗淡）`)
-check(a.land > 0 && a.zSurf < a.zOverlay,
+check(a.landCanv === 1 && a.landPaths === 0 && a.landPx > 500,
+  `第 42 轮：陆地在 overlay pane 的分块 canvas 上（可见 canvas ${a.landCanv}、陆地 path ${a.landPaths}，非透明采样 ${a.landPx}）`)
+check(a.zSurf < a.zOverlay,
   `浪线排在陆地之前（z 浪线 ${a.zSurf} → 陆地 ${a.zOverlay}）—— 内半边会被陆地填色盖住`)
-check(a.interactive === 0, `浪线不吃点击（${a.interactive} 条带 leaflet-interactive）`)
+check(a.surfPe === 'none' && a.surfPanePe === 'none',
+  `浪线不吃点击（canvas pointer-events=${a.surfPe} / pane=${a.surfPanePe}）`)
+check(a.strokeStyle === '#eef8fd', `岸浪颜色 #eef8fd（实际描边色 ${a.strokeStyle}）`)
 
 // ---------------------------------------------------------- ② 绑风速
 check(Math.abs(a.wind - 12) < 1e-6 || Number.isFinite(a.wind), `初始风速 ${a.wind} 节`)
@@ -188,10 +228,8 @@ const fps = await page.evaluate(async () => {
 })
 check(fps > 40, `静态浪线不掉帧（实测 ${fps.toFixed(1)} fps；带动画时是 10.2）`)
 
-const anim = await page.evaluate(() => [...document.querySelectorAll('.leaflet-surf-pane path')]
-  .filter((p) => (p.getAttribute('stroke') || '') === '#eef8fd')
-  .filter((p) => { const cs = getComputedStyle(p); return cs.animationName && cs.animationName !== 'none' }).length)
-check(anim === 0, `浪线没有任何 CSS 动画（${anim} 条在动）`)
+const anim = await readSurf()
+check(anim.animated === 0, `浪线没有任何 CSS 动画（${anim.animated} 个元素在动）`)
 
 console.log(`\n报错：${errors.length ? errors.join(' | ') : '无'}`)
 check(errors.length === 0, '无页面报错')

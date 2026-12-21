@@ -254,7 +254,7 @@ import * as THREE from 'three'
 import { advanceAlongRoute } from '../src/utils/sailStep'
 import { decidePixelRatio, decideQualityDowngrade, PIXEL_RATIO_STEP, SLOW_FRAME_MS, MIN_SAMPLES, SLOW_SHARE, slowFrameShare } from '../src/utils/adaptiveResolution'
 import { isTapGesture, TAP_SLOP_MOUSE, TAP_SLOP_TOUCH } from '../src/utils/tapGesture'
-import { landPaperPatternMarkup, PAPER_TILE } from '../src/utils/paperTexture'
+import { PAPER_SPRITE, PAPER_TILE } from '../src/utils/paperTexture'
 import { buildRhumbNetwork, RHUMB_CENTERS } from '../src/utils/rhumbLines'
 import { hasSnow, SNOW_LAT, rankMaxForZoom, PEAK_MIN_ELEV } from '../src/utils/terrainDecor'
 import { chooseLabelSides } from '../src/utils/portLabels'
@@ -7019,36 +7019,36 @@ console.log('== 57. 3D 点击判定：手指抖动不该让航向设不上 ==')
 
 
 /* ==========================================================================
- * 羊皮纸 pattern：图片绘制尺寸必须精确等于 pattern 单元
+ * 羊皮纸 pattern：图片固有尺寸必须精确等于 pattern 单元，铺法 1:1 不平移不切片
  *
  * 【为什么这条只能在这一层测】
  * 原来用的是美工给的 360px 位图：`<image width=360 x=-60 preserveAspectRatio=
  * "xMidYMid slice">` 被裁成中心 240px 铺进 240px 的单元。左右边缘取自原图的
  * 不同位置，于是每 240px 一道硬边（实测接缝落在 x=960 / y=480，正好是 240 的倍数）。
+ * 但在截图上**测不出来**（台阶只有 1.8 个亮度级），所以改在这里断言构造方式。
  *
- * 但在截图上**测不出来**：那道台阶只有 1.8 个亮度级，而纸张本身的斑驳起伏
- * 已经比它大。我试过"相邻列差的自相关"，用改前的截图跑 r=0.184 照样通过——
- * 判据没有区分力，留着就是假测试，所以删掉了，改在这里断言构造方式。
+ * 第 42 轮：陆地从 SVG `<pattern>` 搬进分块 canvas（`LandLayer.tsx`），铺法换成
+ * `ctx.createPattern(img, 'repeat')` —— 图片固有尺寸 384×384 = PAPER_TILE，在 1:1
+ * 用户空间里一像素不缩、不平移，等价于原来 `<pattern x=0 y=0 width=384 height=384>`
+ * 无 slice 的铺法；`landPaperPatternMarkup` 已删除（留着就是死代码）。
  * ========================================================================== */
 {
-  const html = landPaperPatternMarkup('data:image/png;base64,AAAA')
-
-  assert(html.includes(`width="${PAPER_TILE}" height="${PAPER_TILE}">`),
-    `pattern 单元尺寸必须是 ${PAPER_TILE}×${PAPER_TILE}`)
-
-  const img = /<image[^>]*>/.exec(html)?.[0] ?? ''
-  assert(img.includes(`width="${PAPER_TILE}"`) && img.includes(`height="${PAPER_TILE}"`),
-    `图片的绘制尺寸必须精确等于单元尺寸（当前 ${img}）—— 差一个像素就会在边界露出原图的另一侧`)
-  assert(img.includes('x="0"') && img.includes('y="0"'),
-    '图片必须从单元原点开始画，偏移会把接缝推进画面中间')
-  assert(!img.includes('slice'),
-    '不允许 preserveAspectRatio="slice"：那会把图裁掉一圈，左右边缘来自原图不同位置')
-
-  // sprite 必须原样用上（不能拼错引号，否则 pattern 空白、整块陆地变成纯色）
-  assert(html.includes('href="data:image/png;base64,AAAA"'), 'sprite 的 href 必须原样写入')
-
-  // 单元尺寸要够大：太小则大斑驳会周期性重复（256 时一屏只放两格，肉眼能认出）
   assert(PAPER_TILE >= 384, `单元边长 ${PAPER_TILE} 太小，大斑驳会周期性重复（要求 ≥384）`)
+  assert(PAPER_SPRITE === 'assets/ui/paper_tile.webp', '纸纹贴图路径单一来源')
+
+  const ptSrc = readFileSync(join(process.cwd(), 'src', 'utils', 'paperTexture.ts'), 'utf8')
+  assert(!/export function landPaperPatternMarkup/.test(ptSrc),
+    'SVG <pattern> 标记已删除（陆地不在 SVG 里了）')
+
+  const llSrc = readFileSync(join(process.cwd(), 'src', 'components', 'map', 'LandLayer.tsx'), 'utf8')
+  assert(/ctx\.createPattern\(img, 'repeat'\)/.test(llSrc),
+    '纸纹用 createPattern(img, repeat) 平铺（图片固有尺寸 = PAPER_TILE，无缩放无 slice）')
+  assert(/new WeakMap<CanvasRenderingContext2D, CanvasPattern \| null>\(\)/.test(llSrc),
+    'pattern 按 ctx 缓存（两块画布各建一次，不每块重建）')
+  assert(/const LAND_PAPER_FALLBACK = '#d2be99'/.test(llSrc) && /getPattern\(ctx\) \?\? LAND_PAPER_FALLBACK/.test(llSrc),
+    '贴图到位前用纸纹均值色兜底（不闪白）')
+  assert(/img\.onload = \(\) => \{[\s\S]{0,140}paper\.loaded = true[\s\S]{0,80}redraw\(\)/.test(llSrc),
+    '贴图加载完成后置 loaded 并 redraw（分块补画一遍再翻面）')
 }
 
 
@@ -16603,7 +16603,7 @@ console.log('\n== 天数口径守卫 ==')
   const mv = readFileSync(join(process.cwd(), 'src', 'components', 'map', 'MapView.tsx'), 'utf8')
   const iShallow = mv.indexOf('<ShallowBands')
   const iSurf = mv.indexOf('<SurfLine')
-  const iLand = mv.indexOf('key="land"')
+  const iLand = mv.indexOf('<LandLayer')
   assert(iShallow > 0 && iSurf > 0 && iLand > 0, '三处都在（浅水层 / 浪线 / 陆地）')
   assert(iShallow < iSurf, '浪线排在浅水层之后（否则白沫被 12 层青蓝洗淡）')
   assert(iSurf < iLand, '浪线排在陆地之前（否则整条海岸套一圈亮边）')
@@ -21566,25 +21566,21 @@ console.log('\n== 34. 航行中常驻条 A* 挪出主线程（12-17 第 20 轮�
     && /WIND_ARROW_ICONS\.get\(angleDeg\)/.test(ovSrc) && /WIND_ARROW_ICONS\.set\(angleDeg, icon\)/.test(ovSrc),
     '风箭头图标按角度缓存（图标引用稳定，Marker 不会 setIcon 重建带 drop-shadow 的 DOM）')
 
-  // ③ 岸浪：独立 surf pane（z=399），浅滩独立 coastal pane（z=398），陆地仍在 overlay 400
+  // ③ 岸浪 / 浅滩 / 陆地：三块分块 canvas，pane 次序 coastal 398 < surf 399 < overlay 400
   const sfSrc = readFileSync(join(mapDir, 'SurfLine.tsx'), 'utf8')
-  assert(/const SURF_PANE = 'surf'/.test(sfSrc) && /map\.createPane\(SURF_PANE\)/.test(sfSrc)
-    && /pane=\{SURF_PANE\}/.test(sfSrc), '岸浪画在独立 surf pane，不再与陆地同住 overlay-pane')
-  assert(/pane\.style\.zIndex = '399'/.test(sfSrc), 'surf pane z=399（低于 overlay 400 的陆地，高于 coastal 398）')
-  assert(/useMemo\(\(\) => \{[\s\S]*?map\.getPane\(SURF_PANE\)[\s\S]*?\}, \[map\]\)/.test(sfSrc),
-    'surf pane 必须在渲染期（useMemo）建好，不能等 useEffect（Leaflet 渲染期就要 renderer）')
-  assert(/const SURF_STYLE = \{[\s\S]*?className: 'surf-line'/.test(sfSrc), '岸浪 style 是模块级常量（引用不变，GeoJSON 不再 setStyle）')
-  assert(/const SURF_STYLE = \{[\s\S]*?fill: false/.test(sfSrc),
-    '第 41 轮：岸浪关掉填充（L.Polygon 默认 20% 白填充整块被不透明陆地盖住，白送 GPU 光栅；跨页对拍 mean 0.039~0.050）')
-  assert(!/style=\{\s*style\s*\}/.test(sfSrc) && /style=\{SURF_STYLE as never\}/.test(sfSrc), 'GeoJSON 收到的是常量 style')
-  assert(/pane\.style\.setProperty\('--surf-weight'/.test(sfSrc) && /--surf-opacity/.test(sfSrc) && /--surf-dash/.test(sfSrc),
-    '浪强度只写 3 个 CSS 变量（不逐条改 1420 个 path 的属性）')
-  assert(/const pane = map\.getPane\(SURF_PANE\)[\s\S]{0,220}setProperty\('--surf-weight'/.test(sfSrc),
-    'CSS 变量写到 surf pane 自己（而不是 overlay-pane）')
+  const ccSrc = readFileSync(join(mapDir, 'chunkedCanvas.ts'), 'utf8')
+  const llSrc = readFileSync(join(mapDir, 'LandLayer.tsx'), 'utf8')
+  assert(/export const SURF_PANE = 'surf'/.test(sfSrc) && /pane: SURF_PANE/.test(sfSrc)
+    && /zIndex: '399'/.test(sfSrc), '岸浪在独立 surf pane（z=399，低于 overlay 400 的陆地，高于 coastal 398）')
+  assert(/createChunkedLayer\(map, \{[\s\S]{0,120}name: 'surf'/.test(sfSrc) && /const RES_Q = 1/.test(sfSrc),
+    '第 42 轮：岸浪 9 条虚线 path 改成分块 canvas（1:1，虚线段 2.4~4.8px 不能半分辨率糊掉）')
+  assert(/const SURF_COLOR = '#eef8fd'/.test(sfSrc) && /ctx\.strokeStyle = SURF_COLOR/.test(sfSrc)
+    && /ctx\.setLineDash\(st\.dash\)/.test(sfSrc) && !/SURF_STYLE/.test(sfSrc) && !/--surf-/.test(sfSrc),
+    '岸浪样式（色/线宽/透明度/虚线）在 SurfLine 的绘制步骤里，不再写 CSS 变量')
+  assert(/useGameStore\(\(?st\w*\)?\s*=>\s*surfStrength\(st\.weather\.windSpeed\)\)/.test(sfSrc) && /redraw\(\)/.test(sfSrc),
+    '浪的强弱来自 weather.windSpeed；风速变了只 redraw（旧画面留到新画面翻面）')
   const cssSrc = readFileSync(join(process.cwd(), 'src', 'index.css'), 'utf8')
-  assert(/\.surf-line \{[\s\S]{0,260}stroke-width: var\(--surf-weight/.test(cssSrc)
-    && /stroke-opacity: var\(--surf-opacity/.test(cssSrc) && /stroke-dasharray: var\(--surf-dash/.test(cssSrc),
-    'index.css 的 .surf-line 规则用 CSS 变量覆盖 Leaflet 的呈现属性')
+  assert(!/\.surf-line \{/.test(cssSrc), 'index.css 不再有 .surf-line 规则（岸浪不是 SVG path 了）')
 
   const mvNow = readFileSync(join(mapDir, 'MapView.tsx'), 'utf8')
   const sbSrc = readFileSync(join(mapDir, 'ShallowBands.tsx'), 'utf8')
@@ -21606,8 +21602,44 @@ console.log('\n== 34. 航行中常驻条 A* 挪出主线程（12-17 第 20 轮�
   assert(/map\.on\('zoomanim', onAnimZoom\)/.test(sbSrc) && /map\.on\('zoomstart', onZoomStart\)/.test(sbSrc)
     && /map\.on\('moveend', onMoveEnd\)/.test(sbSrc),
     'zoomanim 跟随 Leaflet 同一套变换；zoomstart/movestart 取消补画；moveend 再校验')
+  assert(/const SIMPLIFY_PX = 1\.2/.test(sbSrc) && /function dpMark\(a: number, b: number, tol2: number\)/.test(sbSrc)
+    && /function growDp\(need: number\)/.test(sbSrc) && /ctx\.lineJoin = 'round'/.test(sbSrc),
+    '第 42 轮：浅滩投影后 DP 抽稀（弦偏差 1.2 CSS px）+ 盒外顶点不投影；round join 保留（z3 12 层 245→56.4ms）')
   assert(!/zIndex = '399\.5'/.test(sfSrc) && !/zIndex = '399\.5'/.test(mvNow) && !/zIndex = '399\.5'/.test(sbSrc),
     'pane 的 z 必须是整数（CSS 计算值会取整，399.5 变成 400 压到陆地之上）')
+
+  // ④ 分块 canvas 引擎（第 42 轮）：陆地 / 国界 / 岸浪共用 chunkedCanvas.ts
+  assert(/export function createChunkedLayer\(map: L\.Map, opts: ChunkLayerOptions\)/.test(ccSrc)
+    && /const cvA = makeCanvas\(\)/.test(ccSrc) && /const cvB = makeCanvas\(\)/.test(ccSrc)
+    && /cv\.className = `leaflet-zoom-animated \$\{name\}-canvas`/.test(ccSrc)
+    && /will-change:transform/.test(ccSrc),
+    '分块 canvas 引擎：双缓冲 + leaflet-zoom-animated + will-change:transform')
+  assert(/getPane\('overlayPane'\)/.test(ccSrc) && /if \(underSvg\) pane!\.insertBefore\(cv, pane!\.firstChild\)/.test(ccSrc),
+    '陆地挂在 Leaflet 自带的 overlayPane（注册名不是 overlay）并插在 SVG 之下（其它 overlay path 仍在其上）')
+  assert(/j\.canvas\.dataset\.ready = '1'/.test(ccSrc) && /delete canvas\.dataset\.ready/.test(ccSrc)
+    && /delete job\.canvas\.dataset\.ready/.test(ccSrc),
+    'data-ready 只在翻面时置 1、开新任务/取消时清除（whenMapDrawn 判据不会命中隐藏的备用缓冲）')
+  assert(/export function chunkFeatures\(/.test(ccSrc) && /cur\.points \+ item\.points > maxPoints \|\| cur\.items >= maxItems/.test(ccSrc)
+    && /export function projectChunks\(/.test(ccSrc),
+    '同样式按点数 8000 + 要素数 160 分块（小岛碎环块 24~27ms → 6~9ms/块）')
+  assert(/map\.on\('zoomanim', onAnimZoom\)/.test(ccSrc) && /map\.on\('resize', onResize\)/.test(ccSrc)
+    && /redraw,/.test(ccSrc), '引擎自带 zoomanim 变换 / resize 重画 / redraw 句柄')
+
+  // ⑤ 陆地 + 国界（LandLayer）：overlay pane、1:1、样式口径不变
+  assert(/name: 'land'/.test(llSrc) && /pane: 'overlay'/.test(llSrc) && /const RES_Q = 1/.test(llSrc),
+    '陆地画在 overlay pane 的 1:1 画布（1.3px 海岸墨线不能糊）')
+  assert(/const LAND_INK = '#3d2810'/.test(llSrc) && /const LAND_MAJOR = \{ weight: 1\.3, opacity: 0\.9 \}/.test(llSrc)
+    && /const LAND_SMALL = \{ weight: 0\.45, opacity: 0\.55 \}/.test(llSrc)
+    && /const BORDERS = \{ color: '#7a5a30', weight: 0\.6, opacity: 0\.4 \}/.test(llSrc)
+    && /const BORDER_DASH: \[number, number\] = \[3, 2\]/.test(llSrc),
+    '陆地两档描边（1.3/0.9、0.45/0.55、#3d2810）与国界（#7a5a30、0.6、0.4、虚线 3 2）与第 27~41 轮同一口径')
+  assert(/featureArea\(item\.feature\) < LAND_SMALL_AREA \? 'small' : 'major'/.test(llSrc)
+    && /ctx\.fill\(path, 'evenodd'\)/.test(llSrc) && /ctx\.stroke\(path\)/.test(llSrc),
+    '按面积分档（共用 featureArea 缓存）；一块 = 原 SVG 一条多环 path：先 evenodd 填、再描边')
+  assert(/import \{ LandLayer \} from '\.\/LandLayer'/.test(mvNow)
+    && /<LandLayer land=\{preparedLand\} borders=\{preparedBorders\} \/>/.test(mvNow)
+    && !/LAND_BASE|landStyleFor|bordersStyle|LandPaperPattern/.test(mvNow),
+    'MapView 不再有陆地 SVG 样式常量，整层交给 <LandLayer>（land + borders）')
 }
 
 /*
@@ -21815,11 +21847,12 @@ console.log('\n== 34. 航行中常驻条 A* 挪出主线程（12-17 第 20 轮�
 
   const sfSrc26 = readFileSync(join(process.cwd(), 'src', 'components', 'map', 'SurfLine.tsx'), 'utf8')
   assert(/import \{ prepareGeoJson \} from '@\/utils\/preparedGeoJson'/.test(sfSrc26)
-    && /import \{ PreparedGeoJSON \} from '\.\/PreparedGeoJSON'/.test(sfSrc26)
+    && /from '\.\/chunkedCanvas'/.test(sfSrc26)
+    && !/import \{ PreparedGeoJSON \} from '\.\/PreparedGeoJSON'/.test(sfSrc26)
     && !/import \{[^}]*\bGeoJSON\b[^}]*\} from 'react-leaflet'/.test(sfSrc26),
-    'SurfLine 改用 PreparedGeoJSON（与陆地共用同一组全量 LatLng）')
+    '第 42 轮：SurfLine 改走 chunkedCanvas（仍与陆地共用 prepareGeoJson 同一组 LatLng）')
   assert(/const prepared = useMemo\(\(\) => prepareGeoJson\(land\), \[land\]\)/.test(sfSrc26)
-    && /<PreparedGeoJSON[\s\S]{0,120}data=\{prepared\}/.test(sfSrc26),
+    && /chunkFeatures\(prepared, \(\) => 'surf', SURF_CHUNK_POINTS, SURF_CHUNK_ITEMS\)/.test(sfSrc26),
     'SurfLine 渲染期只查缓存（prepareGeoJson(land)），不自己转换坐标')
 
   const mvSrc26 = readFileSync(join(process.cwd(), 'src', 'components', 'map', 'MapView.tsx'), 'utf8')
@@ -21836,7 +21869,7 @@ console.log('\n== 34. 航行中常驻条 A* 挪出主线程（12-17 第 20 轮�
   {
     const iSh = mvSrc26.indexOf('<ShallowBands data={preparedMajorLand} />')
     const iSf = mvSrc26.indexOf('{stage2 && <SurfLine land={geoData.land} />}')
-    const iLd = mvSrc26.indexOf('key="land"')
+    const iLd = mvSrc26.indexOf('<LandLayer land={preparedLand}')
     assert(iSh > 0 && iSf > iSh && iLd > iSf,
       '源码顺序：浅滩 → 岸浪 → 陆地（coastal 398 < surf 399 < overlay 400，靠 pane 不靠 DOM 兄弟次序）')
   }
@@ -21895,8 +21928,8 @@ console.log('\n== 34. 航行中常驻条 A* 挪出主线程（12-17 第 20 轮�
     'PreparedGeoJSON 优先走合并路径（返回 null 才逐 Feature）')
 
   const mvSrc27 = readFileSync(join(process.cwd(), 'src', 'components', 'map', 'MapView.tsx'), 'utf8')
-  assert(/key="land" data=\{preparedLand\} style=\{landStyleFor\} interactive=\{false\} className="land-layer"/.test(mvSrc27),
-    '陆地图层带 className="land-layer"（whenMapDrawn 的判据）')
+  assert(/<LandLayer land=\{preparedLand\} borders=\{preparedBorders\} \/>/.test(mvSrc27),
+    '第 42 轮：陆地图层整层交给 LandLayer（overlay pane 里插在 SVG 之下的分块 canvas）')
   {
     const iLoad = mvSrc27.indexOf('const loadData = useCallback')
     const iEnd = mvSrc27.indexOf('}, [])', iLoad)
@@ -21907,13 +21940,14 @@ console.log('\n== 34. 航行中常驻条 A* 挪出主线程（12-17 第 20 轮�
   assert(/if \(!stage3 \|\| geoData\.borders\) return/.test(mvSrc27)
     && /fetchBordersGeojson\(\)[\s\S]{0,200}setGeoData\(prev => \(prev\.borders \? prev : \{ \.\.\.prev, borders \}\)\)/.test(mvSrc27),
     '国界在 stage3 之后的空闲取（已到手则不重取，切视图回来不闪）')
-  assert(/\{stage3 && preparedBorders\.length > 0 && \(/.test(mvSrc27),
-    '国界图层挂在 stage3 之后（不落在首帧/stage2 提交里）')
+  assert(/const preparedBorders = useMemo\(\(\) => prepareGeoJson\(geoData\.borders\), \[geoData\.borders\]\)/.test(mvSrc27)
+    && /<LandLayer land=\{preparedLand\} borders=\{preparedBorders\} \/>/.test(mvSrc27),
+    '国界在 stage3 之后到手 → preparedBorders 变 → LandLayer 的 chunks 变 → redraw 补画（旧画面留到新画面翻面）')
 
   const mrSrc27 = readFileSync(join(process.cwd(), 'src', 'utils', 'mapReady.ts'), 'utf8')
-  assert(/document\.querySelector\('\.leaflet-overlay-pane path\.land-layer'\)/.test(mrSrc27)
+  assert(/document\.querySelector\('\.leaflet-overlay-pane canvas\.land-canvas\[data-ready="1"\]'\)/.test(mrSrc27)
     && !/> 100/.test(mrSrc27.replace(/\/\*[\s\S]*?\*\//g, '')),
-    'whenMapDrawn 认 path.land-layer 而不是数 >100 条 path')
+    '第 42 轮：whenMapDrawn 认 overlay pane 里翻好面的陆地 canvas（data-ready="1"），仍不数 >100 条 path')
 
   const mainSrc27 = readFileSync(join(process.cwd(), 'src', 'pages', 'MainMap.tsx'), 'utf8')
   {

@@ -34,11 +34,15 @@ export function whenMapDrawn(onReady: () => void, fallbackMs = 8000): () => void
    * 【第 27 轮：判据从「>100 条 path」改成「带 land-layer 的 path 存在」】
    * 陆地原先一 Feature 一条 path（1,420 条），>100 只是它的代理指标；
    * 第 27 轮把同样式的陆地合并成十几条多环 path（几何逐点不变），条数不再够判。
-   * PreparedGeoJSON 给陆地图层的 path 加了 className="land-layer"（见 MapView），
-   * 直接认"陆地那层的 path 进了 DOM"比数条数更贴近判据本意。
+   * 【第 42 轮：陆地搬进分块 canvas】9 条陆地 path + 3 条国界 path 从 overlay SVG
+   * 改成分块 canvas（`LandLayer.tsx`，插在 overlay pane 的 SVG 之下）。canvas 刚建
+   * 出来是 `display:none` 的备用缓冲，第一块画完"翻面"（finish）才置 `data-ready="1"`
+   * 并显示 —— 所以判据改成「overlay pane 里有一块画好的陆地 canvas」，语义仍是
+   * "玩家第一眼能看见陆地"。（别用 path 条数或 `:not([style*="display: none"])` 之类
+   * 的代理：canvas 有双缓冲，隐藏的那块也带着 data-ready。）
    */
   const tick = () => {
-    if (document.querySelector('.leaflet-overlay-pane path.land-layer')) fire()
+    if (document.querySelector('.leaflet-overlay-pane canvas.land-canvas[data-ready="1"]')) fire()
     else raf = requestAnimationFrame(tick)
   }
 

@@ -19,9 +19,9 @@ import { Graticule } from './Graticule'
 import { ClimateLines } from './ClimateLines'
 import { SurfLine } from './SurfLine'
 import { ShallowBands } from './ShallowBands'
-import { PreparedGeoJSON } from './PreparedGeoJSON'
+import { LandLayer } from './LandLayer'
 import { prepareGeoJson } from '@/utils/preparedGeoJson'
-import { buildMajorLand, featureArea } from '@/utils/terrainDecor'
+import { buildMajorLand } from '@/utils/terrainDecor'
 import { RouteLine } from './RouteLine'
 import { ShipAnimation } from './ShipAnimation'
 import NpcShips2D from './NpcShips2D'
@@ -34,7 +34,6 @@ import OceanLabels from './OceanLabels'
 import RhumbLines from './RhumbLines'
 import VintageMapOverlay from './VintageMapOverlay'
 import { loadLandData, fetchLandGeojsonForRender } from '@/utils/landCheck'
-import { landPaperPatternMarkup, PAPER_SPRITE } from '@/utils/paperTexture'
 import { fetchBordersGeojson } from '@/utils/mapGeoJson'
 import { prefetch3D, prefetch3DLater } from '@/utils/prefetch3d'
 import { installVectorPerf } from '@/utils/leafletVectorPerf'
@@ -53,10 +52,12 @@ import { Compass, Map as MapIcon, Sailboat } from 'lucide-react'
 installVectorPerf()
 
 /*
- * 浅滩光晕（12 层由粗到细的海岸描边）自第 41 轮起整层画在一块 canvas 上
- * （`ShallowBands.tsx`：coastal pane z=398、半分辨率、缩放/平移不重光栅，
- * 只在视角变化后按帧分块补画）。为什么不再是 12 个 SVG 图层、以及实测数字
- * 都写在那个文件头。
+ * 2D 海图的矢量大层自第 41~42 轮起陆续搬进分块 canvas（`chunkedCanvas.ts` 引擎）：
+ *   · 浅滩 12 层描边 → `ShallowBands.tsx`（coastal pane z=398、半分辨率）；
+ *   · 岸浪虚线 → `SurfLine.tsx`（surf pane z=399、1:1）；
+ *   · 陆地纸纹填充 + 两档描边 + 国界 → `LandLayer.tsx`（overlay pane z=400、1:1）。
+ * 共同点：缩放动画期间只拉伸旧位图（不整层重光栅），zoomend 后按帧分块补画、
+ * 画完翻面；为什么不再住 SVG、以及每层的实测数字都写在各自文件头。
  */
 
 class MapErrorBoundary extends Component<{
@@ -200,29 +201,6 @@ function MapHandleBridge() {
   return null
 }
 
-function LandPaperPattern() {
-  const map = useMap()
-  useEffect(() => {
-    const ensure = () => {
-      const svg = map.getPanes().overlayPane?.querySelector('svg')
-      if (!svg || svg.querySelector('#landPaper')) return
-      // 贴图已由 scripts/gen_paper_sprite.mjs 预烘焙（不再在地图首帧现场画 canvas，
-      // 实测那一步同步占主线程 191ms），index.html 里提前 preload 过。
-      const sprite = `${import.meta.env.BASE_URL}${PAPER_SPRITE}`
-      const NS = 'http://www.w3.org/2000/svg'
-      const defs = document.createElementNS(NS, 'defs')
-      // 标记由 paperTexture 生成并单测锁死「尺寸必须等于单元、不能用 slice」——
-      // 这条约束在截图上测不出来（1~2 个色阶的台阶会被纹理自身的起伏淹没）。
-      defs.innerHTML = landPaperPatternMarkup(sprite)
-      svg.insertBefore(defs, svg.firstChild)
-    }
-    ensure()
-    map.on('zoomend', ensure)
-    return () => { map.off('zoomend', ensure) }
-  }, [map])
-  return null
-}
-
 function MapController() {
   const map = useMap()
   const storeCenter = useMapStore((s) => s.center)
@@ -325,33 +303,12 @@ function MapController() {
  * 逐像素比对渲染结果，差异仅 0.99%~2.7%（且集中在描边处），填充色完全一致，
  * 海陆分界的清晰度不变。地图数据从 4MB 降到 1.9MB。
  */
-// fillColor 用 SVG pattern（见 LandPaperPattern）。fillOpacity 保持 1，
-// 因为纹理本身已经是"米黄纸"，再压透明会让海面透上来发绿。
-const LAND_BASE = { fillColor: 'url(#landPaper)', fillOpacity: 1, color: '#3d2810', weight: 1.3, opacity: 0.9 }
-
-/**
- * 陆地样式按**面积分档**：大陆粗细描边，小岛只留一层淡边。
- *
- * 【为什么不能一律 1.3px】
- * land.geojson 有 1420 块陆地，其中 858 块（60%）的 bbox 面积 < 0.1 度²
- * ——约 12km×12km。在 zoom 3 的世界视图里它们只有 2~3 个像素，
- * 却被 1.3px 的深褐描边包一圈，于是整片海域漂着一层褐色杂点，
- * 看起来既像渲染噪点、又抢走大陆的轮廓感。
- *
- * 但**不能删**：那些岛是真实存在的（希腊群岛、挪威峡湾、印尼），
- * 而且陆地碰撞检测用的是同一份数据——画面上看不见、船却撞上去，
- * 比噪点更糟。所以只降描边权重，几何一点不动。
- *
- * 分档阈值 0.3 度²：p75 是 0.24、p90 是 1.33，取在两者之间，
- * 正好把"群岛碎块"和"真正的岛"分开。
+/*
+ * 陆地纸纹填充 / 两档描边 / 国界的样式与分档阈值，第 42 轮起随图层一起搬进
+ * `LandLayer.tsx`（陆地 9 条 + 国界 3 条 SVG path 改成分块 canvas，样式口径
+ * 逐项保留：纸纹 pattern、大陆 1.3px/0.9、小岛 0.45/0.55 按面积 0.3 度² 分档、
+ * 国界 #7a5a30 0.6px/0.4 虚线 3 2）。
  */
-function landStyleFor(feature?: GeoJSON.Feature) {
-  if (!feature) return LAND_BASE
-  return featureArea(feature) < 0.3
-    ? { ...LAND_BASE, weight: 0.45, opacity: 0.55 }
-    : LAND_BASE
-}
-const bordersStyle = { fillColor: 'transparent', fillOpacity: 0, color: '#7a5a30', weight: 0.6, opacity: 0.4, dashArray: '3 2' }
 
 /**
  * 海面底色 + 纹理层。
@@ -843,14 +800,12 @@ function MapViewInner() {
                       少做约四成的样式/布局/建层工作；白沫在地图画出后的下一个宏任务补上
                       （与 MiniMap/TerrainDecor 同一拍，见 stage2 注释）。 */}
                   {stage2 && <SurfLine land={geoData.land} />}
-                  {/* className="land-layer"：whenMapDrawn 的唯一判据（合并成多环 path 后
-                      条数不再是 1,420，不能再用 >100 条来认"陆地进 DOM"） */}
-                  <PreparedGeoJSON key="land" data={preparedLand} style={landStyleFor} interactive={false} className="land-layer" />
+                  {/* 陆地 + 国界：overlay pane（z=400）里插在 SVG 之下的分块 canvas
+                      （`canvas.land-canvas[data-ready="1"]`：whenMapDrawn 的唯一判据）。
+                      第 42 轮从 9 条陆地 path + 3 条国界 path 的 SVG 搬来 —— 缩放时
+                      整棵 overlay SVG 不再重光栅；国界到手后（stage3）自动补画一遍。 */}
+                  <LandLayer land={preparedLand} borders={preparedBorders} />
                 </>
-              )}
-
-              {stage3 && preparedBorders.length > 0 && (
-                <PreparedGeoJSON key="borders" data={preparedBorders} style={bordersStyle} interactive={false} />
               )}
 
               {/* 经纬网 + 边缘度数：自带 z=340 的 pane（网线）与 z=520（度数）。
@@ -864,7 +819,6 @@ function MapViewInner() {
               {/* 等角航线网：自带 z=380 的 pane，低于 overlayPane(400) 的陆地填充，
                   所以压到陆地上的那半截会被自动盖住，只留海面部分 */}
               <RhumbLines />
-              <LandPaperPattern />
               <MapHandleBridge />
               <MapController />
               {/* 季节性海上现象：这一季的这片水（见 data/seaPhenomena）——

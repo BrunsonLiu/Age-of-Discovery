@@ -49,14 +49,11 @@ export const PAPER_TILE = 384
  */
 export const PAPER_SPRITE = 'assets/ui/paper_tile.webp'
 
-/**
- * pattern 的 SVG 标记。
- *
- * 单独抽出来是为了**可被单测断言**：这条「图片绘制尺寸必须精确等于单元尺寸、
- * 且不能用 slice」的约束在截图上测不出来（见下方注释），只能在这一层锁死。
+/*
+ * 【第 42 轮：不再产出 SVG `<pattern>` 标记】
+ * 陆地第 42 轮改成分块 canvas（`LandLayer.tsx`），纸纹用 `ctx.createPattern(img,
+ * 'repeat')` 平铺：图片固有尺寸 384×384 = 单元边长 PAPER_TILE，在 1:1 用户空间里
+ * 一像素不缩、不平移，铺法与原来的 `<pattern patternUnits="userSpaceOnUse"
+ * width=384 height=384><image x=0 y=0 width=384 height=384>` 相同（无 slice）。
+ * `PAPER_TILE` / `PAPER_SPRITE` 仍是单一来源：LandLayer 的兜底色用的是这张图的均值。
  */
-export function landPaperPatternMarkup(sprite: string): string {
-  return `<pattern id="landPaper" patternUnits="userSpaceOnUse" width="${PAPER_TILE}" height="${PAPER_TILE}">`
-    + `<image href="${sprite}" x="0" y="0" width="${PAPER_TILE}" height="${PAPER_TILE}" preserveAspectRatio="none" />`
-    + `</pattern>`
-}

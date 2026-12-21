@@ -26,13 +26,14 @@ import type { PreparedFeature } from '@/utils/preparedGeoJson'
  *  ① 缩放动画期间：Leaflet 用 CSS transform + transition 缩放 `.leaflet-zoom-animated`
  *     元素；canvas 是位图，合成器只把旧位图拉伸（与 SVG 缩放动画里旧投影被拉伸
  *     是同一视觉语义），**不重跑描边**；
- *  ② zoomend 之后：新的 12 层描边按帧分块画进备用 canvas（每帧 2~12 层，见
+ *  ② zoomend 之后：新的 12 层描边按帧分块画进备用 canvas（每帧 1~12 层，见
  *     `pickPerFrame`），画完两帧间「翻面」，旧画面一直留在屏上直到新画面就绪；
  *  ③ 纯平移：canvas 是 coastal pane 的子元素，随 mapPane 一起被 CSS transform 平移，
  *     视口还在画布边距（±20%）内就一帧都不画；超出时也在 moveend 后分块补画。
  * 实测（画布按 1440×900 视口 + 20% 边距，半分辨率，z3 全世界 12 层都落在视口内）：
  *   · 整块 SVG 光栅 217~267ms 一帧；
- *   · canvas 一次画 12 层：100~117ms 一帧（round join）；
+ *   · canvas 一次画 12 层：100~117ms 一帧（round join；这是第 41 轮未抽稀数据，
+ *     第 42 轮投影后 DP 抽稀把 z3 12 层降到 56.4ms，见 `SIMPLIFY_PX`）；
  *   · 分块每帧 2 层（round join + butt cap）：每一帧 17ms，6 帧画完；
  *   · 每帧 3 层（bevel join）：17ms，但 bevel 会改岸角形状，不做 —— 视觉要和
  *     原来的 `lineJoin: 'round'` 一致（环是闭合的，`lineCap` 本来就画不到，取 butt）。
@@ -57,6 +58,15 @@ const PAD_RATIO = 0.2
 const RES_Q = 0.5
 /** 裁剪余量（px）：最粗描边半宽 38 + 圆角余量 */
 const CULL_MARGIN = 48
+/**
+ * 投影后顶点 Douglas-Peucker 抽稀容差（CSS px）。浅滩是 12 层 4.5%~5.8% 透明度的
+ * 宽描边，弦偏差 ≤1.2px（半分辨率画布上 0.6 设备像素）肉眼分辨不出；而 12 层 ×
+ * 全世界海岸 3 万点要逐点做 round join 三角化（第 42 轮 `_shbench42.mjs`：z3 12 层
+ * 合计 245ms，其中 4px 最细层也要 15ms —— 耗时随顶点数线性涨，与线宽无关）。
+ * 抽稀 + 视口外的顶点不投影后，z3 12 层 245→56.4ms、z4 133.4→53.1、z5 65.0→35.6；
+ * 与未抽稀版像素对拍（u42/{z}_old vs now）：mean 0.11~0.17、p99=1 灰阶，肉眼无差。
+ */
+const SIMPLIFY_PX = 1.2
 
 type ShallowRing = {
   pts: L.LatLng[]
@@ -96,20 +106,105 @@ function collectRings(data: PreparedFeature[]): ShallowRing[] {
 }
 
 /**
- * 每帧画几层：按「落在画布内（视口±48px）的顶点数」分档。
- * 实测（真 GPU / 1440×900 / 半分辨率 canvas 一次 stroke 调用）：
- *   可见 3.1 万点（z3 全世界在视口里）：一次画 12 层 100~117ms；每帧 2 层 → 每帧 17ms；
- *   可见点少（z5+ 只看到局部海岸）：12 层一次画完也只要 17ms（见 z5 实测）。
+ * 每帧画几层：按「落在画布内（视口±48px）的顶点数」分档（第 42 轮 DP 抽稀后重定档）。
+ * 实测（真 GPU / 1440×900 / 半分辨率 canvas，DP 后每层耗时不再线性吓人）：
+ *   可见 3 万点（z3 全世界在视口里）：每层 3.7~6.1ms → 每帧 1 层；
+ *   z4 两万点级：每层 2.3~14.6ms → 每帧 2 层；z5 局部视角：每帧 6~12 层一次画完（35.6ms 总计）。
  * 为什么用 insidePts 而不是 bbox 预筛后的 visiblePts：后者把「整环落在画布内、
  * 但环上点在画布外」的大陆也算进来（z5 新视角 visiblePts 20180、insidePts 只有 971），
  * 会把「只要 1 帧」的局部视角拖成 6 帧（实测 z5 zoomend 后补画期间仍有 50~67ms 帧）。
  * 真正送进光栅的只有画布内的点，所以档位按它走，而不是写死 zoom。
  */
 function pickPerFrame(insidePts: number): number {
-  if (insidePts > 12000) return 2
-  if (insidePts > 5000) return 4
+  if (insidePts > 12000) return 1
+  if (insidePts > 5000) return 2
   if (insidePts > 1500) return 6
   return 12
+}
+
+/*
+ * 投影后顶点抽稀（Douglas-Peucker）的复用缓冲 + 标记函数。
+ * 为什么必须抽稀：第 42 轮实测（`_shbench42.mjs`，每层 stroke 后强制 flush 取耗时）
+ * z3 全世界视角下 12 层 × 约 3 万点：round join 逐点三角化，最细的 4px 层也要 15ms、
+ * 最粗的 76px 层 29ms —— 耗时随顶点数线性涨、与线宽几乎无关（半分辨率也救不了：
+ * RES_Q 0.25 只从 245 降到 212ms）。浅滩是 4.5%~5.8% 透明度的软晕带，把投影后的
+ * 顶点做 DP 抽稀（弦偏差 ≤ SIMPLIFY_PX 个 CSS px，半分辨率画布上是半个设备像素）
+ * 后，12 层合计 z3 从 245ms 降到 56.4ms、z4 133.4→53.1ms、z5 65.0→35.6ms；
+ * 视口盒外的顶点不投影也不进路径（只留每段出入口那一个盒外顶点保真连线）。
+ */
+let dpX = new Float64Array(0)
+let dpY = new Float64Array(0)
+let dpKeep = new Uint8Array(0)
+let dpStack = new Int32Array(0)
+
+/** 确保 dpX/dpY（及标记/栈）能装下 need 个点；扩容时保留已有坐标 */
+function growDp(need: number) {
+  if (dpX.length >= need) return
+  let cap = dpX.length || 2048
+  while (cap < need) cap *= 2
+  const nx = new Float64Array(cap)
+  nx.set(dpX)
+  const ny = new Float64Array(cap)
+  ny.set(dpY)
+  dpX = nx
+  dpY = ny
+  dpKeep = new Uint8Array(cap)
+  dpStack = new Int32Array(cap * 4 + 8)
+}
+
+/**
+ * 对 dpX/dpY 的 [a, b) 这一段（已投影坐标，a..b-1 按序）做 Douglas-Peucker：
+ * 保留标记写进 dpKeep[a..b-1]，两端点必留；弦偏差阈值 tol2（像素²）。
+ * 用显式栈而不是递归：单环上万点时递归有栈溢出风险。
+ */
+function dpMark(a: number, b: number, tol2: number) {
+  const keep = dpKeep
+  keep.fill(0, a, b)
+  keep[a] = 1
+  keep[b - 1] = 1
+  if (b - a < 3) return
+  const xs = dpX
+  const ys = dpY
+  const stack = dpStack
+  let sp = 0
+  stack[sp++] = a
+  stack[sp++] = b - 1
+  while (sp > 0) {
+    const e = stack[--sp]
+    const s = stack[--sp]
+    if (e - s < 2) continue
+    const ax = xs[s]
+    const ay = ys[s]
+    const dx = xs[e] - ax
+    const dy = ys[e] - ay
+    const len2 = dx * dx + dy * dy
+    let maxD = tol2
+    let idx = -1
+    for (let i = s + 1; i < e; i++) {
+      const qx = xs[i] - ax
+      const qy = ys[i] - ay
+      let d: number
+      if (len2 === 0) {
+        d = qx * qx + qy * qy
+      } else {
+        const t = (qx * dx + qy * dy) / len2
+        const ex = qx - t * dx
+        const ey = qy - t * dy
+        d = ex * ex + ey * ey
+      }
+      if (d > maxD) {
+        maxD = d
+        idx = i
+      }
+    }
+    if (idx >= 0) {
+      keep[idx] = 1
+      stack[sp++] = s
+      stack[sp++] = idx
+      stack[sp++] = idx
+      stack[sp++] = e
+    }
+  }
 }
 
 type ViewBox = {
@@ -217,21 +312,95 @@ export function ShallowBands({ data }: { data: PreparedFeature[] }) {
       const y0 = box.top - CULL_MARGIN
       const x1 = box.left + box.w + CULL_MARGIN
       const y1 = box.top + box.h + CULL_MARGIN
+      const t2 = SIMPLIFY_PX * SIMPLIFY_PX
+      // 投影单点（Mercator 纬度 clamp 与 Leaflet 一致）
+      const px = (lng: number) => (lng + 180) * kx - ox
+      const py = (lat0: number) => {
+        const lat = lat0 > 85.0511287798 ? 85.0511287798 : lat0 < -85.0511287798 ? -85.0511287798 : lat0
+        const s = Math.sin(lat * (Math.PI / 180))
+        return (0.5 - Math.log((1 + s) / (1 - s)) * (1 / (4 * Math.PI))) * world - oy
+      }
+      const inBox = (lng: number, lat: number) => lng >= west && lng <= east && lat >= south && lat <= north
+      // 部分在盒外的环：按「连续在盒内的顶点段」收集到 [runA[i], runB[i])，并记下每段入口前的盒外顶点
+      const runA: number[] = []
+      const runB: number[] = []
+      const runOutLng: number[] = []
+      const runOutLat: number[] = []
       for (const r of rings) {
         if (r.maxLng < west || r.minLng > east || r.maxLat < south || r.minLat > north) continue
         const pts = r.pts
-        for (let i = 0; i < pts.length; i++) {
+        const n = pts.length
+        visiblePts += n
+        // 先找第一个盒外顶点（只比较经纬度，不投影）：环有一部分在盒外时从「缺口之后」起画，
+        // 末尾→开头那刀正好落在缺口里，不会拉出横穿画布的闭合弦；整环都在盒内才 closePath
+        let cut = -1
+        for (let i = 0; i < n; i++) {
           const p = pts[i]
-          const lat = p.lat > 85.0511287798 ? 85.0511287798 : p.lat < -85.0511287798 ? -85.0511287798 : p.lat
-          const s = Math.sin(lat * (Math.PI / 180))
-          const x = (p.lng + 180) * kx - ox
-          const y = (0.5 - Math.log((1 + s) / (1 - s)) * (1 / (4 * Math.PI))) * world - oy
-          if (i === 0) path.moveTo(x, y)
-          else path.lineTo(x, y)
+          if (!inBox(p.lng, p.lat)) { cut = i; break }
+        }
+        if (cut < 0) {
+          // 整环都在视口盒内：投影进复用数组，整环做一次 DP 再 closePath
+          growDp(n)
+          for (let i = 0; i < n; i++) {
+            const p = pts[i]
+            const x = px(p.lng)
+            const y = py(p.lat)
+            dpX[i] = x
+            dpY[i] = y
+            if (x >= x0 && x <= x1 && y >= y0 && y <= y1) insidePts++
+          }
+          dpMark(0, n, t2)
+          path.moveTo(dpX[0], dpY[0])
+          for (let i = 1; i < n; i++) if (dpKeep[i]) path.lineTo(dpX[i], dpY[i])
+          path.closePath()
+          continue
+        }
+        // 部分在盒外：从缺口之后绕一圈，把连续在盒内的顶点收成若干段（盒外顶点不投影）
+        runA.length = 0
+        runB.length = 0
+        runOutLng.length = 0
+        runOutLat.length = 0
+        let count = 0
+        let openRun = false
+        let outLng = pts[cut].lng
+        let outLat = pts[cut].lat
+        const start = (cut + 1) % n
+        for (let k = 0; k < n; k++) {
+          const p = pts[(start + k) % n]
+          if (!inBox(p.lng, p.lat)) {
+            if (openRun) {
+              runB.push(count)
+              openRun = false
+            }
+            outLng = p.lng
+            outLat = p.lat
+            continue
+          }
+          if (!openRun) {
+            openRun = true
+            runA.push(count)
+            runOutLng.push(outLng)
+            runOutLat.push(outLat)
+          }
+          // 每次写入前确保容量（第一个 cut<0 的环可能已扩容；局部环累计点数可能超过它）
+          growDp(count + 1)
+          const x = px(p.lng)
+          const y = py(p.lat)
+          dpX[count] = x
+          dpY[count] = y
+          count++
           if (x >= x0 && x <= x1 && y >= y0 && y <= y1) insidePts++
         }
-        path.closePath()
-        visiblePts += pts.length
+        if (openRun) runB.push(count)
+        // 每一段各自 DP；段头先 moveTo 到入口前的盒外顶点再 lineTo 进盒内 —— 保留穿越视口盒边界的那一刀
+        for (let j = 0; j < runA.length; j++) {
+          const a = runA[j]
+          const b = runB[j]
+          if (b <= a) continue
+          dpMark(a, b, t2)
+          path.moveTo(px(runOutLng[j]), py(runOutLat[j]))
+          for (let i = a; i < b; i++) if (dpKeep[i]) path.lineTo(dpX[i], dpY[i])
+        }
       }
       return { path, visiblePts, insidePts }
     }

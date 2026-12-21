@@ -312,18 +312,11 @@ body {
 }
 
 /*
- * 岸边浪线（SurfLine）：强弱只走这三个变量，由组件写到 coastal pane 上。
- * 【为什么不走 Leaflet 的 setStyle】setStyle 会对 1420 条 path 逐条 setAttribute
- * （8 个属性 = 11360 次），而且岸浪和陆地同住 overlay-pane 那棵 SVG 时，只要
- * 任何一条 path 的描边变了就会整层重光栅化（真 GPU 1920×1080 剖析版实测天气
- * 换代那一帧 174~244ms）。现在岸浪与浅滩在独立 coastal pane，只重画自己这棵树；
- * CSS 规则优先级高于 Leaflet 写的呈现属性，三个属性在这里覆盖即可。
+ * 岸边浪线（SurfLine）自第 42 轮起是一块分块 canvas（`chunkedCanvas.ts` 引擎，
+ * surf pane z=399，1:1 分辨率）—— 线宽/亮度/虚线都在 canvas 2D 状态里按
+ * utils/surf 的同一套公式画，不再有 `.surf-line` CSS 变量覆盖（那套是 SVG path
+ * 时代为了不逐条 setAttribute 而设的；天气换代整层重光栅的问题随 canvas 一起消失）。
  */
-.surf-line {
-  stroke-width: var(--surf-weight, 3.4);
-  stroke-opacity: var(--surf-opacity, 0.3);
-  stroke-dasharray: var(--surf-dash, 2.4 9.6);
-}
 
 /*
  * 纸颗粒（整张地图的"底子"）。

@@ -77,7 +77,7 @@ for (const t of TARGETS) {
   try {
     await page.waitForFunction(() => !!document.querySelector('.leaflet-container'), { timeout: 60000 })
     await page.waitForFunction(
-      () => !!document.querySelector('.leaflet-overlay-pane path.land-layer') || document.querySelectorAll('.leaflet-overlay-pane path').length > 100,
+      () => !!document.querySelector('.leaflet-overlay-pane canvas.land-canvas[data-ready="1"]') || !!document.querySelector('.leaflet-overlay-pane path.land-layer') || document.querySelectorAll('.leaflet-overlay-pane path').length > 100,
       { timeout: 60000 },
     )
     readyMs = Date.now() - t0

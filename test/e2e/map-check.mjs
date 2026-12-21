@@ -50,14 +50,15 @@ if (shipBox) {
 // 采样：找几个海面与陆地像素
 const info = await page.evaluate(() => {
   const paths = [...document.querySelectorAll('.leaflet-overlay-pane path')]
-  // 陆地填充现在是 SVG pattern（url(#landPaper)），不再是裸色值；判据跟着改，
-  // 但检验的仍是同一件事：这些 path 就是陆地。
-  const land = paths.filter(p => (p.getAttribute('fill') || '').toLowerCase().includes('landpaper'))
+  // 第 42 轮：陆地 + 国界改成分块 canvas（overlay pane 里插在 SVG 之下）—— 诊断读 canvas
+  const cvs = [...document.querySelectorAll('.leaflet-overlay-pane canvas.land-canvas')]
+  const lc = cvs.find(c => c.style.display !== 'none' && c.style.visibility !== 'hidden' && c.dataset.ready === '1')
   const cont = paths.filter(p => (p.getAttribute('stroke') || '').toLowerCase() === '#3d2810')
   const c = document.querySelector('.leaflet-container')
   const cs = c ? getComputedStyle(c) : null
   return {
-    landPaths: land.length,
+    landCanvas: lc ? `${lc.width}x${lc.height}` : null,
+    landIn: lc ? lc.dataset.landIn : null,
     coastPaths: cont.length,
     bgImage: cs?.backgroundImage?.slice(0, 120),
     bgColor: cs?.backgroundColor,

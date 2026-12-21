@@ -41,7 +41,7 @@ await page.reload({ waitUntil: 'networkidle2', timeout: 120000 })
 await page.waitForFunction(() => !!window.__mapStore, { timeout: 60000 })
 await page.evaluate(() => window.__gameStore.getState().initGame('ming'))
 await page.waitForFunction(
-  () => !!document.querySelector('.leaflet-overlay-pane path.land-layer') || document.querySelectorAll('.leaflet-overlay-pane path').length > 100,
+  () => !!document.querySelector('.leaflet-overlay-pane canvas.land-canvas[data-ready="1"]') || !!document.querySelector('.leaflet-overlay-pane path.land-layer') || document.querySelectorAll('.leaflet-overlay-pane path').length > 100,
   { timeout: 60000 },
 )
 /* 进 3D 就切视图（同一个探针量两处） */

@@ -75,13 +75,16 @@ const layerCount = await page.waitForFunction(
     const r = window.__map2d?._renderer
     if (!r || !r._rootGroup) return 0
     const n = r._rootGroup.querySelectorAll('path').length
-    return n > 20 ? n : 0
+    // 第 42 轮：陆地 + 国界从 overlay SVG 搬进分块 canvas（overlay pane 里插在 SVG 之下），
+    // SVG 里只剩经纬/洋流等小图层（实测 16 条）—— 挂上判据改成「陆地 canvas 翻面 + SVG 有 path」
+    const landReady = !!document.querySelector('.leaflet-overlay-pane canvas.land-canvas[data-ready="1"]')
+    return landReady && n >= 5 ? n : 0
   },
   { timeout: 40000, polling: 200 },
 ).then(h => h.jsonValue()).catch(() => 0)
-// 第 27 轮：同样式图层合并成多环 path（陆地 1,420→9、岸浪 1,420→9、国界 390→3），
-// 这里按合并后的图层数判「挂上了」（不是按旧的 >1000 条）
-check(layerCount > 20, `海图矢量图层挂上了（${layerCount} 条合并 path）`)
+// 第 27 轮：同样式图层合并成多环 path（陆地 1,420→9、岸浪 1,420→9、国界 390→3）；
+// 第 42 轮陆地/国界/岸浪再搬进 canvas —— 这里判「挂上了」：陆地 canvas 翻面且 overlay SVG 仍有 path
+check(layerCount >= 5, `海图矢量图层挂上了（overlay SVG ${layerCount} 条 path，陆地 canvas 已翻面）`)
 
 console.log('=== ① 补丁装上了没有 ===')
 const hasCounter = await page.evaluate(() => !!window.__vecPerf)
@@ -215,9 +218,10 @@ const stray = await page.evaluate(() => {
   return { bad, checkedReal, sample }
 })
 console.log(`  有几何的 path ${stray.checkedReal} 条，越界 >200px 的 ${stray.bad} 条`)
-// 合并后单条多环 path 的 d 里装着多段子路径，有几何的 path 条数从数百降到十几条；
-// 判据改为「有十几条可判」（实测 18），越界百分比/逐坐标检查不变
-check(stray.checkedReal >= 10, `确实有足够多有几何的 path 可判（${stray.checkedReal}）`)
+// 合并后单条多环 path 的 d 里装着多段子路径，有几何的 path 条数从数百降到十几条（实测 18）；
+// 第 42 轮陆地 9 条 + 国界 3 条也搬进 canvas，overlay SVG 里有几何的 path 只剩 9 条 ——
+// 判据下限跟着降到 5，越界必须为 0 / 逐坐标检查不变
+check(stray.checkedReal >= 5, `确实有足够多有几何的 path 可判（${stray.checkedReal}）`)
 check(stray.bad === 0, `没有整条几何被画到视口外 200px（越界 ${stray.bad} 条${stray.sample ? '，例：' + stray.sample : ''}）`)
 
 /*
@@ -296,7 +300,9 @@ const back = await page.evaluate(async () => {
   return { incremental, forced }
 })
 console.log(`  增量画出 ${back.incremental.real} 条（${back.incremental.hash}）／ 强制重投影 ${back.forced.real} 条（${back.forced.hash}）`)
-check(back.forced.real >= 3, `金标准那边确实有足够多的几何可判（${back.forced.real}）`)
+// 第 42 轮 overlay SVG 删掉陆地/国界后，zoom+1 平移后仍在屏内的矢量 path 实测只剩 1 条；
+// hash 逐字比对仍覆盖它（不足 1 条才是测试失效）
+check(back.forced.real >= 1, `金标准那边确实有足够多的几何可判（${back.forced.real}）`)
 check(back.incremental.hash === back.forced.hash,
   `打票过的图层靠 moveend 自己画回来（${back.incremental.hash} vs ${back.forced.hash}）`)
 
