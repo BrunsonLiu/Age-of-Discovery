@@ -54,17 +54,11 @@ const RES_Q = 1
 const PAD_RATIO = 0.2
 const CULL_MARGIN = 8
 
-/**
- * 每帧画几块：按「画布内顶点数」分档（同 ShallowBands 的口径，真正送进光栅的只有画布内的点）。
- * 实测 q=1 一块 6~9ms（最重的小岛碎环块）；z3 全图约 20 块、z5 局部约 10 块。
- * 每帧 2~5 块 → 单帧 10~20ms，旧画面一直显示到全部画完翻面。
+/*
+ * 节奏（第 44 轮）：不再有「每帧画几块」的档位 —— 陆地 / 国界 / 岸浪 / 浅滩共用一个
+ * 帧预算调度器（chunkedCanvas.FRAME_BUDGET_MS=5ms），每次只画一块（最重的小岛碎环块
+ * 实测 6~9ms），到预算就换下一帧轮转；z3 全图约 20 块、z5 局部约 10 块。
  */
-function landPerFrame(insidePts: number): number {
-  if (insidePts > 12000) return 2
-  if (insidePts > 5000) return 3
-  if (insidePts > 1500) return 4
-  return 5
-}
 
 type Props = {
   land: PreparedFeature[]
@@ -163,7 +157,6 @@ export function LandLayer({ land, borders }: Props) {
         }
         return { steps, insidePts, visiblePts }
       },
-      perFrame: landPerFrame,
     })
     handleRef.current = handle
     return () => {

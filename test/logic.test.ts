@@ -21607,8 +21607,22 @@ console.log('\n== 34. 航行中常驻条 A* 挪出主线程（12-17 第 20 轮�
   assert(/pane\.style\.pointerEvents = 'none'/.test(sbSrc)
     && /pointer-events:none/.test(sbSrc),
     'coastal pane 与画布都不接指针事件（否则遮挡「点海面出航」）')
-  assert(/function pickPerFrame\(insidePts: number\)/.test(sbSrc) && /pickPerFrame\(insidePts\)/.test(sbSrc),
-    '分块档位按画布内顶点数（insidePts）选，不是 bbox 预筛后的 visiblePts（z5 局部视角 20180 vs 971）')
+  const codeOf = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')
+  assert(/import \{ enqueueFrameTask \} from '\.\/chunkedCanvas'/.test(sbSrc)
+    && /cur\.cancel = enqueueFrameTask\(\(\) => \{[\s\S]{0,160}strokeLayer\(ctx, path, cur\.layer\)/.test(sbSrc)
+    && !/pickPerFrame|shallowPerFrame/.test(codeOf(sbSrc)),
+    '第 44 轮：浅滩不再按 pickPerFrame 档位堆帧，改为一帧一层挂共享帧预算调度器（与陆地/岸浪轮转）')
+  assert(/export const FRAME_BUDGET_MS = 4/.test(ccSrc) && /export function enqueueFrameTask\(/.test(ccSrc)
+    && /const frameQueue: FrameEntry\[\] = \[\]/.test(ccSrc)
+    && /if \(!first && performance\.now\(\) - t0 >= FRAME_BUDGET_MS\) break/.test(ccSrc),
+    '第 44 轮：四块画布共用一个帧预算调度器（每次一单位、4ms 预算、轮转游标）')
+  assert(/const more = ent\.step\(\)[\s\S]{0,120}ent\.flush\(\)/.test(ccSrc)
+    && /ctx\.getImageData\(0, 0, 1, 1\)/.test(ccSrc)
+    && /if \(frameQueue\.length === 0 && frameRaf != null\) \{\s*cancelAnimationFrame\(frameRaf\)/.test(ccSrc),
+    '每步之后先 flush 再量预算（Canvas2D 只是录命令）；队列空了撤 rAF（连续平移不空跑刚挂上的任务）')
+  assert(/enqueueFrameTask\(\(\) => \{[\s\S]{0,140}steps\[i\]\(ctx\)/.test(ccSrc)
+    && !/landPerFrame|surfPerFrame|perFrame:/.test(codeOf(llSrc + sfSrc + ccSrc)),
+    '陆地/岸浪/浅滩删掉各自的「每帧 N 块」档位，一帧一块/一层')
   assert(/cv\.className = 'leaflet-zoom-animated'/.test(sbSrc) && /will-change:transform/.test(sbSrc),
     '浅滩 canvas 带 leaflet-zoom-animated + will-change:transform（缩放动画只拉伸位图，不重跑描边）')
   assert(/const cvA = makeCanvas\(\)/.test(sbSrc) && /const cvB = makeCanvas\(\)/.test(sbSrc)

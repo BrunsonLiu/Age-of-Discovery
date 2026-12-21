@@ -202,7 +202,7 @@ export type ChunkBuild = {
 }
 
 export type ChunkLayerOptions = {
-  /** 类名/dataset 前缀：canvas 带 `${name}-canvas`，dataset 写 `${name}Pts` / `${name}In` / `${name}PerFrame` */
+  /** 类名/dataset 前缀：canvas 带 `${name}-canvas`，dataset 写 `${name}Pts` / `${name}In` / `${name}Steps` */
   name: string
   /** 'overlay' = 用 Leaflet 自带的 overlayPane 并插在 SVG 之下；其余 = 自建同名 pane */
   pane: string
@@ -212,7 +212,91 @@ export type ChunkLayerOptions = {
   resQ: number
   padRatio?: number
   build: (box: ViewBox) => ChunkBuild
-  perFrame: (insidePts: number, stepCount: number) => number
+}
+
+/**
+ * 共享帧预算调度器（第 44 轮）：陆地 / 国界 / 岸浪 / 浅滩四块画布**共用一个 rAF 泵**。
+ *
+ * 【为什么】第 43 轮后 z3 setZoom(4) 的帧时间线（`_zm42.mjs`，1440×900 真 GPU）：
+ * zoomend@283 / moveend@293，之后帧间隔 17 / 33 / 33 / 50 / 67 / 50 / 34ms ——
+ * 每块画布各自 `requestAnimationFrame(pump)`，同一帧里 land 2 块 + surf 3 块 +
+ * shallow 2 层叠在一起画，单帧 JS 30~50ms（合成器还要上传新位图）。三层的
+ * 「每帧几块」分档各自算各自的，加起来照样爆一帧。
+ * 改成：每个任务每次只做**一个最小单位**（一个分块 / 一层描边），调度器在一帧里
+ * 从上次停下的位置轮转，累计真实耗时到 `FRAME_BUDGET_MS` 就收手，余下的留给下一帧
+ * （rAF 由合成器按 16.7ms 节拍叫醒）。总工作量不变、翻面晚几帧，但再也没有
+ * 「三层挤在一帧」的长帧；轮转游标保证不会总是同一层先吃预算。
+ * 第 42 轮那套「每帧 N 块」的 perFrame 分档（landPerFrame / surfPerFrame /
+ * pickPerFrame）随之删除 —— 由预算取代。
+ *
+ * 【为什么每步之后要 flush】Canvas2D 的 fill/stroke 在 Chromium 里只是把命令录进
+ * display list —— 实测（`_flush44.mjs`）3000 点 6px 描边 `stroke()` 本身 0.0~0.1ms，
+ * 真正光栅发生在 `getImageData` 强制提交时（2.5~7ms）或帧末合成时。不 flush 的话
+ * 按 performance.now() 量到的预算永远「没超」，一帧就会把 40 个单位全录完，
+ * 光栅成本照样堆在同一帧的合成里（首版实测 z3 出现一帧 167ms）。
+ * 所以每个单位画完用 `flush()`（1×1 getImageData）把本步光栅成本落袋再量预算。
+ *
+ * 【为什么是 4ms 而不是 8~10ms】预算只在「下一步」开始前检查，是软上限：
+ * 若前面几步都很小（陆地/岸浪多数块 0.1~1ms），最后再塞进一个 8~15ms 的大块
+ * （实测最大的一块陆地 evenodd 填充+描边 8~15ms、一层浅滩 4~7ms），单帧 JS
+ * 会叠到 20ms+（实测 8ms 预算时 z3 出现 50/67/67 三个长帧；4ms 时降到 2 个）。
+ * 取 4ms：一个 5~6ms 的浅滩层做过之后本帧就停；小的陆/浪块能顺手捎带几步。
+ */
+export const FRAME_BUDGET_MS = 4
+
+type FrameEntry = {
+  /** 做最小一单位（一块 / 一层）；还有后续返回 true，做完返回 false（随后调 done 翻面） */
+  step: () => boolean
+  /** 把这一步真正提交光栅（ctx.getImageData(0,0,1,1)），让随后的耗时判断包含光栅成本 */
+  flush: () => void
+  done: () => void
+}
+
+const frameQueue: FrameEntry[] = []
+let frameRaf: number | null = null
+let frameCursor = 0
+
+function frameTick() {
+  frameRaf = null
+  if (frameQueue.length === 0) return
+  const t0 = performance.now()
+  let first = true
+  while (frameQueue.length > 0) {
+    // 每帧至少做一单位（哪怕它本身就超预算）；之后量预算，超了就让出这一帧
+    if (!first && performance.now() - t0 >= FRAME_BUDGET_MS) break
+    first = false
+    const idx = frameCursor % frameQueue.length
+    const ent = frameQueue[idx]
+    const more = ent.step()
+    // 把这一单位真正提交光栅后再量预算（Canvas2D 的 stroke/fill 只是录命令，见文件头）
+    ent.flush()
+    if (more) {
+      frameCursor = (idx + 1) % frameQueue.length
+    } else {
+      frameQueue.splice(idx, 1)
+      if (frameCursor >= frameQueue.length) frameCursor = 0
+      ent.done()
+    }
+  }
+  if (frameQueue.length > 0) frameRaf = requestAnimationFrame(frameTick)
+}
+
+/** 把一个分块绘制任务挂进共享帧预算队列；返回取消函数（取消后不调 done，旧画面留在屏上） */
+export function enqueueFrameTask(step: () => boolean, flush: () => void, done: () => void): () => void {
+  const entry: FrameEntry = { step, flush, done }
+  frameQueue.push(entry)
+  if (frameRaf == null) frameRaf = requestAnimationFrame(frameTick)
+  return () => {
+    const i = frameQueue.indexOf(entry)
+    if (i >= 0) frameQueue.splice(i, 1)
+    // 队列空了就把 rAF 也撤掉：否则它还会在下一帧空跑；更糟的是连续平移时
+    // 每帧 movestart 取消旧任务、moveend 又挂新任务，残留的 rAF 会在同一帧
+    // 立刻执行刚挂上的任务（白白投影/光栅一个马上又要被取消的视图）
+    if (frameQueue.length === 0 && frameRaf != null) {
+      cancelAnimationFrame(frameRaf)
+      frameRaf = null
+    }
+  }
 }
 
 export type ChunkLayerHandle = {
@@ -232,9 +316,10 @@ type Job = {
   canvas: HTMLCanvasElement
   box: ViewBox
   steps: ChunkStep[]
+  ctx: CanvasRenderingContext2D
   index: number
-  perFrame: number
-  raf: number | null
+  /** 取消本任务（从共享帧队列里摘掉）；翻面前/新任务前调用 */
+  cancel: () => void
 }
 
 const NOOP_HANDLE: ChunkLayerHandle = {
@@ -319,24 +404,9 @@ export function createChunkedLayer(map: L.Map, opts: ChunkLayerOptions): ChunkLa
     }
   }
 
-  const pump = () => {
-    const j = job
-    if (!j) return
-    j.raf = null
-    const ctx = j.canvas.getContext('2d')
-    if (!ctx) { job = null; return }
-    const end = Math.min(j.steps.length, j.index + j.perFrame)
-    for (; j.index < end; j.index++) j.steps[j.index](ctx)
-    if (j.index < j.steps.length) {
-      j.raf = requestAnimationFrame(pump)
-      return
-    }
-    finish()
-  }
-
   const cancelJob = () => {
     if (!job) return
-    if (job.raf != null) cancelAnimationFrame(job.raf)
+    job.cancel()
     job.canvas.style.display = 'none'
     delete job.canvas.dataset.ready
     job = null
@@ -363,8 +433,8 @@ export function createChunkedLayer(map: L.Map, opts: ChunkLayerOptions): ChunkLa
     delete canvas.dataset.ready
     canvas.dataset[`${name}Pts`] = String(visiblePts)
     canvas.dataset[`${name}In`] = String(insidePts)
-    const perFrame = Math.max(1, opts.perFrame(insidePts, steps.length))
-    canvas.dataset[`${name}PerFrame`] = String(perFrame)
+    // 总块数（诊断用；实际每帧画几块由共享帧预算调度器决定，不是 fixed 档位）
+    canvas.dataset[`${name}Steps`] = String(steps.length)
 
     // 镜头是「跳」过来的（setView/setZoom 无动画，或初始装图）：旧画面位置对不上，先藏起来等新画面翻上来；
     // 平移越界（同 zoom/origin）旧画面仍然正确，保留着；缩放动画刚结束时旧画面带着动画的 transform，也保留
@@ -373,13 +443,22 @@ export function createChunkedLayer(map: L.Map, opts: ChunkLayerOptions): ChunkLa
       front.canvas.style.visibility = 'hidden'
     }
 
-    job = { canvas, box, steps, index: 0, perFrame, raf: null }
+    const cur: Job = { canvas, box, steps, ctx, index: 0, cancel: () => { /* 入队后替换 */ } }
+    job = cur
     if (steps.length === 0) {
       // 这一视图里没有任何几何（例如太平洋正中）：直接翻成一张空画布
       finish()
       return
     }
-    job.raf = requestAnimationFrame(pump)
+    // 一帧一步（只画一块），三层共用预算轮转；全部画完由调度器调 finish 翻面
+    cur.cancel = enqueueFrameTask(() => {
+      const i = cur.index
+      cur.index = i + 1
+      steps[i](ctx)
+      return cur.index < steps.length
+    }, () => { ctx.getImageData(0, 0, 1, 1) }, () => {
+      if (job === cur) finish()
+    })
   }
 
   const sameBox = (a: ViewBox, b: ViewBox) => a.zoom === b.zoom && a.left === b.left && a.top === b.top

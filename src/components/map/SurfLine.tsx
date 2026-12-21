@@ -56,15 +56,10 @@ function styleOf(s: number): SurfStyle {
   return { weight: surfWeight(s), opacity: surfOpacity(s), dash: [d, g] }
 }
 
-/**
- * 每帧描几块：一块 ~1~3ms（9 条 path 合计 5~17ms）。
- * 大视角（z3）每帧 3 块；小视角（z5，白沫只有几段在画布内）一块画面一次描完。
+/*
+ * 节奏（第 44 轮）：删掉 surfPerFrame 档位 —— 和陆地/浅滩共用帧预算调度器，一帧一块
+ * （一块 ~1~3ms，9 条 path 合计 5~17ms）。
  */
-function surfPerFrame(insidePts: number, stepCount: number): number {
-  if (insidePts > 12000) return 3
-  if (insidePts > 1500) return 4
-  return Math.max(1, stepCount)
-}
 
 export function SurfLine({ land }: { land: GeoJSON.GeoJsonObject | null }) {
   const map = useMap()
@@ -123,7 +118,6 @@ export function SurfLine({ land }: { land: GeoJSON.GeoJsonObject | null }) {
         }
         return { steps, insidePts, visiblePts }
       },
-      perFrame: surfPerFrame,
     })
     handleRef.current = handle
     return () => {

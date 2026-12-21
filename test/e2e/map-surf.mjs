@@ -127,7 +127,7 @@ const readSurf = () => page.evaluate(() => {
     surfRes: resOf(s.shown),
     surfIn: s.shown ? s.shown.dataset.surfIn || '' : '',
     surfPts: s.shown ? s.shown.dataset.surfPts || '' : '',
-    surfPerFrame: s.shown ? s.shown.dataset.surfPerFrame || '' : '',
+    surfSteps: s.shown ? s.shown.dataset.surfSteps || '' : '',
     surfSvg: surfPane ? surfPane.querySelectorAll('svg').length : 0,
     sPaths: surfPane ? surfPane.querySelectorAll('path').length : 0,
     surfPe: s.shown ? getComputedStyle(s.shown).pointerEvents : '',
@@ -155,7 +155,7 @@ const a = await readSurf()
 check(a.panes === 3, `三层各在自己的 pane（浅滩 coastal / 岸浪 surf / 陆地 overlay）`)
 check(a.surfCanv === 1 && a.surfCanvAll === 2 && a.sPaths === 0 && a.surfSvg === 0,
   `第 42 轮：岸浪画在 surf pane 的分块 canvas 上（可见 canvas ${a.surfCanv} / canvas 共 ${a.surfCanvAll}，残留 path ${a.sPaths} / svg ${a.surfSvg}）`)
-check(a.surfPx > 50, `岸浪 canvas 真的画了东西（非透明像素 ${a.surfPx}，画布内顶点 insidePts=${a.surfIn}，bbox 内 ${a.surfPts}，每帧 ${a.surfPerFrame} 块）`)
+check(a.surfPx > 50, `岸浪 canvas 真的画了东西（非透明像素 ${a.surfPx}，画布内顶点 insidePts=${a.surfIn}，bbox 内 ${a.surfPts}，分 ${a.surfSteps} 块由帧预算调度器逐块画）`)
 check(a.surfRes > 0.99 && a.surfRes < 1.01,
   `岸浪 canvas 是 1:1 分辨率（像素宽/显示宽 = ${a.surfRes.toFixed(2)}；虚线段 2.4~4.8px 半分辨率会糊）`)
 check(a.shallowCanv === 1 && a.shallowCanvAll === 2,

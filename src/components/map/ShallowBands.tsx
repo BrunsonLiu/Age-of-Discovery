@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { useMap } from 'react-leaflet'
 import L from 'leaflet'
 import type { PreparedFeature } from '@/utils/preparedGeoJson'
+import { enqueueFrameTask } from './chunkedCanvas'
 
 /**
  * 浅滩光晕（12 层由粗到细、极低透明度的海岸描边）—— 整层一块 canvas。
@@ -26,8 +27,9 @@ import type { PreparedFeature } from '@/utils/preparedGeoJson'
  *  ① 缩放动画期间：Leaflet 用 CSS transform + transition 缩放 `.leaflet-zoom-animated`
  *     元素；canvas 是位图，合成器只把旧位图拉伸（与 SVG 缩放动画里旧投影被拉伸
  *     是同一视觉语义），**不重跑描边**；
- *  ② zoomend 之后：新的 12 层描边按帧分块画进备用 canvas（每帧 1~12 层，见
- *     `pickPerFrame`），画完两帧间「翻面」，旧画面一直留在屏上直到新画面就绪；
+ *  ② zoomend 之后：新的 12 层描边按帧分块画进备用 canvas（第 44 轮起与陆地/岸浪
+ *     共用 `chunkedCanvas` 的帧预算调度器，一帧一层轮转），画完两帧间「翻面」，
+ *     旧画面一直留在屏上直到新画面就绪；
  *  ③ 纯平移：canvas 是 coastal pane 的子元素，随 mapPane 一起被 CSS transform 平移，
  *     视口还在画布边距（±20%）内就一帧都不画；超出时也在 moveend 后分块补画。
  * 实测（画布按 1440×900 视口 + 20% 边距，半分辨率，z3 全世界 12 层都落在视口内）：
@@ -105,22 +107,13 @@ function collectRings(data: PreparedFeature[]): ShallowRing[] {
   return out
 }
 
-/**
- * 每帧画几层：按「落在画布内（视口±48px）的顶点数」分档（第 42 轮 DP 抽稀后重定档）。
- * 实测（真 GPU / 1440×900 / 半分辨率 canvas，DP 后每层耗时不再线性吓人）：
- *   可见 3 万点（z3 全世界在视口里）：每层 3.7~6.1ms → 每帧 1 层；
- *   z4 两万点级：每层 2.3~14.6ms → 每帧 2 层；z5 局部视角：每帧 6~12 层一次画完（35.6ms 总计）。
- * 为什么用 insidePts 而不是 bbox 预筛后的 visiblePts：后者把「整环落在画布内、
- * 但环上点在画布外」的大陆也算进来（z5 新视角 visiblePts 20180、insidePts 只有 971），
- * 会把「只要 1 帧」的局部视角拖成 6 帧（实测 z5 zoomend 后补画期间仍有 50~67ms 帧）。
- * 真正送进光栅的只有画布内的点，所以档位按它走，而不是写死 zoom。
+/*
+ * 每帧画几层的档位（第 41~42 轮的 pickPerFrame）在第 44 轮删掉了：
+ * 浅滩 / 陆地 / 国界 / 岸浪四块画布改成共用一个帧预算调度器（chunkedCanvas 的
+ * enqueueFrameTask，FRAME_BUDGET_MS=5ms），每次只描一层（z3 每层 3.7~6.1ms、
+ * z5 每层 <3ms），到预算就让出这一帧轮转给别的图层 —— 不再出现「三层各按各的
+ * 档位在同一帧一起画」的 50~67ms 长帧。
  */
-function pickPerFrame(insidePts: number): number {
-  if (insidePts > 12000) return 1
-  if (insidePts > 5000) return 2
-  if (insidePts > 1500) return 6
-  return 12
-}
 
 /*
  * 投影后顶点抽稀（Douglas-Peucker）的复用缓冲 + 标记函数。
@@ -235,8 +228,9 @@ type Job = {
   path: Path2D
   visiblePts: number
   layer: number
-  perFrame: number
-  raf: number | null
+  ctx: CanvasRenderingContext2D
+  /** 取消本任务（从共享帧队列摘掉） */
+  cancel: () => void
 }
 
 export function ShallowBands({ data }: { data: PreparedFeature[] }) {
@@ -426,24 +420,9 @@ export function ShallowBands({ data }: { data: PreparedFeature[] }) {
       }
     }
 
-    const pump = () => {
-      const j = job
-      if (!j) return
-      j.raf = null
-      const ctx = j.canvas.getContext('2d')
-      if (!ctx) { job = null; return }
-      const end = Math.min(SHALLOW_WIDTHS.length, j.layer + j.perFrame)
-      for (; j.layer < end; j.layer++) strokeLayer(ctx, j.path, j.layer)
-      if (j.layer < SHALLOW_WIDTHS.length) {
-        j.raf = requestAnimationFrame(pump)
-        return
-      }
-      finish()
-    }
-
     const cancelJob = () => {
       if (!job) return
-      if (job.raf != null) cancelAnimationFrame(job.raf)
+      job.cancel()
       job.canvas.style.display = 'none'
       job = null
     }
@@ -479,10 +458,18 @@ export function ShallowBands({ data }: { data: PreparedFeature[] }) {
         front.canvas.style.visibility = 'hidden'
       }
 
-      const perFrame = pickPerFrame(insidePts)
-      canvas.dataset.shallowPerFrame = String(perFrame)
-      job = { canvas, box, path, visiblePts, layer: 0, perFrame, raf: null }
-      job.raf = requestAnimationFrame(pump)
+      // 总层数（诊断用；每帧画几层由共享帧预算调度器决定）
+      canvas.dataset.shallowLayers = String(SHALLOW_WIDTHS.length)
+      const cur: Job = { canvas, box, path, visiblePts, layer: 0, ctx, cancel: () => { /* 入队后替换 */ } }
+      job = cur
+      // 一帧一层，四块画布共用预算轮转；12 层画完由调度器调 finish 翻面
+      cur.cancel = enqueueFrameTask(() => {
+        strokeLayer(ctx, path, cur.layer)
+        cur.layer++
+        return cur.layer < SHALLOW_WIDTHS.length
+      }, () => { ctx.getImageData(0, 0, 1, 1) }, () => {
+        if (job === cur) finish()
+      })
     }
 
     const sameBox = (a: ViewBox, b: ViewBox) => a.zoom === b.zoom && a.left === b.left && a.top === b.top
