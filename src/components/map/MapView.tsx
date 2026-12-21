@@ -18,6 +18,7 @@ import { VoyageRings } from './VoyageRings'
 import { Graticule } from './Graticule'
 import { ClimateLines } from './ClimateLines'
 import { SurfLine } from './SurfLine'
+import { ShallowBands } from './ShallowBands'
 import { PreparedGeoJSON } from './PreparedGeoJSON'
 import { prepareGeoJson } from '@/utils/preparedGeoJson'
 import { buildMajorLand, featureArea } from '@/utils/terrainDecor'
@@ -52,59 +53,11 @@ import { Compass, Map as MapIcon, Sailboat } from 'lucide-react'
 installVectorPerf()
 
 /*
- * 浅滩 12 层的透明度。
- *
- * 为什么要 12 层：描边只能一级一级叠，每一层的边就是一道台阶。
- * 3 层时实测台阶 20+ 个亮度级（肉眼是三条等宽色带）；
- * 7 层降到 ~4.7，还能数出来；12 层摊成 ~2 个级差，肉眼就连成一片了。
- *
- * 数值是 0.045 起步、缓慢抬到 0.058：靠外那层面积最大、最容易被看成"描边"，
- * 所以最淡；越靠岸叠加越多，自然就成了"水越浅越亮"。
+ * 浅滩光晕（12 层由粗到细的海岸描边）自第 41 轮起整层画在一块 canvas 上
+ * （`ShallowBands.tsx`：coastal pane z=398、半分辨率、缩放/平移不重光栅，
+ * 只在视角变化后按帧分块补画）。为什么不再是 12 个 SVG 图层、以及实测数字
+ * 都写在那个文件头。
  */
-const SHALLOW_OPACITY = [0.045, 0.046, 0.047, 0.048, 0.049, 0.050, 0.051, 0.052, 0.053, 0.055, 0.056, 0.058]
-/*
- * 浅滩 12 层的线宽（由外到内）与模块级 style 常量。
- *
- * 【为什么 style 提到模块级】原来每层在 JSX 里内联 `style={{...}}`：MapView 每次
- * 重渲染都会造 12 个新对象 → Leaflet 的 `updateGeoJSON` 对每层 `setStyle`，调
- * `_updateStyle` 把 1,420 条 path 的描边属性重写一遍。现在引用稳定，图层建好后
- * 不再有任何 setStyle（与 SurfLine 的 SURF_STYLE 同一做法）。
- */
-const SHALLOW_WIDTHS = [76, 64, 54, 45, 37, 30, 24, 19, 14, 10, 7, 4]
-const SHALLOW_STYLES = SHALLOW_WIDTHS.map((w, i) => ({
-  fillColor: 'transparent', fillOpacity: 0,
-  color: '#7fa3bd',
-  weight: w,
-  opacity: SHALLOW_OPACITY[i],
-  lineJoin: 'round' as const, lineCap: 'round' as const,
-}))
-
-/*
- * 建 coastal pane（浅滩 12 层，z=398，压在 overlay-pane 的陆地之下；岸浪另有
- * surf pane z=399 夹在两者之间；三者 z 都取整数，399.5 会被 CSS 计算取整成 400）。
- *
- * 【为什么必须在渲染期建，不能放进 useEffect】与 RhumbLines 同一个坑：浅滩的
- * `<GeoJSON pane={COASTAL_PANE}>` 在**渲染阶段**就创建图层，pane 不存在的话
- * Leaflet 拿不到 renderer，卸载/重绘时 `_removePath` 直接崩。
- * 【为什么把浅滩也搬进来】岸浪的粗细/亮度随天气变：只要和陆地同住 overlay-pane
- * 那棵 SVG，改一条 path 的描边就会让整层（陆地 + 12 层浅滩 + 岸浪）重光栅化，
- * 真 GPU 1920×1080 实测天气换代那一帧 174~244ms（见 SurfLine 注释）。
- * 岸浪自己有单独的 surf pane（z=399，见 SurfLine）；这里只放浅滩 12 层。
- */
-const COASTAL_PANE = 'coastal'
-
-function CoastalPaneGate() {
-  const map = useMap()
-  useMemo(() => {
-    if (!map.getPane(COASTAL_PANE)) {
-      const pane = map.createPane(COASTAL_PANE)
-      pane.style.zIndex = '398'
-      // 纯装饰层不接指针事件，否则会挡住"点海面出航"
-      pane.style.pointerEvents = 'none'
-    }
-  }, [map])
-  return null
-}
 
 class MapErrorBoundary extends Component<{
   children: React.ReactNode
@@ -853,7 +806,6 @@ function MapViewInner() {
             >
               {geoData.land && (
                 <>
-                  <CoastalPaneGate />
                   {/* 浅滩光晕：在陆地**下面**叠一叠由粗到细的浅蓝描边，
                       陆地的填充会盖住内侧，只留海岸外侧那一圈——模拟近岸浅水。
 
@@ -864,7 +816,7 @@ function MapViewInner() {
                       层数加密、每层透明度摊薄之后，相邻两级只差 1~2 个色阶，
                       叠加出来的就是连续的水深过渡。
 
-                      【色相为什么从 #9fd3c6 换成 #7fa3bd】
+                      【色相为什么从薄荷青绿换成浅蓝灰】
                       原来那个是薄荷青绿（G≈B），而海面是深蓝（B 明显高于 G）。
                       近岸浅水应该是"同一族颜色更亮"，不是换一种颜色——
                       青绿压在深蓝上，海和岸之间像被画了一条荧光带。
@@ -873,16 +825,14 @@ function MapViewInner() {
                       【为什么外圈只给 0.05】
                       描边是**居中**画的，一半被陆地盖住，所以露出来的最外侧
                       就对应权重最大的那一层。它决定"海与浅滩交界有多生硬"，
-                      必须极淡；真正厚的水色由内侧几层叠出来。 */}
-                  {preparedMajorLand.length > 0 && SHALLOW_WIDTHS.map((w, i) => (
-                    <PreparedGeoJSON
-                      key={`shallows-${w}`}
-                      data={preparedMajorLand}
-                      pane={COASTAL_PANE}
-                      style={SHALLOW_STYLES[i]}
-                      interactive={false}
-                    />
-                  ))}
+                      必须极淡；真正厚的水色由内侧几层叠出来。
+
+                      【第 41 轮：整层改画在一块 canvas 上】12 层 SVG 描边在每次
+                      投影/缩放变化时整层重光栅（z3 缩放后 217~267ms 一帧），改由
+                      ShallowBands 画进 coastal pane（z=398）的一块半分辨率 canvas，
+                      缩放动画期间只拉伸旧位图、结束后按帧分块补画（实测每帧 17ms）；
+                      颜色 / 层宽 / 透明度口径都在 ShallowBands.tsx 里原样保留。 */}
+                  {preparedMajorLand.length > 0 && <ShallowBands data={preparedMajorLand} />}
                   {/* 岸边浪线：surf pane z=399，在浅滩(398)之上、陆地(400)之下 —— 描边居中画，
                       落进陆地的那半截被陆地填色自动盖住，只留海面外侧一道白沫。
                       强弱与推进速度都绑风速（weather.windSpeed），与航速同源。

@@ -16599,8 +16599,9 @@ console.log('\n== 天数口径守卫 ==')
   }
 
   // 结构守卫①：浪线夹在浅水层与陆地之间（渲染顺序就是图层顺序）
+  // （第 41 轮起浅水层是 ShallowBands 一块 canvas，仍挂在 coastal pane z=398）
   const mv = readFileSync(join(process.cwd(), 'src', 'components', 'map', 'MapView.tsx'), 'utf8')
-  const iShallow = mv.indexOf('shallows-${w}')
+  const iShallow = mv.indexOf('<ShallowBands')
   const iSurf = mv.indexOf('<SurfLine')
   const iLand = mv.indexOf('key="land"')
   assert(iShallow > 0 && iSurf > 0 && iLand > 0, '三处都在（浅水层 / 浪线 / 陆地）')
@@ -21573,6 +21574,8 @@ console.log('\n== 34. 航行中常驻条 A* 挪出主线程（12-17 第 20 轮�
   assert(/useMemo\(\(\) => \{[\s\S]*?map\.getPane\(SURF_PANE\)[\s\S]*?\}, \[map\]\)/.test(sfSrc),
     'surf pane 必须在渲染期（useMemo）建好，不能等 useEffect（Leaflet 渲染期就要 renderer）')
   assert(/const SURF_STYLE = \{[\s\S]*?className: 'surf-line'/.test(sfSrc), '岸浪 style 是模块级常量（引用不变，GeoJSON 不再 setStyle）')
+  assert(/const SURF_STYLE = \{[\s\S]*?fill: false/.test(sfSrc),
+    '第 41 轮：岸浪关掉填充（L.Polygon 默认 20% 白填充整块被不透明陆地盖住，白送 GPU 光栅；跨页对拍 mean 0.039~0.050）')
   assert(!/style=\{\s*style\s*\}/.test(sfSrc) && /style=\{SURF_STYLE as never\}/.test(sfSrc), 'GeoJSON 收到的是常量 style')
   assert(/pane\.style\.setProperty\('--surf-weight'/.test(sfSrc) && /--surf-opacity/.test(sfSrc) && /--surf-dash/.test(sfSrc),
     '浪强度只写 3 个 CSS 变量（不逐条改 1420 个 path 的属性）')
@@ -21584,13 +21587,26 @@ console.log('\n== 34. 航行中常驻条 A* 挪出主线程（12-17 第 20 轮�
     'index.css 的 .surf-line 规则用 CSS 变量覆盖 Leaflet 的呈现属性')
 
   const mvNow = readFileSync(join(mapDir, 'MapView.tsx'), 'utf8')
-  assert(/const COASTAL_PANE = 'coastal'/.test(mvNow) && /pane\.style\.zIndex = '398'/.test(mvNow),
-    '浅滩 12 层搬到独立 coastal pane（z=398）')
-  assert(/<PreparedGeoJSON\s+key=\{`shallows-\$\{w\}`\}[\s\S]{0,200}pane=\{COASTAL_PANE\}/.test(mvNow),
-    '浅滩图层挂到 coastal pane（第 26 轮起用预转换坐标的 PreparedGeoJSON，DOM 形状同 Leaflet GeoJSON）')
-  assert(/<CoastalPaneGate \/>/.test(mvNow) && mvNow.indexOf('<CoastalPaneGate') < mvNow.indexOf('shallows-${w}'),
-    'CoastalPaneGate 排在浅滩之前渲染（否则渲染期建图层时 pane 还不存在）')
-  assert(!/zIndex = '399\.5'/.test(sfSrc) && !/zIndex = '399\.5'/.test(mvNow),
+  const sbSrc = readFileSync(join(mapDir, 'ShallowBands.tsx'), 'utf8')
+  assert(/export const COASTAL_PANE = 'coastal'/.test(sbSrc) && /pane\.style\.zIndex = '398'/.test(sbSrc),
+    '浅滩在独立 coastal pane（z=398）')
+  assert(/import \{ ShallowBands \} from '\.\/ShallowBands'/.test(mvNow)
+    && /<ShallowBands data=\{preparedMajorLand\} \/>/.test(mvNow) && !/shallows-\$\{w\}/.test(mvNow),
+    '第 41 轮：浅滩 12 层 SVG 已换成 ShallowBands 一块 canvas（MapView 不再逐层新建 PreparedGeoJSON）')
+  assert(/pane\.style\.pointerEvents = 'none'/.test(sbSrc)
+    && /pointer-events:none/.test(sbSrc),
+    'coastal pane 与画布都不接指针事件（否则遮挡「点海面出航」）')
+  assert(/function pickPerFrame\(insidePts: number\)/.test(sbSrc) && /pickPerFrame\(insidePts\)/.test(sbSrc),
+    '分块档位按画布内顶点数（insidePts）选，不是 bbox 预筛后的 visiblePts（z5 局部视角 20180 vs 971）')
+  assert(/cv\.className = 'leaflet-zoom-animated'/.test(sbSrc) && /will-change:transform/.test(sbSrc),
+    '浅滩 canvas 带 leaflet-zoom-animated + will-change:transform（缩放动画只拉伸位图，不重跑描边）')
+  assert(/const cvA = makeCanvas\(\)/.test(sbSrc) && /const cvB = makeCanvas\(\)/.test(sbSrc)
+    && /j\.canvas\.style\.display = ''/.test(sbSrc),
+    '两块 canvas 双缓冲：zoomend 后备用画布分块画完再翻面，旧画面一直留在屏上')
+  assert(/map\.on\('zoomanim', onAnimZoom\)/.test(sbSrc) && /map\.on\('zoomstart', onZoomStart\)/.test(sbSrc)
+    && /map\.on\('moveend', onMoveEnd\)/.test(sbSrc),
+    'zoomanim 跟随 Leaflet 同一套变换；zoomstart/movestart 取消补画；moveend 再校验')
+  assert(!/zIndex = '399\.5'/.test(sfSrc) && !/zIndex = '399\.5'/.test(mvNow) && !/zIndex = '399\.5'/.test(sbSrc),
     'pane 的 z 必须是整数（CSS 计算值会取整，399.5 变成 400 压到陆地之上）')
 }
 
@@ -21807,19 +21823,22 @@ console.log('\n== 34. 航行中常驻条 A* 挪出主线程（12-17 第 20 轮�
     'SurfLine 渲染期只查缓存（prepareGeoJson(land)），不自己转换坐标')
 
   const mvSrc26 = readFileSync(join(process.cwd(), 'src', 'components', 'map', 'MapView.tsx'), 'utf8')
-  assert(/const SHALLOW_STYLES = SHALLOW_WIDTHS\.map/.test(mvSrc26)
-    && /style=\{SHALLOW_STYLES\[i\]\}/.test(mvSrc26) && !/style=\{\{[\s\S]{0,80}#7fa3bd/.test(mvSrc26),
-    '浅滩 12 层样式是模块级常量数组 SHALLOW_STYLES（引用稳定，不每渲染新建 style 对象）')
+  const sbSrc26 = readFileSync(join(process.cwd(), 'src', 'components', 'map', 'ShallowBands.tsx'), 'utf8')
+  assert(/const SHALLOW_OPACITY = \[[^\]]*\]/.test(sbSrc26) && /const SHALLOW_WIDTHS = \[76, 64, 54, 45, 37, 30, 24, 19, 14, 10, 7, 4\]/.test(sbSrc26)
+    && /const SHALLOW_COLOR = '#7fa3bd'/.test(sbSrc26),
+    '浅滩 12 层的透明度/线宽/颜色是 ShallowBands.tsx 的模块级常量（45%→58%、76→4px、#7fa3bd 与原来一致）')
+  assert(!/SHALLOW_WIDTHS|#7fa3bd/.test(mvSrc26),
+    'MapView 不再直接定义浅滩样式（整层已交给 ShallowBands）')
   assert(/const preparedLand = useMemo\(\(\) => prepareGeoJson\(geoData\.land\), \[geoData\.land\]\)/.test(mvSrc26),
     'MapView 渲染期准备陆地 LatLng（preparedLand 只随 geoData.land 变）')
   assert(/\{stage2 && <SurfLine land=\{geoData\.land\} \/>\}/.test(mvSrc26),
     '岸浪挪到 stage2 挂载（首帧少挂 1,420 条虚线 path，UpdateLayoutTree 元素 3,186→1,763）')
   {
-    const iSh = mvSrc26.indexOf('shallows-${w}')
+    const iSh = mvSrc26.indexOf('<ShallowBands data={preparedMajorLand} />')
     const iSf = mvSrc26.indexOf('{stage2 && <SurfLine land={geoData.land} />}')
     const iLd = mvSrc26.indexOf('key="land"')
     assert(iSh > 0 && iSf > iSh && iLd > iSf,
-      '源码顺序：浅滩 → 岸浪 → 陆地（surf pane z=399 仍低于 overlay 400，靠 pane 不靠 DOM 兄弟次序）')
+      '源码顺序：浅滩 → 岸浪 → 陆地（coastal 398 < surf 399 < overlay 400，靠 pane 不靠 DOM 兄弟次序）')
   }
 
   const lvpSrc26 = readFileSync(join(process.cwd(), 'src', 'utils', 'leafletVectorPerf.ts'), 'utf8')

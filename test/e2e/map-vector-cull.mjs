@@ -151,7 +151,8 @@ console.log(`  大步平移：culled +${move?.big.culled ?? '—'} ／ updated +
 // 【为什么 updated 不是 0】moveend 时经纬网等组件会用新 key 重建自己的 Polyline
 // （实测每次小步平移新挂约 37 条：projected/updated +37、culled +3），那是新图层
 // 自带的 onAdd 开销，不是旧图层被重裁 —— 旧图层的重裁由 culled 暴露：
-// 小步 culled +3、大步 culled +145。所以判据看 viewSkip（7 个 SVG 渲染器全部整步跳过）
+// 小步 culled +3、大步 culled +13（第 41 轮浅滩 180 条 path 改 canvas 前是 +145）。
+// 所以判据看 viewSkip（7 个 SVG 渲染器全部整步跳过）
 // + culled 远小于大步 + updated 明显小于大步，而不是死卡 updated<=2。
 check(!!move && move.small.viewSkip >= 1 && move.small.culled <= 5
   && move.big.updated > 0 && move.small.updated < move.big.updated / 2,
@@ -159,7 +160,9 @@ check(!!move && move.small.viewSkip >= 1 && move.small.culled <= 5
 // 第 27 轮合并后：参与裁剪的图层从 3418 条降到约 205 条（陆地/岸浪/国界各自合并），
 // 跨屏合并层的 bbox 更粗 → 裁掉条数与更新条数不再是 89:11 的旧比例（实测 154 vs 128）。
 // 判据跟着改成「裁剪确实在裁、更新确实在更」，旧阈值保留在注释里可回溯。
-check(!!move && move.big.culled > 100, `超出 padding 边距的平移仍会裁掉上百个视口外图层（实测 ${move ? move.big.culled : '无计数器'}）`)
+// 第 41 轮：浅滩 12 层 × 15 块的 180 条 SVG path 改画在 coastal pane 一块 canvas 上，
+// 矢量图层只剩陆地/岸浪/国界等 —— 大步平移 culled 基线由 145 降到 ~13（updated 仍 ~98）
+check(!!move && move.big.culled > 8, `超出 padding 边距的平移仍会裁掉视口外矢量图层（实测 ${move ? move.big.culled : '无计数器'}；第 41 轮浅滩改 canvas 前是 145）`)
 check(!!move && move.big.culled > 0 && move.big.updated > 20,
   `裁剪与更新两个计数器都在跳（${move ? `${move.big.culled} vs ${move.big.updated}` : '无计数器'}）`)
 

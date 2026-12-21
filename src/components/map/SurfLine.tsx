@@ -60,6 +60,17 @@ const SURF_STYLE = {
   opacity: surfOpacity(0),
   dashArray: surfDash(0),
   lineCap: 'round' as const,
+  /*
+   * 【第 41 轮：关掉填充】`L.Polygon` 默认 fill=true、fillOpacity 0.2，而这里只写了
+   * color（描边色）没写 fillColor —— Leaflet 于是把 1,420 块陆地多边形整块填成 20%
+   * 半透明白。这层填充在 surf pane（z=399）里，而上面 overlay pane（z=400）的陆地
+   * 纸纹填充是不透明的（fillOpacity 1 + 纸纹贴图 RGB 无 alpha），**整块被盖住、
+   * 一个像素都看不到**，却在每次缩放时跟着 9 条合并 path 一起送进 GPU 光栅。
+   * 实测（1440×900 真 GPU 剖析版，跨页确定性截图对拍）：`fill:none` 与原来的
+   * 像素差 mean 0.039~0.050、p99=1（只剩会动的船/粒子的抖动，逐像素肉眼无差）；
+   * z5 setZoom(6) 的长帧 max 83 → 33。
+   */
+  fill: false,
 }
 
 export function SurfLine({ land }: { land: GeoJSON.GeoJsonObject | null }) {

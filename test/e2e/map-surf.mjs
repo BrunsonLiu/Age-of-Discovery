@@ -61,25 +61,47 @@ await page.evaluate(() => {
 })
 await sleep(2000)
 
-/** 读三层各自 pane 的 path 与计算后的 z-index（渲染次序 = z-index） */
+/** 读三层各自 pane 的 path/canvas 与计算后的 z-index（渲染次序 = z-index） */
 const readSurf = () => page.evaluate(() => {
   const coastal = document.querySelector('.leaflet-coastal-pane')
   const surfPane = document.querySelector('.leaflet-surf-pane')
   const overlay = document.querySelector('.leaflet-overlay-pane')
   const z = (el) => (el ? Number(getComputedStyle(el).zIndex) : Number.NaN)
-  const cPaths = [...(coastal ? coastal.querySelectorAll('path') : [])]
   const sPaths = [...(surfPane ? surfPane.querySelectorAll('path') : [])]
   const oPaths = [...(overlay ? overlay.querySelectorAll('path') : [])]
   const surfPaths = sPaths.filter((p) => (p.getAttribute('stroke') || '') === '#eef8fd')
   const first = surfPaths[0]
   const cs = first ? getComputedStyle(first) : null
+  // 第 41 轮：浅滩 12 层从 12 个 SVG 图层改成 coastal pane 里的一块 canvas（双缓冲，一块可见）
+  const cCanv = coastal ? [...coastal.querySelectorAll('canvas')] : []
+  const shown = cCanv.find((c) => c.style.display !== 'none' && c.style.visibility !== 'hidden')
+  let shallowPx = 0
+  let shallowRes = 0
+  if (shown) {
+    try {
+      const d = shown.getContext('2d').getImageData(0, 0, shown.width, shown.height).data
+      for (let i = 3; i < d.length; i += 4 * 53) if (d[i] > 0) shallowPx++
+      const cssW = Number.parseFloat(shown.style.width || '0')
+      shallowRes = cssW > 0 ? shown.width / cssW : 0
+    } catch { /* ignore */ }
+  }
   return {
     panes: [coastal, surfPane, overlay].filter(Boolean).length,
     surf: surfPaths.length,
     // 第 27 轮：岸浪按样式合并成多环 path（1,420 → 9 条），条数不再是判据；
     // 用「非空 path 数与可见子路径的 d 总长」代表"浪线真的画出来了"
     surfChars: surfPaths.reduce((s, p) => s + ((p.getAttribute('d') || '').length > 8 ? (p.getAttribute('d') || '').length : 0), 0),
-    shallow: cPaths.filter((p) => (p.getAttribute('stroke') || '') === '#7fa3bd').length,
+    surfFilled: surfPaths.filter((p) => {
+      const f = getComputedStyle(p).fill
+      return f && f !== 'none' && !/rgba\(0, 0, 0, 0\)/.test(f)
+    }).length,
+    shallowCanv: shown ? 1 : 0,
+    shallowCanvAll: cCanv.length,
+    shallowPx,
+    shallowRes,
+    shallowIn: shown ? shown.dataset.shallowIn : '',
+    shallowZ: z(coastal),
+    cPaths: coastal ? coastal.querySelectorAll('path').length : 0,
     land: oPaths.filter((p) => (p.getAttribute('stroke') || '').toLowerCase() === '#3d2810').length,
     zCoastal: z(coastal), zSurf: z(surfPane), zOverlay: z(overlay),
     weight: cs ? Number.parseFloat(cs.strokeWidth) : null,
@@ -99,7 +121,11 @@ const a = await readSurf()
 check(a.panes === 3, `三层各在自己的 pane（浅滩 coastal / 岸浪 surf / 陆地 overlay）`)
 check(a.surf > 0 && a.surfChars > 1000,
   `浪线画出来了（${a.surf} 条合并 path，可见子路径 d 共 ${a.surfChars} 字符）`)
-check(a.shallow > 0, `浅滩 12 层在 coastal pane（${a.shallow} 条 path）`)
+check(a.surfFilled === 0, `岸浪不带填充（${a.surfFilled} 条被填色；默认 20% 白填充整块被陆地盖住、白送光栅）`)
+check(a.shallowCanv === 1 && a.cPaths === 0,
+  `浅滩 12 层在 coastal pane 的一块 canvas 上（可见 canvas ${a.shallowCanv} / canvas 共 ${a.shallowCanvAll}，残留 path ${a.cPaths}）`)
+check(a.shallowPx > 50, `浅滩 canvas 真的画了东西（采样命中 ${a.shallowPx} 个非透明像素，画布内顶点 insidePts=${a.shallowIn}）`)
+check(a.shallowRes > 0.45 && a.shallowRes < 0.55, `浅滩 canvas 是半分辨率（像素宽/显示宽 = ${a.shallowRes.toFixed(2)}）`)
 check(a.zCoastal < a.zSurf,
   `浪线排在浅水层之后（z 浅水 ${a.zCoastal} → 浪线 ${a.zSurf}，否则白沫被 12 层青蓝洗淡）`)
 check(a.land > 0 && a.zSurf < a.zOverlay,
